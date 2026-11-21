@@ -1,13 +1,14 @@
 #nullable enable
 using System.Threading;
 using T3.Core.Utils;
+using T3.Core.Video;
 using T3.Graphics.Compat;
 using T3.SystemUi;
 
 namespace Lib.io.video;
 
 [Guid("cd5a182e-254b-4e65-820b-ff754122614c")]
-public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatusProvider, ICameraSettingsHolder
+public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatusProvider, ICameraSettingsHolder, IRemoteVideoInput
 {
     [Output(Guid = "1d0159cc-33d2-46b1-9c0c-7054aa560df5", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<Texture2D?> Texture = new();
@@ -106,6 +107,134 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
 
         _controlNameInputs = [Control1, Control2, Control3, Control4];
         _controlValueInputs = [Control1Value, Control2Value, Control3Value, Control4Value];
+
+        // A boygroup master or a peer request publishes this camera's frame; a render node or a peer
+        // selection gets the frame from the other machine.
+        RemoteVideoInputBus.RegisterInput(this);
+    }
+
+    /// <summary>
+    /// Identity shared by the master's and the render node's copy of this operator. The deployed project
+    /// keeps its package id and instance path, so the two sides match without a manual mapping.
+    /// </summary>
+    public string RelayKey => _relayKey ??= BuildRelayKey();
+
+    public string RelayDisplayName => _relayDisplayName;
+
+    /// <summary>The frame captured locally, which the relay publishes over OMT.</summary>
+    public Texture2D? RelayTexture => _gpuTexture;
+
+    /// <summary>The local camera's own status, shown by the relay when there is no frame to publish yet.</summary>
+    public string RelayStatus => _lastStatusMessage;
+
+    /// <summary>The remote machine's frame replaces this machine's camera entirely.</summary>
+    public void ApplyRemoteFrame(Texture2D? texture, int frameCounter, string status)
+    {
+        _remoteActive = true;
+        _remoteTexture = texture;
+        _remoteFrameCounter = frameCounter;
+        _remoteStatus = status;
+    }
+
+    public void EndRemoteFrames()
+    {
+        _remoteActive = false;
+        _remoteTexture = null;
+        _remoteFrameCounter = -1;
+        _remoteStatus = string.Empty;
+    }
+
+    private string BuildRelayKey()
+    {
+        var packageId = Symbol?.SymbolPackage?.Id ?? Guid.Empty;
+        return packageId.ToString("N") + "/" + string.Join("/", InstancePath.Select(id => id.ToString("N")));
+    }
+
+    /// <summary>
+    /// "Camera @ Machine" selects a camera of another TiXL client: the stream is requested through
+    /// <see cref="PeerCameraBus"/>. A reference to this machine resolves to its own camera. Returns the machine
+    /// being waited for, or null when the selection is a local camera.
+    /// </summary>
+    private string? ResolvePeerSelection(ref string? configuredDevice)
+    {
+        if (!PeerCameraDirectory.TryParse(configuredDevice, out var camera, out var machine))
+        {
+            ClearPeerWant();
+            return null;
+        }
+
+        if (string.Equals(machine, PeerCameraDirectory.LocalMachine, StringComparison.OrdinalIgnoreCase))
+        {
+            configuredDevice = camera;
+            ClearPeerWant();
+            return null;
+        }
+
+        _peerWantSet = true;
+        PeerCameraBus.SetWant(RelayKey, machine, camera);
+        return machine;
+    }
+
+    private void ClearPeerWant()
+    {
+        if (!_peerWantSet)
+            return;
+
+        _peerWantSet = false;
+        PeerCameraBus.ClearWant(RelayKey);
+    }
+
+    /// <summary>Presents the remote frame while one drives this input. Returns true while it does, so the local camera stays closed.</summary>
+    private bool UpdateRemoteFrames()
+    {
+        if (!_remoteActive)
+        {
+            if (_remoteWasActive)
+            {
+                _remoteWasActive = false;
+                _presentedRemoteFrameCounter = -1;
+                Texture.Value = null!;
+                Resolution.Value = default;
+                UpdateCount.Value++;
+                SetStatus("Remote stream ended - resuming the local camera");
+                Status.Value = _lastStatusMessage;
+            }
+
+            return false;
+        }
+
+        if (!_remoteWasActive)
+        {
+            _remoteWasActive = true;
+
+            // The camera stays closed while another machine drives this input; capture resumes when the stream ends.
+            StopCaptureThread();
+        }
+
+        var status = string.IsNullOrWhiteSpace(_remoteStatus) ? "Receiving video from another machine" : _remoteStatus;
+        SetStatus(status);
+        Status.Value = status;
+        ControlsCatalog.Value = string.Empty;
+
+        Texture.Value = _remoteTexture!;
+        if (_remoteTexture != null)
+        {
+            var description = _remoteTexture.Description;
+            if (description.Width > 0 && description.Height > 0)
+                Resolution.Value = new Int2(description.Width, description.Height);
+        }
+        else
+        {
+            Resolution.Value = default;
+        }
+
+        if (_remoteFrameCounter != _presentedRemoteFrameCounter)
+        {
+            _presentedRemoteFrameCounter = _remoteFrameCounter;
+            UpdateCount.Value++;
+        }
+
+        return true;
     }
 
     public IStatusProvider.StatusLevel GetStatusLevel()
@@ -134,6 +263,25 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
         _lastEvaluationMs = Environment.TickCount64;
         CameraSources.Provider?.EnsureStarted();
 
+        var configuredDevice = InputDeviceName.GetValue(context);
+        var waitingForPeerMachine = ResolvePeerSelection(ref configuredDevice);
+        if (!string.IsNullOrWhiteSpace(configuredDevice))
+            _relayDisplayName = configuredDevice;
+
+        // A render node or a peer selection presents the other machine's stream instead of a local camera.
+        if (UpdateRemoteFrames())
+            return;
+
+        // A camera of another TiXL client is selected but its stream has not arrived yet: keep the local camera closed.
+        if (waitingForPeerMachine != null)
+        {
+            StopCaptureThread();
+            var waiting = $"Waiting for the camera on {waitingForPeerMachine}";
+            SetStatus(waiting);
+            Status.Value = waiting;
+            return;
+        }
+
         // Edge-triggered: a connected input held at true must not restart the camera on every frame.
         var reconnect = MathUtils.WasTriggered(Reconnect.GetValue(context), ref _reconnectWasTrue);
         if (reconnect)
@@ -141,7 +289,7 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
 
         var isCustomMode = (ResolutionFpsTypeEnum)ResolutionFpsType.GetValue(context) == ResolutionFpsTypeEnum.Custom;
         var customResolution = CustomResolution.GetValue(context);
-        var streamSettings = new StreamSettings(InputDeviceName.GetValue(context) ?? string.Empty,
+        var streamSettings = new StreamSettings(configuredDevice ?? string.Empty,
                                                 isCustomMode
                                                     ? new CameraMode(customResolution.X, customResolution.Y, CustomFps.GetValue(context))
                                                     : default);
@@ -557,6 +705,10 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
         if (!disposing)
             return;
 
+        RemoteVideoInputBus.UnregisterInput(this);
+        if (_peerWantSet && _relayKey != null)
+            PeerCameraBus.ClearWant(_relayKey);
+
         StopCaptureThread();
         _cameraControls.Dispose();
         GraphicsUtilities.Dispose(ref _gpuTexture);
@@ -657,10 +809,13 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
 
         if (inputId == InputDeviceName.Id)
         {
-            if (cameras.Count == 0)
+            // Cameras of the other TiXL clients in a collab, boygroup or failover session.
+            var peerCameras = new List<string>();
+            PeerCameraDirectory.AppendReferences(peerCameras);
+            if (cameras.Count == 0 && peerCameras.Count == 0)
                 return [NoDevicesOption];
 
-            return cameras.Select(camera => camera.Name);
+            return cameras.Select(camera => camera.Name).Concat(peerCameras);
         }
 
         var selectedName = InputDeviceName.Value;
@@ -840,6 +995,18 @@ public class WebcamInput : Instance<WebcamInput>, ICustomDropdownHolder, IStatus
     private StreamSettings _activeStreamSettings;
     private volatile string _lastStatusMessage = string.Empty;
     private Texture2D? _gpuTexture;
+
+    // Video replication: a render node, or a selected camera of another machine, replaces the local camera
+    // with a received frame.
+    private string? _relayKey;
+    private string _relayDisplayName = "Camera";
+    private bool _remoteActive;
+    private bool _remoteWasActive;
+    private Texture2D? _remoteTexture;
+    private int _remoteFrameCounter = -1;
+    private int _presentedRemoteFrameCounter = -1;
+    private string _remoteStatus = string.Empty;
+    private bool _peerWantSet;
 
     private ImageTransform _imageTransform;
     private byte[] _publishedPixels = [];

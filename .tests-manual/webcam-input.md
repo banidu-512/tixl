@@ -151,3 +151,16 @@ Export a project that shows a `[WebcamInput]` with `Active` enabled, and run the
 
 **Expected:**
 - The camera image appears, and the executable exits cleanly while the camera is running.
+
+## Step: Camera of another TiXL client
+
+**Action:**
+On two machines in the same collab, boygroup or failover session, open a `[WebcamInput]` on one of them and
+choose `Camera @ Machine` of the other in the `Input Device Name` dropdown.
+
+**Expected:**
+- `Status` reads `Waiting for the camera on <Machine>` until the stream arrives, then the other machine's
+  image appears and `Resolution` follows it.
+- The local camera stays closed while the remote image is shown.
+- Selecting a camera of this machine through the `@` reference opens the local camera as usual.
+- Ending the session or selecting a local camera resumes local capture.
