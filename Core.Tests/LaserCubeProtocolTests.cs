@@ -231,4 +231,75 @@ public class LaserCubeProtocolTests
         Assert.Equal(2048, (0 + 32768) >> 4);
         Assert.Equal(4095, 65535 >> 4); // colors: high 12 bits of the 16-bit value
     }
+
+// ------------------------------------------------------------------
+// Model presets: the spec-driven part of the projector-setup thinking
+// ------------------------------------------------------------------
+
+[Fact]
+public void LaserPlug_ModelNameRoundTripsThroughJson()
+{
+    var plug = new LaserPlug { Kind = LaserPlug.Kinds.EtherDream, Name = "Stage left", ModelName = "Kvant ATOM XR 30 2.0" };
+
+    var stringWriter = new StringWriter();
+    using (var writer = new Newtonsoft.Json.JsonTextWriter(stringWriter))
+    {
+        plug.WriteToJson(writer);
+    }
+
+    var json = stringWriter.ToString();
+    var restored = LaserPlug.ReadFromJson(JObject.Parse(json));
+    Assert.Equal("Kvant ATOM XR 30 2.0", restored.ModelName);
+
+    // A plug without a model writes no Model key and reads back empty.
+    var anonymous = new LaserPlug { Kind = LaserPlug.Kinds.EtherDream, Name = "X" };
+    var stringWriter2 = new StringWriter();
+
+    using (var writer = new Newtonsoft.Json.JsonTextWriter(stringWriter2))
+    {
+        anonymous.WriteToJson(writer);
+    }
+
+    Assert.DoesNotContain("\"Model\"", stringWriter2.ToString());
+    Assert.Equal(string.Empty, LaserPlug.ReadFromJson(JObject.Parse(stringWriter2.ToString())).ModelName);
+}
+
+[Fact]
+public void SafeZoneFit_SuggestedOverMaxScalesTheZoneAroundItsCenter()
+{
+    var settings = new LaserProcessingSettings();
+    settings.Safety.SafeZoneCenterX = 5000f;
+    settings.Safety.SafeZoneCenterY = -2000f;
+
+    // 30° suggested on a 40° projector = the middle 75% of the field.
+    var scale = settings.Safety.FitSafeZoneToScanAngle(30f, 40f);
+
+    Assert.Equal(0.75f, scale, 3f);
+    Assert.Equal(65534f * 0.75f, settings.Safety.SafeZoneWidth, 1f);
+    Assert.Equal(65534f * 0.75f, settings.Safety.SafeZoneHeight, 1f);
+    Assert.Equal(5000f, settings.Safety.SafeZoneCenterX); // the centre stays the show's decision
+    Assert.Equal(-2000f, settings.Safety.SafeZoneCenterY);
+}
+
+[Fact]
+public void SafeZoneFit_WithoutASpecLeavesTheZoneAlone()
+{
+    var settings = new LaserProcessingSettings();
+    settings.Safety.SafeZoneWidth = 12345f;
+
+    Assert.Equal(0f, settings.Safety.FitSafeZoneToScanAngle(0f, 40f));      // no suggested angle
+    Assert.Equal(0f, settings.Safety.FitSafeZoneToScanAngle(30f, 0f));      // no max angle
+    Assert.Equal(0f, settings.Safety.FitSafeZoneToScanAngle(float.NaN, 40f)); // garbage
+    Assert.Equal(12345f, settings.Safety.SafeZoneWidth);
+}
+
+[Fact]
+public void SafeZoneFit_ClampsToTheField()
+{
+    var settings = new LaserProcessingSettings();
+    // A suggested angle above max cannot exceed the scanner field.
+    settings.Safety.FitSafeZoneToScanAngle(80f, 40f);
+    Assert.Equal(65534f, settings.Safety.SafeZoneWidth);
+}
+
 }

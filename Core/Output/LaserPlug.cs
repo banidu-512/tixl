@@ -36,6 +36,14 @@ public sealed class LaserPlug
     /// <summary>The name the binding menu shows.</summary>
     public string Name = string.Empty;
 
+    /// <summary>
+    /// The physical laser projector behind this plug, from the model preset database ("Kvant ATOM XR 30 2.0"):
+    /// the device the transport drives. The model is what makes the device settings physical — its scan rate,
+    /// its suggested scan angle over the hardware maximum, its modulation — so the plug's device rows read as
+    /// the hardware's spec instead of loose numbers. Empty for a device nobody has identified yet.
+    /// </summary>
+    public string ModelName = string.Empty;
+
     /// <summary>The DAC's IP address (EtherDream), the PONK host / multicast group, or the CITP capture host.</summary>
     public string Address = string.Empty;
 
@@ -68,6 +76,9 @@ public sealed class LaserPlug
         writer.WriteObject("Id", Id);
         writer.WriteString("Kind", Kind);
         writer.WriteString("Name", Name);
+        if (!string.IsNullOrEmpty(ModelName))
+            writer.WriteString("Model", ModelName);
+
         writer.WriteString("Address", Address);
         writer.WriteString("LocalAddress", LocalAddress);
         if (Port != 0)
@@ -125,6 +136,7 @@ public sealed class LaserPlug
                        Id = OutputJson.ReadGuid(token["Id"]),
                        Kind = token.ReadValueSafe("Kind", Kinds.EtherDream) ?? Kinds.EtherDream,
                        Name = token.ReadValueSafe("Name", string.Empty) ?? string.Empty,
+                       ModelName = token.ReadValueSafe("Model", string.Empty) ?? string.Empty,
                        Address = token.ReadValueSafe("Address", string.Empty) ?? string.Empty,
                        LocalAddress = token.ReadValueSafe("LocalAddress", string.Empty) ?? string.Empty,
                        Port = token.ReadValueSafe("Port", 0),

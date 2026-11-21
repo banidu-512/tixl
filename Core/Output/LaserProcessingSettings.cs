@@ -295,6 +295,25 @@ public sealed class LaserProcessingSettings
         public float MaxStepPerPoint = 4000f;
         public int MaxStaticPoints = 64;
 
+        /// <summary>
+        /// Shrinks the safe zone to the deflection a projector's <b>suggested</b> scan angle covers of its
+        /// <b>maximum</b>, keeping the centre — the frame always paints the full scanner range, so a 30°
+        /// suggested angle on a 40° projector is the middle 75% of the field. The same spec-driven thinking the
+        /// projector setup uses (lens shift and throw from the model fill the output's values): the hardware's
+        /// own numbers place the limit instead of a guessed rectangle. Returns the applied scale, 0 when the
+        /// spec cannot say (either angle missing or nonsensical).
+        /// </summary>
+        public float FitSafeZoneToScanAngle(float suggestedDegrees, float maxDegrees)
+        {
+            if (!(maxDegrees > 0f) || float.IsNaN(suggestedDegrees) || suggestedDegrees <= 0f)
+                return 0f;
+
+            var scale = Math.Clamp(suggestedDegrees / maxDegrees, 0.01f, 1f);
+            SafeZoneWidth = 65534f * scale;
+            SafeZoneHeight = 65534f * scale;
+            return scale;
+        }
+
         /// <summary>Show-level intensity ceiling (0..1); the plug's device ceiling stays the final audit.</summary>
         public float MaxBrightness = 1f;
 
