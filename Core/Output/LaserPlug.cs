@@ -9,7 +9,8 @@ namespace T3.Core.Output;
 /// <summary>
 /// A laser device this machine can send to as a plug next to its displays and streams — an EtherDream DAC
 /// on the LAN (IP address), a PONK endpoint (MadMapper's laser-over-UDP, usually the 239.255.10.24:5583
-/// multicast group) or a CITP laser feed consumer. Part of the <see cref="MachineConfig"/> inventory, so a
+/// multicast group), a CITP laser feed consumer, a showNET laser, a Helios DAC over USB (its reported
+/// name) or an IDN laser receiver on the LAN. Part of the <see cref="MachineConfig"/> inventory, so a
 /// show rebinds its laser outputs to the devices found at the venue without touching the versioned setup.
 /// Per-protocol device settings (scan rate, brightness ceiling, channel order…) live here next to the
 /// address — the machine-side counterpart of the output-side laser processing settings.
@@ -22,6 +23,8 @@ public sealed class LaserPlug
         public const string Ponk = "PONK";
         public const string Citp = "CITP";
         public const string ShowNet = "ShowNet";
+        public const string Helios = "Helios";
+        public const string Idn = "IDN";
     }
 
     public Guid Id = Guid.NewGuid();
@@ -46,11 +49,15 @@ public sealed class LaserPlug
     public PonkDeviceSettings? Ponk;
     public CitpDeviceSettings? Citp;
     public ShowNetDeviceSettings? ShowNet;
+    public HeliosDeviceSettings? Helios;
+    public IdnDeviceSettings? Idn;
 
     public EtherDreamDeviceSettings EtherDreamSettings => EtherDream ??= new EtherDreamDeviceSettings();
     public PonkDeviceSettings PonkSettings => Ponk ??= new PonkDeviceSettings();
     public CitpDeviceSettings CitpSettings => Citp ??= new CitpDeviceSettings();
     public ShowNetDeviceSettings ShowNetSettings => ShowNet ??= new ShowNetDeviceSettings();
+    public HeliosDeviceSettings HeliosSettings => Helios ??= new HeliosDeviceSettings();
+    public IdnDeviceSettings IdnSettings => Idn ??= new IdnDeviceSettings();
 
     public void WriteToJson(JsonTextWriter writer)
     {
@@ -87,6 +94,18 @@ public sealed class LaserPlug
             ShowNet.WriteToJson(writer);
         }
 
+        if (Helios != null)
+        {
+            writer.WritePropertyName("Helios");
+            Helios.WriteToJson(writer);
+        }
+
+        if (Idn != null)
+        {
+            writer.WritePropertyName("Idn");
+            Idn.WriteToJson(writer);
+        }
+
         writer.WriteEndObject();
     }
 
@@ -104,6 +123,8 @@ public sealed class LaserPlug
                        Ponk = token["Ponk"] is JObject po ? PonkDeviceSettings.ReadFromJson(po) : null,
                        Citp = token["Citp"] is JObject ci ? CitpDeviceSettings.ReadFromJson(ci) : null,
                        ShowNet = token["ShowNet"] is JObject sn ? ShowNetDeviceSettings.ReadFromJson(sn) : null,
+                       Helios = token["Helios"] is JObject he ? HeliosDeviceSettings.ReadFromJson(he) : null,
+                       Idn = token["Idn"] is JObject id ? IdnDeviceSettings.ReadFromJson(id) : null,
                    };
     }
 }
@@ -280,6 +301,92 @@ public sealed class ShowNetDeviceSettings
                        ScanRate = token.ReadValueSafe("ScanRate", 0),
                        MaxBrightness = token.ReadValueSafe("MaxBrightness", 1f),
                        SwapColorChannels = token.ReadValueSafe("SwapColorChannels", false),
+                   };
+    }
+}
+
+/// <summary>Helios DAC device settings (USB).</summary>
+public sealed class HeliosDeviceSettings
+{
+    /// <summary>Points per second requested from the DAC; 0 = the 30 kpps default. The DAC
+    /// plays each frame for points / pps seconds and repeats it until the next one arrives.</summary>
+    public int ScanRate;
+
+    /// <summary>Final intensity ceiling (0..1) applied at encode — the non-bypassable device audit.</summary>
+    public float MaxBrightness = 1f;
+
+    /// <summary>Some projectors expect the color channels as BGR.</summary>
+    public bool SwapColorChannels;
+
+    public void WriteToJson(JsonTextWriter writer)
+    {
+        writer.WriteStartObject();
+        if (ScanRate != 0)
+            writer.WriteValue("ScanRate", ScanRate);
+
+        writer.WriteValue("MaxBrightness", MaxBrightness);
+        writer.WriteValue("SwapColorChannels", SwapColorChannels);
+        writer.WriteEndObject();
+    }
+
+    public static HeliosDeviceSettings ReadFromJson(JToken token)
+    {
+        return new HeliosDeviceSettings
+                   {
+                       ScanRate = token.ReadValueSafe("ScanRate", 0),
+                       MaxBrightness = token.ReadValueSafe("MaxBrightness", 1f),
+                       SwapColorChannels = token.ReadValueSafe("SwapColorChannels", false),
+                   };
+    }
+}
+
+/// <summary>IDN laser device settings (ILDA IDN over UDP, e.g. an FB4 or a Helios OpenIDN adapter).</summary>
+public sealed class IdnDeviceSettings
+{
+    /// <summary>Points per second requested from the receiver; 0 = the 30 kpps default. Becomes the
+    /// sample duration divisor the receiver paces its scanner output by.</summary>
+    public int ScanRate;
+
+    /// <summary>Final intensity ceiling (0..1) applied at encode — the non-bypassable device audit.</summary>
+    public float MaxBrightness = 1f;
+
+    /// <summary>Some projectors expect the color channels as BGR.</summary>
+    public bool SwapColorChannels;
+
+    /// <summary>The IDN channel to stream on (1-based). 0 = the first laser projector service the
+    /// device's service map announces; a device with several projector inputs is addressed by
+    /// this. Values above the device's services fall back to the first one.</summary>
+    public int Channel;
+
+    /// <summary>Keep streaming while the LASER master is off. IDN receivers can drive real
+    /// scanners, so this defaults to off - the master stays a hard kill; enabling it is a
+    /// deliberate preview override.</summary>
+    public bool Keepalive;
+
+    public void WriteToJson(JsonTextWriter writer)
+    {
+        writer.WriteStartObject();
+        if (ScanRate != 0)
+            writer.WriteValue("ScanRate", ScanRate);
+
+        writer.WriteValue("MaxBrightness", MaxBrightness);
+        writer.WriteValue("SwapColorChannels", SwapColorChannels);
+        if (Channel != 0)
+            writer.WriteValue("Channel", Channel);
+
+        writer.WriteValue("Keepalive", Keepalive);
+        writer.WriteEndObject();
+    }
+
+    public static IdnDeviceSettings ReadFromJson(JToken token)
+    {
+        return new IdnDeviceSettings
+                   {
+                       ScanRate = token.ReadValueSafe("ScanRate", 0),
+                       MaxBrightness = token.ReadValueSafe("MaxBrightness", 1f),
+                       SwapColorChannels = token.ReadValueSafe("SwapColorChannels", false),
+                       Channel = token.ReadValueSafe("Channel", 0),
+                       Keepalive = token.ReadValueSafe("Keepalive", false),
                    };
     }
 }

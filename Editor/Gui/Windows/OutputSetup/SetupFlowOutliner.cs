@@ -761,6 +761,8 @@ internal sealed class SetupFlowOutliner
                                             LaserPlug.Kinds.Ponk => $"PONK · {laser.Address}:{(laser.Port > 0 ? laser.Port : 5583)}",
                                             LaserPlug.Kinds.Citp => laser.Port > 0 ? $"CITP · {laser.Address}:{laser.Port}" : $"CITP · discovery",
                                             LaserPlug.Kinds.ShowNet => $"showNET · {(laser.Address.Length > 0 ? laser.Address : "discovering...")}",
+                                            LaserPlug.Kinds.Helios => $"Helios · {(laser.Address.Length > 0 ? laser.Address : "no DAC selected")}",
+                                            LaserPlug.Kinds.Idn => $"IDN · {(laser.Address.Length > 0 ? $"{laser.Address}:{(laser.Port > 0 ? laser.Port : IdnProtocol.Port)}" : "discovering...")}",
                                             _ => $"EtherDream · {laser.Address}",
                                         },
                                LeadingIcon = Icon.ConnectedOutput,
@@ -830,6 +832,24 @@ internal sealed class SetupFlowOutliner
 
             CustomComponents.TooltipForLastItem("A showNET laser (LaserAnimation Sollinger PHOENIX and compatibles) — the bound laser output's frame streams to it directly.",
                                                 "The laser announces itself on the LAN; the address picker lists what the probe listener found.");
+
+            if (CustomComponents.DrawMenuItem(105, "Helios DAC (USB)"))
+            {
+                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Helios);
+                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
+            }
+
+            CustomComponents.TooltipForLastItem("A Helios Laser DAC connected over USB — the bound laser output's frame streams to it directly.",
+                                                "The DAC picker lists every connected Helios by its USB name; leave the device empty to stream to the first one found.");
+
+            if (CustomComponents.DrawMenuItem(106, "IDN laser"))
+            {
+                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Idn);
+                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
+            }
+
+            CustomComponents.TooltipForLastItem("An IDN laser receiver (ILDA IDN over the LAN — an FB4, a Helios OpenIDN adapter or any other IDN device) — the bound laser output's frame streams to it directly.",
+                                                "IDN devices answer the broadcast scan; the address picker lists what the scan listener found.");
 
             SetupPopup.End();
         }

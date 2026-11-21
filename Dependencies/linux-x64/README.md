@@ -16,3 +16,13 @@ resolves to this file on Linux, `mediapipe_c.dll` on Windows and `libmediapipe_c
 build is the GPU-enabled one: loading it needs `libEGL.so.1` and `libGLESv2.so.2` (mesa), which any Linux
 desktop with GPU drivers has - TiXL needs Vulkan anyway. Apache 2.0, like the rest of MediaPipe; the
 licence text lives in `Dependencies/licenses`.
+
+## libusb
+
+| File              | Source |
+|-------------------|--------|
+| `libusb-1.0.so`   | Grix/helios_dac `sdk/cpp/libusb_bin/Linux x64` (upstream libusb-1.0) |
+
+The Helios laser DAC support (`Core/Output/HeliosDac.cs`, via LibUsbDotNet) loads it. Distro
+libusb (`libusb-1.0.so.1`) works too - the loader probes both names. LGPL-2.1; licence text in
+`Dependencies/licenses/libusb-LGPL-2.1.txt`.

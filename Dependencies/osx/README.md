@@ -44,3 +44,12 @@ Two local modifications to the release binary, applied offline:
    signature, so re-sign once after checkout: `codesign --force --sign - libmediapipe_c.dylib`.
    `Installer/macOS/build-dmg.sh` codesigns every dylib in the payload, so packaged builds need nothing
    extra - only a dev tree does.
+
+## libusb
+
+| File                  | Source |
+|-----------------------|--------|
+| `libusb-1.0.dylib`    | Grix/helios_dac `sdk/cpp/libusb_bin/macOS` (upstream libusb-1.0.0.dylib, renamed to the load name LibUsbDotNet probes) |
+
+The Helios laser DAC support (`Core/Output/HeliosDac.cs`, via LibUsbDotNet) loads it. Universal
+binary (x86_64 + arm64). LGPL-2.1; licence text in `Dependencies/licenses/libusb-LGPL-2.1.txt`.

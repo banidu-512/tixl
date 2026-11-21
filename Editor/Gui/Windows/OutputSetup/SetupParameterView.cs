@@ -1253,6 +1253,10 @@ internal static partial class SetupParameterView
             PonkSenderDiscovery.EnsureStarted();
         else if (plug.Kind == LaserPlug.Kinds.ShowNet)
             LaserPlugDiscovery.EnsureShowNetDiscovery();
+        else if (plug.Kind == LaserPlug.Kinds.Helios)
+            LaserPlugDiscovery.EnsureHeliosEnumeration();
+        else if (plug.Kind == LaserPlug.Kinds.Idn)
+            LaserPlugDiscovery.EnsureIdnDiscovery();
 
         // An address left empty gets a working basic one as soon as something is known - the
         // first active CITP peer (instantly, while it announces), the first discovered Ether
@@ -1279,6 +1283,8 @@ internal static partial class SetupParameterView
                                                     LaserPlug.Kinds.Ponk => "The PONK host: the 239.255.10.24 multicast group, or a receiver's unicast IP.",
                                                     LaserPlug.Kinds.Citp => "The CITP capture host (used with a Port above 0; 0 keeps PLoc multicast discovery).",
                                                     LaserPlug.Kinds.ShowNet => "The showNET laser's IP address on the LAN — type it, or pick a discovered laser from the chevron.",
+                                                    LaserPlug.Kinds.Helios => "The Helios DAC's USB name — pick it from the chevron, or leave empty to stream to the first DAC found. Identical names on several DACs are ambiguous; rename the DAC with the Helios firmware tool.",
+                                                    LaserPlug.Kinds.Idn => "The IDN device's IP address on the LAN — type it, or pick a scanned device from the chevron.",
                                                     _ => "The Ether Dream DAC's IP address on the LAN — type it, or pick a discovered device from the chevron.",
                                                 });
 
@@ -1395,16 +1401,86 @@ internal static partial class SetupParameterView
                                           Fonts.FontSmall, UiColors.TextMuted);
             ImGui.EndPopup();
         }
-
-        // Ether Dream DACs listen on the protocol-fixed port, so editing would be a no-op — shown read-only
-        // at its effective value; PONK and CITP endpoints are configurable.
-        if (plug.Kind is LaserPlug.Kinds.EtherDream or LaserPlug.Kinds.ShowNet)
+        else if (plug.Kind == LaserPlug.Kinds.Helios && ImGui.BeginPopup($"##laserAddressPick{plug.Id:N}"))
         {
-            var defaultPort = plug.Kind == LaserPlug.Kinds.EtherDream ? 7765 : 41855;
+            LaserPlugDiscovery.EnsureHeliosEnumeration();
+            var dacs = LaserPlugDiscovery.HeliosDacs;
+            var connected = LaserPlugDiscovery.ConnectedDevice;
+
+            if (dacs.Count == 0 && connected == null)
+                CustomComponents.StylizedText("looking for Helios DACs...", Fonts.FontSmall, UiColors.TextMuted);
+
+            foreach (var dac in dacs)
+            {
+                if (ImGui.Selectable($"{dac.Name}") && dac.Name != plug.Address)
+                {
+                    _laserAddressBuffer = dac.Name;
+                    Plugs.UpdateLaser(machineConfig, plug.Id, null, dac.Name, null);
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+
+            // A DAC being streamed to can't be opened again for enumeration - offer what the
+            // stream is connected to, so the picker works during a show too.
+            if (connected is { } heliosDevice && dacs.All(d => !string.Equals(d.Name, heliosDevice.Ip, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (ImGui.Selectable($"● connected: {heliosDevice.Name} ({heliosDevice.Ip})") && heliosDevice.Ip != plug.Address)
+                {
+                    _laserAddressBuffer = heliosDevice.Ip;
+                    Plugs.UpdateLaser(machineConfig, plug.Id, null, heliosDevice.Ip, null);
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+
+            CustomComponents.StylizedText("A DAC a show is streaming to can't be reopened for its name - it is listed above instead.",
+                                          Fonts.FontSmall, UiColors.TextMuted);
+            ImGui.EndPopup();
+        }
+        else if (plug.Kind == LaserPlug.Kinds.Idn && ImGui.BeginPopup($"##laserAddressPick{plug.Id:N}"))
+        {
+            LaserPlugDiscovery.EnsureIdnDiscovery();
+            var devices = LaserPlugDiscovery.IdnDevices;
+            var connected = LaserPlugDiscovery.ConnectedDevice;
+
+            if (devices.Count == 0 && connected == null)
+                CustomComponents.StylizedText("scanning for IDN devices...", Fonts.FontSmall, UiColors.TextMuted);
+
+            foreach (var device in devices)
+            {
+                var label = string.IsNullOrWhiteSpace(device.ServiceName) || device.ServiceName == "laser"
+                                ? $"{device.HostName} ({device.Ip})"
+                                : $"{device.HostName} - {device.ServiceName} ({device.Ip})";
+                if (ImGui.Selectable(label) && device.Ip != plug.Address)
+                {
+                    _laserAddressBuffer = device.Ip;
+                    Plugs.UpdateLaser(machineConfig, plug.Id, null, device.Ip, null);
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+
+            CustomComponents.StylizedText("IDN devices answer the broadcast scan (UDP 7255); the list refreshes every few seconds.",
+                                          Fonts.FontSmall, UiColors.TextMuted);
+            ImGui.EndPopup();
+        }
+
+        // Ether Dream DACs and IDN devices listen on the protocol-fixed port, so editing would be
+        // a no-op — shown read-only at its effective value; PONK and CITP endpoints are
+        // configurable, and the Helios DAC has no port at all (it is reached over USB).
+        if (plug.Kind == LaserPlug.Kinds.Helios)
+        {
+            FormInputs.AddHint("Connected over USB - no network endpoint.");
+        }
+        else if (plug.Kind is LaserPlug.Kinds.EtherDream or LaserPlug.Kinds.ShowNet or LaserPlug.Kinds.Idn)
+        {
+            var defaultPort = plug.Kind == LaserPlug.Kinds.EtherDream ? 7765
+                                  : plug.Kind == LaserPlug.Kinds.ShowNet ? 41855
+                                  : IdnProtocol.Port;
             Span<int> port = [plug.Port > 0 ? plug.Port : defaultPort];
             var portNote = plug.Kind == LaserPlug.Kinds.EtherDream
                                ? "The Ether Dream protocol port is fixed at 7765."
-                               : "The showNET protocol port is fixed at 41855.";
+                               : plug.Kind == LaserPlug.Kinds.ShowNet
+                                   ? "The showNET protocol port is fixed at 41855."
+                                   : "The IDN protocol port is fixed at 7255.";
             DrawIntsRow("Port", port, portNote, readOnly: true);
         }
         else
@@ -1432,7 +1508,9 @@ internal static partial class SetupParameterView
 
         CustomComponents.TooltipForLastItem(plug.Kind == LaserPlug.Kinds.EtherDream
                                                 ? "Not used by Ether Dream: the DAC is reached over the operating system's route."
-                                                : "Network interface packets leave on (this machine's NIC IP); empty = any. Type it, or pick from the chevron.");
+                                                : plug.Kind == LaserPlug.Kinds.Helios
+                                                    ? "Not used by Helios: the DAC is reached over USB."
+                                                    : "Network interface packets leave on (this machine's NIC IP); empty = any. Type it, or pick from the chevron.");
 
         if (ImGui.BeginPopup($"##laserInterfacePick{plug.Id:N}"))
         {
@@ -1546,6 +1624,30 @@ internal static partial class SetupParameterView
                 Plugs.UpdateLaser(machineConfig, plug.Id, null, lasers[0].Ip, null);
                 break;
             }
+            case LaserPlug.Kinds.Helios:
+            {
+                // The first enumerated DAC = the Helios basic: the enumeration loop starts with
+                // the plug card, so the first name is in within a pass.
+                var dacs = LaserPlugDiscovery.HeliosDacs;
+                if (dacs.Count == 0)
+                    return;
+
+                _laserAddressBuffer = dacs[0].Name;
+                Plugs.UpdateLaser(machineConfig, plug.Id, null, dacs[0].Name, null);
+                break;
+            }
+            case LaserPlug.Kinds.Idn:
+            {
+                // The first scanned device = the IDN basic: the scan loop starts with the plug
+                // card, so the first answer arrives within a pass.
+                var devices = LaserPlugDiscovery.IdnDevices;
+                if (devices.Count == 0)
+                    return;
+
+                _laserAddressBuffer = devices[0].Ip;
+                Plugs.UpdateLaser(machineConfig, plug.Id, null, devices[0].Ip, null);
+                break;
+            }
         }
     }
 
@@ -1641,6 +1743,38 @@ internal static partial class SetupParameterView
             DrawLaserScanRate("ResetShowNetScanRate",
                               "Points per second requested from the laser; 0 = the 30 kpps default — the device's ticks-per-point divisor.",
                               ref device.ScanRate);
+
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+        }
+        else if (plug.Kind == LaserPlug.Kinds.Helios)
+        {
+            var device = plug.HeliosSettings;
+            DrawLaserScanRate("ResetHeliosScanRate",
+                              "Points per second requested from the DAC; 0 = the 30 kpps default — the DAC replays each frame for points / rate seconds until the next one arrives.",
+                              ref device.ScanRate);
+
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+        }
+        else if (plug.Kind == LaserPlug.Kinds.Idn)
+        {
+            var device = plug.IdnSettings;
+
+            Span<int> channel = [device.Channel];
+            var channelState = DrawIntsRow("Channel", channel, "The IDN channel to stream on (1-based); 0 = the first laser service the device's service map announces. Several projector inputs on one device are addressed by this.",
+                                           reserveRight: 22);
+            if ((channelState & InputEditStateFlags.Modified) != 0)
+            {
+                device.Channel = Math.Clamp(channel[0], 0, 64);
+                OutputSetupHandling.SaveActive();
+            }
+
+            DrawLaserScanRate("ResetIdnScanRate",
+                              "Points per second requested from the receiver; 0 = the 30 kpps default — the sample durations the receiver paces its scanner output by.",
+                              ref device.ScanRate);
+
+            DrawLaserKeepalive("ResetIdnKeepalive",
+                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - IDN receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
         }

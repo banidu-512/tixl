@@ -1,0 +1,14 @@
+libusb-1.0
+https://libusb.info/
+
+Covered by the GNU Lesser General Public License version 2.1 (LGPL-2.1-or-later).
+TiXL links against the unmodified upstream binaries (dynamic linking only); the
+license text is at https://www.gnu.org/licenses/old-licenses/lgpl-2.1.txt.
+
+- Dependencies/libusb-1.0.dll (Windows x64)
+- Dependencies/linux-x64/libusb-1.0.so (Linux x64)
+- Dependencies/osx/libusb-1.0.dylib (macOS universal)
+
+The Windows and macOS binaries are the ones the Helios Laser DAC SDK ships
+(https://github.com/Grix/helios_dac, sdk/cpp/libusb_bin); the Linux .so comes
+from the same source.

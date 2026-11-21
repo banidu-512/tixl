@@ -444,6 +444,8 @@ internal static class LaserDriver
                        {
                            LaserPlug.Kinds.EtherDream => plug.EtherDream?.ScanRate ?? 0,
                            LaserPlug.Kinds.ShowNet => plug.ShowNet?.ScanRate ?? 0,
+                           LaserPlug.Kinds.Helios => plug.Helios?.ScanRate ?? 0,
+                           LaserPlug.Kinds.Idn => plug.Idn?.ScanRate ?? 0,
                            _ => 0,
                        };
         return rate == 0 ? 30000 : rate;

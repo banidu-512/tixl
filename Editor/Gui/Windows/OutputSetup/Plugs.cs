@@ -315,6 +315,7 @@ internal static class Plugs
                             Port = kind == LaserPlug.Kinds.Ponk ? 5583
                                : kind == LaserPlug.Kinds.EtherDream ? 7765
                                : kind == LaserPlug.Kinds.ShowNet ? 41855
+                               : kind == LaserPlug.Kinds.Idn ? IdnProtocol.Port
                                : 0,
                             // The basic interface: the first usable NIC. Editable per plug; empty
                             // on machines without one ("any interface").
@@ -367,6 +368,8 @@ internal static class Plugs
     {
         var baseName = kind == LaserPlug.Kinds.Ponk ? "PONK"
                      : kind == LaserPlug.Kinds.ShowNet ? "showNET"
+                     : kind == LaserPlug.Kinds.Helios ? "Helios"
+                     : kind == LaserPlug.Kinds.Idn ? "IDN"
                      : "Laser";
         var name = baseName;
         for (var i = 2; i < 100 && HasLaserNamed(machineConfig, name); i++)

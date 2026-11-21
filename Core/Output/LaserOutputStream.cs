@@ -51,6 +51,8 @@ public sealed class LaserOutputStream : IDisposable
                            LaserPlug.Kinds.Ponk => new LaserOutputStream(new PonkStream(plug)),
                            LaserPlug.Kinds.Citp => new LaserOutputStream(new CitpStream(plug)),
                            LaserPlug.Kinds.ShowNet => new LaserOutputStream(new ShowNetStream(plug)),
+                           LaserPlug.Kinds.Helios => new LaserOutputStream(new HeliosStream(plug)),
+                           LaserPlug.Kinds.Idn => new LaserOutputStream(new IdnStream(plug)),
                            _ => null,
                        };
         }
@@ -2621,6 +2623,908 @@ private void HandleConnectionStateChanged(bool isConnected)
             }
 
             _frameOverBudget = false;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            TearDown();
+        }
+
+        private void SetStatus(string message, IStatusProvider.StatusLevel level)
+        {
+            // One immutable snapshot: the UI must never see the new message with the old level.
+            _status = new StatusInfo(message, level);
+        }
+    }
+
+    #endregion
+
+    #region IDN transport
+    /// <summary>
+    /// Streams to an IDN laser receiver (ILDA IDN over UDP 7255 - an FB4, a Helios OpenIDN adapter
+    /// or any other IDN laser) via <see cref="IdnProtocol"/>: whole frames encoded as LPGRF
+    /// waveform chunks, config re-announced every 250 ms, samples paced by the chunk durations at
+    /// the plug's scan rate. UDP is best-effort: frames are dropped, never queued up; blanked
+    /// repeats keep the beam honest while the device loops its playing window.
+    /// </summary>
+    private sealed class IdnStream : IStream
+    {
+        public IdnStream(LaserPlug plug)
+        {
+            _plug = plug;
+            var device = plug.IdnSettings;
+            _scanRate = NormalizeScanRate(device.ScanRate);
+            _plugAddress = plug.Address ?? string.Empty;
+            _localAddress = plug.LocalAddress ?? string.Empty;
+            _serviceId = Math.Clamp(device.Channel, 1, 64);
+            _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
+            _swapColorChannels = device.SwapColorChannels;
+            _keepalive = device.Keepalive;
+
+            // The plug picker lists devices while a stream runs - start the shared scanner with
+            // the stream.
+            LaserPlugDiscovery.EnsureIdnDiscovery();
+
+            StartConnection();
+        }
+
+        private readonly LaserPlug _plug;
+        private readonly string _plugAddress;
+        private readonly string _localAddress;
+        private readonly int _serviceId;
+
+        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        private volatile int _scanRate;
+        private volatile float _maxBrightness;
+        private volatile bool _swapColorChannels;
+
+        /** Keepalive: keep streaming live content while the master is off (a preview override). */
+        private readonly bool _keepalive;
+
+        private Socket? _socket;
+        private CancellationTokenSource? _connectionCts;
+        private readonly ConcurrentQueue<LaserPoint[]> _pointQueue = new();
+        private volatile LaserPoint[]? _lastFrame;
+        private LaserPoint[] _convertScratch = Array.Empty<LaserPoint>();
+        private LaserPoint[] _blankScratch = Array.Empty<LaserPoint>();
+
+        // Session state: the sequence counts up across packets, the timestamp tracks the µs the
+        // receiver has been playing (chunks chain onto it).
+        private ushort _sequence;
+        private uint _timestampUs;
+        private bool _configDue = true;
+        private long _lastConfigTicks;
+        private int _frameOverBudget;
+
+        private int _disposed;
+        private volatile bool _isConnected;
+        private long _lastEnqueueTimestamp;
+        private volatile bool _watchdogBlanked;
+        private volatile string? _lastConnectIp;
+        private volatile string? _autoSelectedIp;
+        private bool _keepaliveOverrideReported;
+
+        private volatile StatusInfo _status = new("Disconnected", IStatusProvider.StatusLevel.Notice);
+
+        private const int ConnectRetryDelayMs = 2000;
+        private const int MaxConsecutiveSendErrors = 20;
+        private const int MaxQueuedFrames = 2;
+        private const int RepeatIntervalMs = 33;
+        private const int DiscoveryPollDelayMs = 500;
+        private const int MaxFrameSamples = 32000; // the reference's buffer limit for XYRGBI
+
+        public bool IsConnected => _isConnected;
+        public IStatusProvider.StatusLevel StatusLevel => _status.Level;
+        public string StatusMessage => _status.Message;
+
+        /// <summary>Only the endpoint needs a new session; scan rate, brightness ceiling, channel
+        /// order and IDN channel are read per frame.</summary>
+        public void ApplyLiveSettings(LaserPlug plug)
+        {
+            var device = plug.IdnSettings;
+            _scanRate = NormalizeScanRate(device.ScanRate);
+            _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
+            _swapColorChannels = device.SwapColorChannels;
+        }
+
+        public string? DescribeMismatch(LaserPlug plug)
+        {
+            var address = plug.Address ?? string.Empty;
+            if (address != _plugAddress && !IsAutoSelectedDevice(address))
+                return $"address '{_plugAddress}' -> '{plug.Address}'";
+            if ((plug.LocalAddress ?? string.Empty) != _localAddress)
+                return $"local address '{_localAddress}' -> '{plug.LocalAddress}'";
+
+            var channel = Math.Clamp(plug.IdnSettings.Channel, 1, 64);
+            if (channel != _serviceId)
+                return $"channel {_serviceId} -> {channel}";
+
+            return null;
+        }
+
+        public void SubmitFrame(in LaserFrame frame)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
+            var copy = CopyForQueue(frame, _pointQueue, MaxQueuedFrames);
+            if (copy == null)
+                return;
+
+            Interlocked.Exchange(ref _lastEnqueueTimestamp, Environment.TickCount64);
+            _watchdogBlanked = false;
+            _pointQueue.Enqueue(copy);
+        }
+
+        private void StartConnection()
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
+            TearDown();
+
+            var cts = new CancellationTokenSource();
+            _connectionCts = cts;
+            var token = cts.Token;
+            _ = Task.Run(async () =>
+                            {
+                                try
+                                {
+                                    await ConnectionLoopAsync(token);
+                                }
+                                finally
+                                {
+                                    cts.Dispose();
+                                }
+                            });
+        }
+
+        private void TearDown()
+        {
+            var cts = Interlocked.Exchange(ref _connectionCts, null);
+            if (cts != null)
+            {
+                try { cts.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+
+            var socket = Interlocked.Exchange(ref _socket, null);
+            if (socket != null)
+            {
+                _ = Task.Run(() =>
+                                 {
+                                     try { socket.Close(); }
+                                     catch { }
+                                 });
+            }
+
+            var ip = _lastConnectIp;
+            if (ip != null)
+                LaserPlugDiscovery.ClearConnectedDevice(ip);
+
+            _isConnected = false;
+            _pointQueue.Clear();
+            _lastFrame = null;
+            _configDue = true;
+        }
+
+        /// <summary>Owns socket bring-up: wait for an address (typed or the first discovered IDN
+        /// device), bind, stream. UDP setup is cheap; retries with a fixed 2 s delay cover a
+        /// device that is still booting.</summary>
+        private async Task ConnectionLoopAsync(CancellationToken token)
+        {
+            var attempt = 0;
+            while (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+            {
+                attempt++;
+                Socket? socket = null;
+                var address = string.Empty;
+                try
+                {
+                    address = ResolveAddress();
+                    while (string.IsNullOrWhiteSpace(address))
+                    {
+                        SetStatus("No IDN device address (discovering...)", IStatusProvider.StatusLevel.Notice);
+                        await Task.Delay(DiscoveryPollDelayMs, token);
+                        address = ResolveAddress();
+                    }
+
+                    socket = CreateSocket(_localAddress);
+                    if (token.IsCancellationRequested)
+                        return;
+
+                    _socket = socket;
+                    _lastConnectIp = address;
+                    _isConnected = true;
+                    LaserPlugDiscovery.SetConnectedDevice("IDN", address);
+                    SetStatus($"Sending to {address}:{IdnProtocol.Port}", IStatusProvider.StatusLevel.Success);
+                    await SendLoopAsync(socket, address, token);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception e) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                {
+                    CloseQuietly(socket);
+                    _isConnected = false;
+                    if (attempt == 1)
+                        Log.Warning($"IDN stream: connection to {address} failed - {e.Message}");
+                }
+
+                try
+                {
+                    await Task.Delay(ConnectRetryDelayMs, token);
+                }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        /// <summary>The plug's address, or the first discovered IDN device when empty (zero-touch).</summary>
+        private string ResolveAddress()
+        {
+            if (!string.IsNullOrWhiteSpace(_plug.Address))
+                return _plug.Address;
+
+            try
+            {
+                var devices = LaserPlugDiscovery.IdnDevices;
+                if (_autoSelectedIp == null
+                    || devices.All(d => !string.Equals(d.Ip, _autoSelectedIp, StringComparison.OrdinalIgnoreCase)))
+                {
+                    var first = devices.FirstOrDefault();
+                    var picked = first?.Ip;
+                    if (!string.IsNullOrWhiteSpace(picked) && picked != _autoSelectedIp)
+                    {
+                        _autoSelectedIp = picked;
+                        Log.Debug($"IDN stream: auto-selected device at {_autoSelectedIp}");
+                    }
+                }
+
+                return _autoSelectedIp ?? string.Empty;
+            }
+            catch
+            {
+                // The discovery table mutates concurrently - a transient race just skips this poll.
+                return _autoSelectedIp ?? string.Empty;
+            }
+        }
+
+        /// <summary>A plug left empty streams to the first discovered device; the plug card then
+        /// writes that device's address into the plug, which is the connection the stream has.</summary>
+        private bool IsAutoSelectedDevice(string address)
+        {
+            return _plugAddress.Length == 0
+                   && address.Length > 0
+                   && (address == _autoSelectedIp || address == _lastConnectIp);
+        }
+
+        /// <summary>A UDP socket on an ephemeral local port, bound to the plug's interface when
+        /// one is pinned (falling back to any interface when the pin cannot bind - the NIC may be
+        /// away; the retry loop keeps the pin for when it returns).</summary>
+        private static Socket CreateSocket(string localAddress)
+        {
+            var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+            try { socket.SendBufferSize = 256 * 1024; }
+            catch { /* default buffer size is fine */ }
+
+            var bindAddress = IPAddress.Any;
+            if (IPAddress.TryParse(localAddress, out var pinned) && !pinned.Equals(IPAddress.Any))
+                bindAddress = pinned;
+
+            try
+            {
+                socket.Bind(new IPEndPoint(bindAddress, 0));
+            }
+            catch (SocketException)
+            {
+                if (bindAddress.Equals(IPAddress.Any))
+                    throw;
+
+                bindAddress = IPAddress.Any;
+                socket.Bind(new IPEndPoint(bindAddress, 0));
+            }
+
+            return socket;
+        }
+
+        private static void CloseQuietly(Socket? socket)
+        {
+            if (socket == null)
+                return;
+
+            try { socket.Close(); }
+            catch { /* already dead */ }
+        }
+
+        /// <summary>
+        /// Streams queued frames and their blanked/repeated fallbacks. Each frame is encoded as
+        /// one burst of datagrams (the receiver paces by the chunk durations); a dark approach
+        /// leads every frame so the travel from the previous frame's exit happens beam-off.
+        /// </summary>
+        private async Task SendLoopAsync(Socket socket, string address, CancellationToken token)
+        {
+            var consecutiveErrors = 0;
+            var lastRepeatTicks = 0L;
+            var exitX = 0;
+            var exitY = 0;
+            var approachScratch = Array.Empty<LaserPoint>();
+            var remote = new IPEndPoint(IPAddress.Parse(address), IdnProtocol.Port);
+
+            while (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+            {
+                var now = Environment.TickCount64;
+                var masterOff = !LaserMasterEnable.Enabled;
+                var overrideLive = masterOff && _keepalive;
+                if (overrideLive != _keepaliveOverrideReported)
+                {
+                    // The override streams live content past the emergency master - it must never be silent.
+                    _keepaliveOverrideReported = overrideLive;
+                    if (overrideLive)
+                    {
+                        Log.Warning($"IDN stream '{_plug.Name}': LASER master is off but Keepalive is on - content keeps streaming");
+                        SetStatus("Master off - Keepalive override is streaming LIVE content", IStatusProvider.StatusLevel.Warning);
+                    }
+                }
+
+                var effectiveMasterOff = masterOff && !_keepalive;
+                if (effectiveMasterOff)
+                {
+                    // The master is the hard kill for a real-scanner protocol: drop everything
+                    // queued and keep blanked repeats going below. Nothing lit can leave this
+                    // stream while it is off.
+                    _pointQueue.Clear();
+                }
+
+                LaserPoint[]? frame = null;
+                if (!effectiveMasterOff && _pointQueue.TryDequeue(out var queued) && queued.Length > 0)
+                {
+                    frame = queued;
+                    lastRepeatTicks = 0;
+                }
+                else if (_lastFrame is { Length: > 0 } && now - lastRepeatTicks >= RepeatIntervalMs)
+                {
+                    var watchdogBlank = WatchdogElapsed(ref _lastEnqueueTimestamp);
+                    if (watchdogBlank && !_watchdogBlanked)
+                    {
+                        _watchdogBlanked = true;
+                        Log.Warning("IDN stream: frame watchdog - no new frames, blanking output");
+                        SetStatus("Frame watchdog - no new frames, output blanked", IStatusProvider.StatusLevel.Warning);
+                    }
+
+                    frame = effectiveMasterOff || watchdogBlank ? BlankFrame(_lastFrame, ref _blankScratch) : _lastFrame;
+                    lastRepeatTicks = now;
+                }
+
+                if (frame == null)
+                {
+                    try { await Task.Delay(2, token); }
+                    catch (OperationCanceledException) { return; }
+                    continue;
+                }
+
+                // Galvo safety: the samples form one continuous waveform on the receiver, so
+                // every frame leads with the dark ramp from the scanners' last position.
+                var rawFrame = frame;
+                frame = PrependDarkApproach(frame, exitX, exitY, ref approachScratch);
+
+                try
+                {
+                    SendFrame(socket, remote, frame);
+                    consecutiveErrors = 0;
+                    exitX = rawFrame[^1].X;
+                    exitY = rawFrame[^1].Y;
+                    if (rawFrame != _blankScratch && rawFrame != approachScratch)
+                        _lastFrame = rawFrame;
+                    if (_status.Level != IStatusProvider.StatusLevel.Success && !_watchdogBlanked)
+                        SetStatus("Streaming", IStatusProvider.StatusLevel.Success);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+                catch (Exception e) when (!token.IsCancellationRequested)
+                {
+                    consecutiveErrors++;
+                    if (consecutiveErrors >= MaxConsecutiveSendErrors)
+                        throw;
+
+                    SetStatus($"Connection problems - retrying ({consecutiveErrors}/{MaxConsecutiveSendErrors})...",
+                              IStatusProvider.StatusLevel.Warning);
+                    try { await Task.Delay(50, token); }
+                    catch (OperationCanceledException) { return; }
+                }
+
+                try { await Task.Delay(2, token); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        /// <summary>Encodes the frame and sends it as one burst of datagrams; UDP is fire-and-forget.</summary>
+        private void SendFrame(Socket socket, IPEndPoint remote, LaserPoint[] frame)
+        {
+            // Final output audit: coordinates clamped into the wire range and colors scaled by
+            // the brightness ceiling right before encoding.
+            var convert = ConvertPoints(frame);
+
+            // The receiver rejects frames under the reference's 20-sample minimum; short frames
+            // are duplicated with a proportionally raised rate (same play duration, the SDK's
+            // own workaround).
+            var rate = _scanRate;
+            var padFactor = 1;
+            if (convert.Length < IdnProtocol.MinFrameSamples)
+            {
+                padFactor = IdnProtocol.MinFrameSamples / convert.Length + 1;
+                rate = Math.Clamp(rate * padFactor, 1, 100000);
+                var padded = new LaserPoint[convert.Length * padFactor];
+                for (var i = 0; i < padded.Length; i++)
+                    padded[i] = convert[i % convert.Length];
+
+                convert = padded;
+            }
+
+            if (convert.Length > MaxFrameSamples)
+            {
+                // Over the reference's buffer budget: dropping is the only safe move, but a
+                // silently blank laser reads as a dead device - report once per incident.
+                if (Interlocked.Exchange(ref _frameOverBudget, 1) == 0)
+                {
+                    Log.Warning($"IDN stream: frame with {convert.Length} points exceeds the {MaxFrameSamples}-sample budget - dropped. Reduce the point count.");
+                    SetStatus("Frame too large for IDN - output blanked, reduce point count", IStatusProvider.StatusLevel.Warning);
+                }
+
+                return;
+            }
+
+            Interlocked.Exchange(ref _frameOverBudget, 0);
+
+            var includeConfig = _configDue
+                                || Environment.TickCount64 - _lastConfigTicks >= IdnProtocol.ConfigRepeatIntervalMs;
+            var datagrams = IdnProtocol.EncodeFrame(convert, rate, _serviceId, includeConfig,
+                                                    ref _sequence, ref _timestampUs);
+            if (includeConfig)
+            {
+                _configDue = false;
+                _lastConfigTicks = Environment.TickCount64;
+            }
+
+            foreach (var datagram in datagrams)
+                socket.SendTo(datagram, remote);
+        }
+
+        /// <summary>Final audit pass: blanks zero-intensity points on every projector, scales the
+        /// colors by the brightness ceiling and applies the channel order - into a scratch buffer,
+        /// since the encode reads the array afterwards.</summary>
+        private LaserPoint[] ConvertPoints(LaserPoint[] points)
+        {
+            if (_convertScratch.Length < points.Length)
+                _convertScratch = new LaserPoint[points.Length];
+
+            var scale = _maxBrightness;
+            var swap = _swapColorChannels;
+            for (var i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                if (p.I <= 0)
+                    p = LaserPoint.CreateBlanked(p.X, p.Y); // dark on every projector, also those that ignore I
+
+                _convertScratch[i] = new LaserPoint
+                                         {
+                                             X = Math.Clamp(p.X, short.MinValue, short.MaxValue),
+                                             Y = Math.Clamp(p.Y, short.MinValue, short.MaxValue),
+                                             R = (int)Math.Clamp((int)MathF.Round(Math.Max(swap ? p.B : p.R, 0) * scale), 0, 65535),
+                                             G = (int)Math.Clamp((int)MathF.Round(Math.Max(p.G, 0) * scale), 0, 65535),
+                                             B = (int)Math.Clamp((int)MathF.Round(Math.Max(swap ? p.R : p.B, 0) * scale), 0, 65535),
+                                             I = (int)Math.Clamp((int)MathF.Round(Math.Max(p.I, 0) * scale), 0, 65535),
+                                         };
+            }
+
+            return _convertScratch.AsSpan(0, points.Length).ToArray();
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            TearDown();
+        }
+
+        private void SetStatus(string message, IStatusProvider.StatusLevel level)
+        {
+            // One immutable snapshot: the UI must never see the new message with the old level.
+            _status = new StatusInfo(message, level);
+        }
+    }
+
+    #endregion
+
+    #region Helios transport
+    /// <summary>
+    /// Streams to a Helios Laser DAC over USB via <see cref="HeliosUsbDac"/>: one frame at a time
+    /// (up to 4096 points), polled for buffer-ready before each write, repeating at the plug's
+    /// scan rate until the next frame. The DAC owns galvo safety at the hardware level (it stops
+    /// and centers on Stop); this transport still blanks every fresh frame's approach itself.
+    /// </summary>
+    private sealed class HeliosStream : IStream
+    {
+        public HeliosStream(LaserPlug plug)
+        {
+            _plug = plug;
+            var device = plug.HeliosSettings;
+            _scanRate = NormalizeScanRate(device.ScanRate);
+            _plugName = plug.Address ?? string.Empty;
+            _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
+            _swapColorChannels = device.SwapColorChannels;
+
+            // The plug picker lists DACs while a stream runs - start the shared enumeration with
+            // the stream.
+            LaserPlugDiscovery.EnsureHeliosEnumeration();
+
+            StartConnection();
+        }
+
+        private readonly LaserPlug _plug;
+        private readonly string _plugName;
+
+        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        private volatile int _scanRate;
+        private volatile float _maxBrightness;
+        private volatile bool _swapColorChannels;
+
+        private HeliosUsbDac? _dac;
+        private CancellationTokenSource? _connectionCts;
+        private readonly ConcurrentQueue<LaserPoint[]> _pointQueue = new();
+        private volatile LaserPoint[]? _lastFrame;
+        private LaserPoint[] _convertScratch = Array.Empty<LaserPoint>();
+        private LaserPoint[] _approachScratch = Array.Empty<LaserPoint>();
+        private LaserPoint[] _padScratch = Array.Empty<LaserPoint>();
+
+        private int _disposed;
+        private volatile bool _isConnected;
+        private long _lastEnqueueTimestamp;
+        private volatile bool _watchdogBlanked;
+        private bool _masterStopped;
+        private int _subsampleReported;
+
+        private volatile StatusInfo _status = new("Disconnected", IStatusProvider.StatusLevel.Notice);
+
+        private const int MaxQueuedFrames = 2;
+        private const int RepeatIntervalMs = 33;
+        private const int ReconnectPollDelayMs = 2000;
+        private const int ReadyTimeoutMs = 500;
+        private const int MaxConsecutiveSendErrors = 3;
+
+        public bool IsConnected => _isConnected;
+        public IStatusProvider.StatusLevel StatusLevel => _status.Level;
+        public string StatusMessage => _status.Message;
+
+        /// <summary>The DAC is addressed by its reported name; scan rate, brightness ceiling and
+        /// channel order are read per frame.</summary>
+        public void ApplyLiveSettings(LaserPlug plug)
+        {
+            var device = plug.HeliosSettings;
+            _scanRate = NormalizeScanRate(device.ScanRate);
+            _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
+            _swapColorChannels = device.SwapColorChannels;
+        }
+
+        public string? DescribeMismatch(LaserPlug plug)
+        {
+            var name = plug.Address ?? string.Empty;
+            if (name != _plugName)
+                return $"device '{_plugName}' -> '{plug.Address}'";
+
+            return null;
+        }
+
+        public void SubmitFrame(in LaserFrame frame)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
+            var copy = CopyForQueue(frame, _pointQueue, MaxQueuedFrames);
+            if (copy == null)
+                return;
+
+            Interlocked.Exchange(ref _lastEnqueueTimestamp, Environment.TickCount64);
+            _watchdogBlanked = false;
+            _pointQueue.Enqueue(copy);
+        }
+
+        /// <summary>
+        /// Runs on a background thread: waits for the named DAC to appear (enumeration costs a
+        /// few ms and must not run on the render thread), then streams until cancelled or the
+        /// device disappears for good. Reconnects are bounded: an unplugged DAC is re-probed
+        /// every couple of seconds instead of hammered.
+        /// </summary>
+        private void StartConnection()
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+                return;
+
+            TearDown();
+
+            var cts = new CancellationTokenSource();
+            _connectionCts = cts;
+            var token = cts.Token;
+            _ = Task.Run(async () =>
+                            {
+                                try
+                                {
+                                    await ConnectionLoopAsync(token);
+                                }
+                                finally
+                                {
+                                    cts.Dispose();
+                                }
+                            });
+        }
+
+        private void TearDown()
+        {
+            var cts = Interlocked.Exchange(ref _connectionCts, null);
+            if (cts != null)
+            {
+                try { cts.Cancel(); }
+                catch (ObjectDisposedException) { }
+            }
+
+            var dac = Interlocked.Exchange(ref _dac, null);
+            dac?.Dispose();
+
+            _isConnected = false;
+            _pointQueue.Clear();
+            _lastFrame = null;
+        }
+
+        private async Task ConnectionLoopAsync(CancellationToken token)
+        {
+            var attempt = 0;
+            while (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+            {
+                attempt++;
+                HeliosUsbDac? dac = null;
+                try
+                {
+                    SetStatus(string.IsNullOrWhiteSpace(_plugName)
+                                  ? "Looking for a Helios DAC..."
+                                  : $"Looking for Helios DAC '{_plugName}'...",
+                              IStatusProvider.StatusLevel.Notice);
+
+                    dac = await Task.Run(() => HeliosUsbDac.TryOpen(_plugName), token);
+                    if (dac == null)
+                    {
+                        if (attempt == 1)
+                            Log.Warning($"Helios stream: no Helios DAC found (name '{_plugName}')");
+
+                        // USB enumeration is cheap but not free; a DAC plugged in mid-show is
+                        // picked up on the next pass.
+                        try { await Task.Delay(ReconnectPollDelayMs, token); }
+                        catch (OperationCanceledException) { return; }
+
+                        continue;
+                    }
+
+                    if (token.IsCancellationRequested)
+                    {
+                        dac.Dispose();
+                        return;
+                    }
+
+                    _dac = dac;
+                    _isConnected = true;
+                    _masterStopped = false;
+                    LaserPlugDiscovery.SetConnectedDevice("Helios", dac.Name);
+                    SetStatus($"Connected to {dac.Name}", IStatusProvider.StatusLevel.Success);
+                    await SendLoopAsync(dac, token);
+                    return;
+                }
+                catch (OperationCanceledException)
+                {
+                    dac?.Dispose();
+                    return;
+                }
+                catch (Exception e) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                {
+                    dac?.Dispose();
+                    _isConnected = false;
+                    SetStatus($"Connection lost: {e.Message} - retrying...", IStatusProvider.StatusLevel.Warning);
+                    if (attempt == 1)
+                        Log.Warning($"Helios stream: connection to '{_plugName}' failed - {e.Message}");
+
+                    try { await Task.Delay(ReconnectPollDelayMs, token); }
+                    catch (OperationCanceledException) { return; }
+                }
+            }
+        }
+
+        /// <summary>Streams queued frames: fresh ones first, then blanked/repeated fallbacks of
+        /// the last one so the DAC keeps playing geometry while the show is dark or stalled.</summary>
+        private async Task SendLoopAsync(HeliosUsbDac dac, CancellationToken token)
+        {
+            var consecutiveErrors = 0;
+            var lastRepeatTicks = 0L;
+            var exitX = 0;
+            var exitY = 0;
+            var masterOffReported = false;
+
+            while (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+            {
+                var now = Environment.TickCount64;
+                var masterOff = !LaserMasterEnable.Enabled;
+                if (masterOff != masterOffReported)
+                {
+                    masterOffReported = masterOff;
+                    if (masterOff)
+                    {
+                        SetStatus("Laser master off - DAC stopped", IStatusProvider.StatusLevel.Notice);
+                        Log.Debug("Helios stream: master off - DAC stopped");
+                    }
+                }
+
+                if (masterOff)
+                {
+                    // The DAC's stop blanks the beam and centers the scanners (settled blanking,
+                    // the hardware's own); the session stays warm for the master's return.
+                    _pointQueue.Clear();
+                    _lastFrame = null;
+                    if (!_masterStopped)
+                    {
+                        _masterStopped = true;
+                        try { dac.Stop(); }
+                        catch (Exception e)
+                        {
+                            SetStatus($"Master off, stop failed: {e.Message}", IStatusProvider.StatusLevel.Warning);
+                        }
+                    }
+
+                    try { await Task.Delay(5, token); }
+                    catch (OperationCanceledException) { return; }
+                    continue;
+                }
+
+                if (_masterStopped)
+                {
+                    // Master came back: the scanners are parked at center - ramp from there.
+                    _masterStopped = false;
+                    exitX = 0;
+                    exitY = 0;
+                }
+
+                LaserPoint[]? frame = null;
+                if (_pointQueue.TryDequeue(out var queued) && queued.Length > 0)
+                {
+                    frame = queued;
+                    lastRepeatTicks = 0;
+                }
+                else if (_lastFrame is { Length: > 0 } && now - lastRepeatTicks >= RepeatIntervalMs)
+                {
+                    var watchdogBlank = WatchdogElapsed(ref _lastEnqueueTimestamp);
+                    if (watchdogBlank && !_watchdogBlanked)
+                    {
+                        _watchdogBlanked = true;
+                        Log.Warning("Helios stream: frame watchdog - no new frames, blanking output");
+                        SetStatus("Frame watchdog - no new frames, output blanked", IStatusProvider.StatusLevel.Warning);
+                    }
+
+                    frame = watchdogBlank ? BlankFrame(_lastFrame, ref _convertScratch) : _lastFrame;
+                    lastRepeatTicks = now;
+                }
+
+                if (frame == null)
+                {
+                    try { await Task.Delay(2, token); }
+                    catch (OperationCanceledException) { return; }
+                    continue;
+                }
+
+                // Galvo safety: the DAC replays the written frame at scan rate, so the travel
+                // from the previous frame's exit (or from center after a stop) must happen
+                // beam-off and in bounded steps.
+                var rawFrame = frame;
+                var approached = PrependDarkApproach(frame, exitX, exitY, ref _approachScratch);
+
+                try
+                {
+                    WriteFrame(dac, approached);
+                    consecutiveErrors = 0;
+                    exitX = rawFrame[^1].X;
+                    exitY = rawFrame[^1].Y;
+                    if (rawFrame != _convertScratch && rawFrame != _approachScratch)
+                        _lastFrame = rawFrame;
+                    if (_status.Level != IStatusProvider.StatusLevel.Success && !_watchdogBlanked)
+                        SetStatus("Streaming", IStatusProvider.StatusLevel.Success);
+                }
+                catch (Exception e) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                {
+                    consecutiveErrors++;
+                    if (consecutiveErrors >= MaxConsecutiveSendErrors)
+                        throw;
+
+                    SetStatus($"Connection problems - retrying ({consecutiveErrors}/{MaxConsecutiveSendErrors})...",
+                              IStatusProvider.StatusLevel.Warning);
+                    try { await Task.Delay(50, token); }
+                    catch (OperationCanceledException) { return; }
+                }
+
+                try { await Task.Delay(2, token); }
+                catch (OperationCanceledException) { return; }
+            }
+        }
+
+        /// <summary>The device write: converts, subsamples oversized frames (the SDK's own
+        /// behavior for frames past the 4096-point buffer), waits for the buffer and writes.</summary>
+        private void WriteFrame(HeliosUsbDac dac, LaserPoint[] frame)
+        {
+            var convert = ConvertPoints(frame);
+
+            // A frame past the DAC's 4096-point buffer is subsampled evenly (every Nth point)
+            // at the same play duration - the SDK's own behavior - with a once-per-incident
+            // warning: subsampling thins geometry, so the content should be reduced instead.
+            if (convert.Length > HeliosUsbDac.MaxPoints)
+            {
+                var stride = (convert.Length + HeliosUsbDac.MaxPoints - 1) / HeliosUsbDac.MaxPoints;
+                if (_padScratch.Length < HeliosUsbDac.MaxPoints)
+                    _padScratch = new LaserPoint[HeliosUsbDac.MaxPoints];
+
+                var kept = 0;
+                for (var i = 0; i < convert.Length && kept < HeliosUsbDac.MaxPoints; i += stride)
+                {
+                    _padScratch[kept++] = convert[i];
+                }
+
+                convert = _padScratch.AsSpan(0, kept).ToArray();
+                if (Interlocked.Exchange(ref _subsampleReported, 1) == 0)
+                {
+                    Log.Warning($"Helios stream: frame with {frame.Length} points exceeds the DAC's {HeliosUsbDac.MaxPoints}-point buffer - subsampled. Reduce the point count for full fidelity.");
+                    SetStatus("Frame exceeds the DAC's point buffer - subsampled", IStatusProvider.StatusLevel.Warning);
+                }
+            }
+            else
+            {
+                Interlocked.Exchange(ref _subsampleReported, 0);
+            }
+
+            // The DAC answers not-ready on the first poll sometimes (the SDK requires polling);
+            // a persistent not-ready throws and the connection loop reopens the device.
+            if (!dac.WaitReady(ReadyTimeoutMs))
+                throw new InvalidOperationException("Helios DAC did not become ready in time.");
+
+            dac.WriteFrame(convert, _scanRate);
+        }
+
+        /// <summary>Final audit pass: blanks zero-intensity points on every projector, scales the
+        /// colors by the brightness ceiling and applies the channel order - into a scratch buffer.</summary>
+        private LaserPoint[] ConvertPoints(LaserPoint[] points)
+        {
+            if (_convertScratch.Length < points.Length)
+                _convertScratch = new LaserPoint[points.Length];
+
+            var scale = _maxBrightness;
+            var swap = _swapColorChannels;
+            for (var i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                if (p.I <= 0)
+                    p = LaserPoint.CreateBlanked(p.X, p.Y); // dark on every projector, also those that ignore I
+
+                _convertScratch[i] = new LaserPoint
+                                         {
+                                             X = Math.Clamp(p.X, short.MinValue, short.MaxValue),
+                                             Y = Math.Clamp(p.Y, short.MinValue, short.MaxValue),
+                                             R = (int)Math.Clamp((int)MathF.Round(Math.Max(swap ? p.B : p.R, 0) * scale), 0, 65535),
+                                             G = (int)Math.Clamp((int)MathF.Round(Math.Max(p.G, 0) * scale), 0, 65535),
+                                             B = (int)Math.Clamp((int)MathF.Round(Math.Max(swap ? p.R : p.B, 0) * scale), 0, 65535),
+                                             I = (int)Math.Clamp((int)MathF.Round(Math.Max(p.I, 0) * scale), 0, 65535),
+                                         };
+            }
+
+            return _convertScratch.AsSpan(0, points.Length).ToArray();
         }
 
         public void Dispose()

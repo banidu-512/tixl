@@ -442,4 +442,115 @@ public static class LaserPlugDiscovery
         }
     }
     #endregion
+
+    #region IDN discovery
+    /// <summary>
+    /// Starts the shared IDN scan loop if it isn't already running (idempotent, never throws).
+    /// Each pass broadcasts an IDN-Hello scan request and queries responders' service maps - a
+    /// blocking pass of up to a second, so it runs on its own background thread and the plug
+    /// picker polls the cached result.
+    /// </summary>
+    public static void EnsureIdnDiscovery()
+    {
+        lock (_idnLock)
+        {
+            if (_idnScanThread != null)
+                return;
+
+            _idnScanThread = new Thread(IdnScanLoop)
+                                 {
+                                     IsBackground = true,
+                                     Name = "IDN_Discovery",
+                                 };
+            _idnScanThread.Start();
+        }
+    }
+
+    private static void IdnScanLoop()
+    {
+        // A failed pass (network down for a moment) just waits for the next one - the loop runs
+        // for the whole session once started, like the EtherDream/showNET listeners.
+        while (true)
+        {
+            try
+            {
+                var devices = IdnProtocol.ScanForDevices();
+                if (devices.Count > 0 || _idnDevices.Count == 0)
+                    _idnDevices = devices;
+            }
+            catch
+            {
+                // Editor shutdown or a dead socket - nothing left to do this pass.
+            }
+
+            Thread.Sleep(IdnScanIntervalMs);
+        }
+    }
+
+    private const int IdnScanIntervalMs = 3000;
+    private static readonly object _idnLock = new();
+    private static Thread? _idnScanThread;
+    private static IReadOnlyList<IdnProtocol.IdnDevice> _idnDevices = Array.Empty<IdnProtocol.IdnDevice>();
+
+    /// <summary>Currently announced IDN laser devices (host name, service, address), cached per scan pass.</summary>
+    public static IReadOnlyList<IdnProtocol.IdnDevice> IdnDevices => _idnDevices;
+
+    #endregion
+
+    #region Helios enumeration
+    /// <summary>
+    /// Starts the shared Helios enumeration loop if it isn't already running (idempotent, never
+    /// throws). Each pass opens every connected Helios DAC briefly to read its USB name - a few
+    /// ms per DAC on its own background thread; the plug picker polls the cached result.
+    /// </summary>
+    public static void EnsureHeliosEnumeration()
+    {
+        lock (_heliosLock)
+        {
+            if (_heliosThread != null)
+                return;
+
+            _heliosThread = new Thread(HeliosEnumerationLoop)
+                                {
+                                    IsBackground = true,
+                                    Name = "Helios_Enumeration",
+                                };
+            _heliosThread.Start();
+        }
+    }
+
+    private static void HeliosEnumerationLoop()
+    {
+        while (true)
+        {
+            try
+            {
+                var dacs = HeliosUsbDac.EnumerateDacs();
+                var names = new List<(string Name, string Ip)>(dacs.Count);
+                foreach (var dac in dacs)
+                {
+                    names.Add((dac.Name, dac.Name)); // the DAC's name doubles as its "address"
+                    dac.Dac?.Dispose();
+                }
+
+                _heliosDacs = names;
+            }
+            catch
+            {
+                // libusb missing or editor shutdown - the picker keeps the last list.
+            }
+
+            Thread.Sleep(HeliosEnumerationIntervalMs);
+        }
+    }
+
+    private const int HeliosEnumerationIntervalMs = 3000;
+    private static readonly object _heliosLock = new();
+    private static Thread? _heliosThread;
+    private static IReadOnlyList<(string Name, string Ip)> _heliosDacs = Array.Empty<(string, string)>();
+
+    /// <summary>The connected Helios DACs as "(name, name-as-address)" pairs, cached per pass.</summary>
+    public static IReadOnlyList<(string Name, string Ip)> HeliosDacs => _heliosDacs;
+
+    #endregion
 }
