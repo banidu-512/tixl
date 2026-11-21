@@ -1581,22 +1581,9 @@ internal static partial class SetupParameterView
         if (plug.Kind == LaserPlug.Kinds.EtherDream)
         {
             var device = plug.EtherDreamSettings;
-            Span<int> scanRate = [device.ScanRate];
-            var scanState = DrawIntsRow("Scan rate (pps)", scanRate,
-                                        "Points per second requested from the DAC; 0 = the output op's own input. Stream more points per second than this or the DAC buffer drains and playback halts.",
-                                        readOnly: false, reserveRight: 22);
-            if ((scanState & InputEditStateFlags.Modified) != 0)
-            {
-                device.ScanRate = Math.Clamp(scanRate[0], 0, 100000);
-                OutputSetupHandling.SaveActive();
-            }
-
-            DrawRowReset("ResetScanRate", "scan rate",
-                         () =>
-                             {
-                                 device.ScanRate = 30000;
-                                 OutputSetupHandling.SaveActive();
-                             }, null);
+            DrawLaserScanRate("ResetScanRate",
+                              "Points per second requested from the DAC; 0 = the output op's own input. Stream more points per second than this or the DAC buffer drains and playback halts.",
+                              ref device.ScanRate);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
         }
@@ -1618,35 +1605,8 @@ internal static partial class SetupParameterView
                                  OutputSetupHandling.SaveActive();
                              }, null);
 
-            FormInputs.DrawInputLabel("Sender name");
-            if (_laserTextKey != plug.Id + ":sender")
-            {
-                _laserTextKey = plug.Id + ":sender";
-                _laserTextBuffer = device.SenderName;
-            }
-
-            if (ImGui.InputText("##laserSender", ref _laserTextBuffer, 32))
-            {
-                // committed on deactivate
-            }
-
-            if (ImGui.IsItemDeactivatedAfterEdit())
-            {
-                device.SenderName = _laserTextBuffer.Trim();
-                OutputSetupHandling.SaveActive();
-            }
-
-            ImGui.SameLine(0, 4 * T3Ui.UiScaleFactor);
-            ImGui.PushID("ResetSenderName");
-            if (CustomComponents.IconButton(Icon.Reset, Vector2.Zero))
-            {
-                device.SenderName = "TiXL";
-                _laserTextBuffer = device.SenderName;
-                OutputSetupHandling.SaveActive();
-            }
-
-            ImGui.PopID();
-            CustomComponents.TooltipForLastItem("Reset sender name", "Restores the default value.");
+            DrawLaserNameField(plug, "Sender name", ":sender", "##laserSender", "ResetSenderName",
+                               "Reset sender name", "Restores the default value.", "TiXL", ref device.SenderName);
 
             Span<float> maxSpeed = [device.MaxScanSpeed];
             var speedState = DrawFloatsRow("Scan speed (x)", maxSpeed, "Sent as MAXSPEED path metadata - the requested scanner-speed multiplier. 1.0 = neutral.",
@@ -1664,41 +1624,18 @@ internal static partial class SetupParameterView
                                  OutputSetupHandling.SaveActive();
                              }, null);
 
-            var ponkKeepalive = device.Keepalive;
-            if (FormInputs.AddCheckBox("Keepalive", ref ponkKeepalive,
-                                       "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - PONK receivers can drive real scanners, so while this is off the master stays a hard kill."))
-            {
-                device.Keepalive = ponkKeepalive;
-                OutputSetupHandling.SaveActive();
-            }
-
-            DrawRowReset("ResetPonkKeepalive", "keepalive",
-                         () =>
-                             {
-                                 device.Keepalive = false;
-                                 OutputSetupHandling.SaveActive();
-                             }, null);
+            DrawLaserKeepalive("ResetPonkKeepalive",
+                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - PONK receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
         }
         else if (plug.Kind == LaserPlug.Kinds.ShowNet)
         {
             var device = plug.ShowNetSettings;
-            Span<int> scanRate = [device.ScanRate];
-            var scanState = DrawIntsRow("Scan rate (pps)", scanRate, "Points per second requested from the laser; 0 = the 30 kpps default — the device's ticks-per-point divisor.",
-                                        reserveRight: 22);
-            if ((scanState & InputEditStateFlags.Modified) != 0)
-            {
-                device.ScanRate = Math.Clamp(scanRate[0], 0, 100000);
-                OutputSetupHandling.SaveActive();
-            }
-
-            DrawRowReset("ResetShowNetScanRate", "scan rate",
-                         () =>
-                             {
-                                 device.ScanRate = 30000;
-                                 OutputSetupHandling.SaveActive();
-                             }, null);
+            DrawLaserScanRate("ResetShowNetScanRate",
+                              "Points per second requested from the laser; 0 = the 30 kpps default — the device's ticks-per-point divisor.",
+                              ref device.ScanRate);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
         }
@@ -1706,59 +1643,90 @@ internal static partial class SetupParameterView
         {
             var device = plug.CitpSettings;
 
-            FormInputs.DrawInputLabel("Feed name");
-            if (_laserTextKey != plug.Id + ":feed")
-            {
-                _laserTextKey = plug.Id + ":feed";
-                _laserTextBuffer = device.FeedName;
-            }
-
-            if (ImGui.InputText("##laserFeed", ref _laserTextBuffer, 32))
-            {
-                // committed on deactivate
-            }
-
-            if (ImGui.IsItemDeactivatedAfterEdit())
-            {
-                device.FeedName = _laserTextBuffer.Trim();
-                OutputSetupHandling.SaveActive();
-            }
-
-            ImGui.SameLine(0, 4 * T3Ui.UiScaleFactor);
-            ImGui.PushID("ResetFeedName");
-            if (CustomComponents.IconButton(Icon.Reset, Vector2.Zero))
-            {
-                device.FeedName = string.Empty;
-                _laserTextBuffer = device.FeedName;
-                OutputSetupHandling.SaveActive();
-            }
-
-            ImGui.PopID();
-            CustomComponents.TooltipForLastItem("Reset feed name", "Empty - the feed follows the plug's name.");
+            DrawLaserNameField(plug, "Feed name", ":feed", "##laserFeed", "ResetFeedName",
+                               "Reset feed name", "Empty - the feed follows the plug's name.", string.Empty, ref device.FeedName);
 
             // What the peer actually lists: every plug is one feed of the machine's single "TiXL"
             // source, numbered by feed order ("Physical Output" in Capture).
             FormInputs.AddHint($"\"{device.ResolveFeedName(plug.Name)}\" as a feed of the TiXL source");
 
-            var citpKeepalive = device.Keepalive;
-            if (FormInputs.AddCheckBox("Keepalive", ref citpKeepalive,
-                                       "Keeps the feed streaming while the LASER master is off. CITP is a previz path that never drives projectors, so this defaults to on - Capture keeps showing the show while the real beam is dark."))
-            {
-                device.Keepalive = citpKeepalive;
-                OutputSetupHandling.SaveActive();
-            }
-
-            DrawRowReset("ResetCitpKeepalive", "keepalive",
-                         () =>
-                             {
-                                 device.Keepalive = true;
-                                 OutputSetupHandling.SaveActive();
-                             }, null);
+            DrawLaserKeepalive("ResetCitpKeepalive",
+                               "Keeps the feed streaming while the LASER master is off. CITP is a previz path that never drives projectors, so this defaults to on - Capture keeps showing the show while the real beam is dark.",
+                               true, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
         }
 
         PanelLayout.EndSection();
+    }
+
+    /// <summary>Scan rate in points per second; 30000 is the reset value of every protocol that has one.</summary>
+    private static void DrawLaserScanRate(string resetId, string tooltip, ref int scanRate)
+    {
+        Span<int> value = [scanRate];
+        var state = DrawIntsRow("Scan rate (pps)", value, tooltip, reserveRight: 22);
+        if ((state & InputEditStateFlags.Modified) != 0)
+        {
+            scanRate = Math.Clamp(value[0], 0, 100000);
+            OutputSetupHandling.SaveActive();
+        }
+
+        var reset = false;
+        DrawRowReset(resetId, "scan rate", () => reset = true, null);
+        if (reset)
+        {
+            scanRate = 30000;
+            OutputSetupHandling.SaveActive();
+        }
+    }
+
+    private static void DrawLaserKeepalive(string resetId, string tooltip, bool defaultValue, ref bool keepalive)
+    {
+        var value = keepalive;
+        if (FormInputs.AddCheckBox("Keepalive", ref value, tooltip))
+        {
+            keepalive = value;
+            OutputSetupHandling.SaveActive();
+        }
+
+        var reset = false;
+        DrawRowReset(resetId, "keepalive", () => reset = true, null);
+        if (reset)
+        {
+            keepalive = defaultValue;
+            OutputSetupHandling.SaveActive();
+        }
+    }
+
+    /// <summary>A name committed when editing ends, with its own reset button beside it.</summary>
+    private static void DrawLaserNameField(LaserPlug plug, string label, string bufferKeySuffix, string inputId, string resetId,
+                                           string resetTitle, string resetDetail, string defaultValue, ref string name)
+    {
+        FormInputs.DrawInputLabel(label);
+        if (_laserTextKey != plug.Id + bufferKeySuffix)
+        {
+            _laserTextKey = plug.Id + bufferKeySuffix;
+            _laserTextBuffer = name;
+        }
+
+        ImGui.InputText(inputId, ref _laserTextBuffer, 32);
+        if (ImGui.IsItemDeactivatedAfterEdit())
+        {
+            name = _laserTextBuffer.Trim();
+            OutputSetupHandling.SaveActive();
+        }
+
+        ImGui.SameLine(0, 4 * T3Ui.UiScaleFactor);
+        ImGui.PushID(resetId);
+        if (CustomComponents.IconButton(Icon.Reset, Vector2.Zero))
+        {
+            name = defaultValue;
+            _laserTextBuffer = name;
+            OutputSetupHandling.SaveActive();
+        }
+
+        ImGui.PopID();
+        CustomComponents.TooltipForLastItem(resetTitle, resetDetail);
     }
 
     /// <summary>The two device settings every laser protocol shares: the final brightness ceiling
