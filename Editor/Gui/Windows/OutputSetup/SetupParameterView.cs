@@ -712,8 +712,9 @@ internal static partial class SetupParameterView
             }
 
             DrawLaserStatusStrip(machineConfig, output);
-            PanelLayout.BeginSection("Output");
         }
+
+        PanelLayout.BeginSection("Output");
 
         // Laser outputs stream vector content instead of compositing a canvas, but Send means the
         // same thing to them: pause this output without dropping its device binding.
@@ -781,7 +782,8 @@ internal static partial class SetupParameterView
                            : output.FollowsPlug ? $"Using {boundTo}"
                            : $"Shown on {boundTo}");
 
-        DrawCardDivider();
+        PanelLayout.EndSection();
+
         if (DrawLayerList(setup, output))
             DrawCardDivider();
 
@@ -791,7 +793,8 @@ internal static partial class SetupParameterView
 
         if (output.Kind is OutputDefinition.Kinds.Projector or OutputDefinition.Kinds.Display)
         {
-            DrawCardDivider();
+            PanelLayout.Space(PanelLayout.SpaceM);
+            PanelLayout.BeginSection("Projection");
             var isProjector = output.Kind == OutputDefinition.Kinds.Projector;
             if (FormInputs.AddCheckBox("Is Projector", ref isProjector,
                                        "A projector throws its picture into the room, so its position and zoom can be solved for [UseProjectorCam]. "
@@ -804,6 +807,8 @@ internal static partial class SetupParameterView
 
             if (output.Kind == OutputDefinition.Kinds.Projector)
                 DrawProjectorCameraRows(setup, output);
+
+            PanelLayout.EndSection();
         }
 
         FormInputs.Unindent(OutputCardExtraIndent);
