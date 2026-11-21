@@ -25,6 +25,7 @@ public sealed class LaserPlug
         public const string ShowNet = "ShowNet";
         public const string Helios = "Helios";
         public const string Idn = "IDN";
+        public const string LaserCube = "LaserCube";
     }
 
     public Guid Id = Guid.NewGuid();
@@ -51,6 +52,7 @@ public sealed class LaserPlug
     public ShowNetDeviceSettings? ShowNet;
     public HeliosDeviceSettings? Helios;
     public IdnDeviceSettings? Idn;
+    public LaserCubeDeviceSettings? LaserCube;
 
     public EtherDreamDeviceSettings EtherDreamSettings => EtherDream ??= new EtherDreamDeviceSettings();
     public PonkDeviceSettings PonkSettings => Ponk ??= new PonkDeviceSettings();
@@ -58,6 +60,7 @@ public sealed class LaserPlug
     public ShowNetDeviceSettings ShowNetSettings => ShowNet ??= new ShowNetDeviceSettings();
     public HeliosDeviceSettings HeliosSettings => Helios ??= new HeliosDeviceSettings();
     public IdnDeviceSettings IdnSettings => Idn ??= new IdnDeviceSettings();
+    public LaserCubeDeviceSettings LaserCubeSettings => LaserCube ??= new LaserCubeDeviceSettings();
 
     public void WriteToJson(JsonTextWriter writer)
     {
@@ -106,6 +109,12 @@ public sealed class LaserPlug
             Idn.WriteToJson(writer);
         }
 
+        if (LaserCube != null)
+        {
+            writer.WritePropertyName("LaserCube");
+            LaserCube.WriteToJson(writer);
+        }
+
         writer.WriteEndObject();
     }
 
@@ -125,6 +134,7 @@ public sealed class LaserPlug
                        ShowNet = token["ShowNet"] is JObject sn ? ShowNetDeviceSettings.ReadFromJson(sn) : null,
                        Helios = token["Helios"] is JObject he ? HeliosDeviceSettings.ReadFromJson(he) : null,
                        Idn = token["Idn"] is JObject id ? IdnDeviceSettings.ReadFromJson(id) : null,
+                       LaserCube = token["LaserCube"] is JObject lc ? LaserCubeDeviceSettings.ReadFromJson(lc) : null,
                    };
     }
 }
@@ -386,6 +396,48 @@ public sealed class IdnDeviceSettings
                        MaxBrightness = token.ReadValueSafe("MaxBrightness", 1f),
                        SwapColorChannels = token.ReadValueSafe("SwapColorChannels", false),
                        Channel = token.ReadValueSafe("Channel", 0),
+                       Keepalive = token.ReadValueSafe("Keepalive", false),
+                   };
+    }
+}
+
+/// <summary>LaserCube (Wicked Lasers / LaserOS) device settings.</summary>
+public sealed class LaserCubeDeviceSettings
+{
+    /// <summary>Points per second requested from the cube; 0 = the 30 kpps default. The device
+    /// drains its ring buffer at this rate and reports it back in the status payload.</summary>
+    public int ScanRate;
+
+    /// <summary>Final intensity ceiling (0..1) applied at encode — the non-bypassable device audit.</summary>
+    public float MaxBrightness = 1f;
+
+    /// <summary>Some projectors expect the color channels as BGR.</summary>
+    public bool SwapColorChannels;
+
+    /// <summary>Keep streaming while the LASER master is off. LaserCubes drive real scanners, so
+    /// this defaults to off - the master stays a hard kill; enabling it is a deliberate preview
+    /// override.</summary>
+    public bool Keepalive;
+
+    public void WriteToJson(JsonTextWriter writer)
+    {
+        writer.WriteStartObject();
+        if (ScanRate != 0)
+            writer.WriteValue("ScanRate", ScanRate);
+
+        writer.WriteValue("MaxBrightness", MaxBrightness);
+        writer.WriteValue("SwapColorChannels", SwapColorChannels);
+        writer.WriteValue("Keepalive", Keepalive);
+        writer.WriteEndObject();
+    }
+
+    public static LaserCubeDeviceSettings ReadFromJson(JToken token)
+    {
+        return new LaserCubeDeviceSettings
+                   {
+                       ScanRate = token.ReadValueSafe("ScanRate", 0),
+                       MaxBrightness = token.ReadValueSafe("MaxBrightness", 1f),
+                       SwapColorChannels = token.ReadValueSafe("SwapColorChannels", false),
                        Keepalive = token.ReadValueSafe("Keepalive", false),
                    };
     }

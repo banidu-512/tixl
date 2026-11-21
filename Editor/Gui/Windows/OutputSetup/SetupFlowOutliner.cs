@@ -763,6 +763,7 @@ internal sealed class SetupFlowOutliner
                                             LaserPlug.Kinds.ShowNet => $"showNET · {(laser.Address.Length > 0 ? laser.Address : "discovering...")}",
                                             LaserPlug.Kinds.Helios => $"Helios · {(laser.Address.Length > 0 ? laser.Address : "no DAC selected")}",
                                             LaserPlug.Kinds.Idn => $"IDN · {(laser.Address.Length > 0 ? $"{laser.Address}:{(laser.Port > 0 ? laser.Port : IdnProtocol.Port)}" : "discovering...")}",
+                                            LaserPlug.Kinds.LaserCube => $"LaserCube · {(laser.Address.Length > 0 ? laser.Address : "discovering...")}",
                                             _ => $"EtherDream · {laser.Address}",
                                         },
                                LeadingIcon = Icon.ConnectedOutput,
@@ -850,6 +851,15 @@ internal sealed class SetupFlowOutliner
 
             CustomComponents.TooltipForLastItem("An IDN laser receiver (ILDA IDN over the LAN — an FB4, a Helios OpenIDN adapter or any other IDN device) — the bound laser output's frame streams to it directly.",
                                                 "IDN devices answer the broadcast scan; the address picker lists what the scan listener found.");
+
+            if (CustomComponents.DrawMenuItem(107, "LaserCube"))
+            {
+                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.LaserCube);
+                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
+            }
+
+            CustomComponents.TooltipForLastItem("A Wicked Lasers LaserCube (LaserOS) on the LAN — the bound laser output's frame streams to it directly.",
+                                                "Cubes answer the broadcast scan; the address picker lists what the scan listener found.");
 
             SetupPopup.End();
         }

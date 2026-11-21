@@ -370,6 +370,7 @@ internal static class Plugs
                      : kind == LaserPlug.Kinds.ShowNet ? "showNET"
                      : kind == LaserPlug.Kinds.Helios ? "Helios"
                      : kind == LaserPlug.Kinds.Idn ? "IDN"
+                     : kind == LaserPlug.Kinds.LaserCube ? "LaserCube"
                      : "Laser";
         var name = baseName;
         for (var i = 2; i < 100 && HasLaserNamed(machineConfig, name); i++)

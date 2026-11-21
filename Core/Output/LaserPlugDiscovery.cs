@@ -553,4 +553,58 @@ public static class LaserPlugDiscovery
     public static IReadOnlyList<(string Name, string Ip)> HeliosDacs => _heliosDacs;
 
     #endregion
+
+    #region LaserCube discovery
+    /// <summary>
+    /// Starts the shared LaserCube scan loop if it isn't already running (idempotent, never
+    /// throws). Each pass broadcasts the alive and full-info probes and collects the responding
+    /// cubes' status payloads - a blocking pass of up to a second, so it runs on its own
+    /// background thread and the plug picker polls the cached result.
+    /// </summary>
+    public static void EnsureLaserCubeDiscovery()
+    {
+        lock (_laserCubeLock)
+        {
+            if (_laserCubeThread != null)
+                return;
+
+            _laserCubeThread = new Thread(LaserCubeScanLoop)
+                                   {
+                                       IsBackground = true,
+                                       Name = "LaserCube_Discovery",
+                                   };
+            _laserCubeThread.Start();
+        }
+    }
+
+    private static void LaserCubeScanLoop()
+    {
+        // A failed pass (network down for a moment) just waits for the next one - the loop runs
+        // for the whole session once started, like the other discovery listeners.
+        while (true)
+        {
+            try
+            {
+                var devices = LaserCubeProtocol.ScanForDevices();
+                if (devices.Count > 0 || _laserCubes.Count == 0)
+                    _laserCubes = devices;
+            }
+            catch
+            {
+                // Editor shutdown or a dead socket - nothing left to do this pass.
+            }
+
+            Thread.Sleep(LaserCubeScanIntervalMs);
+        }
+    }
+
+    private const int LaserCubeScanIntervalMs = 3000;
+    private static readonly object _laserCubeLock = new();
+    private static Thread? _laserCubeThread;
+    private static IReadOnlyList<LaserCubeProtocol.LaserCubeDevice> _laserCubes = Array.Empty<LaserCubeProtocol.LaserCubeDevice>();
+
+    /// <summary>Currently responding LaserCubes (model, serial, address), cached per scan pass.</summary>
+    public static IReadOnlyList<LaserCubeProtocol.LaserCubeDevice> LaserCubes => _laserCubes;
+
+    #endregion
 }

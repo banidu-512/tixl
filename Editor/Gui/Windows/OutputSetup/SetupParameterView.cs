@@ -1257,6 +1257,8 @@ internal static partial class SetupParameterView
             LaserPlugDiscovery.EnsureHeliosEnumeration();
         else if (plug.Kind == LaserPlug.Kinds.Idn)
             LaserPlugDiscovery.EnsureIdnDiscovery();
+        else if (plug.Kind == LaserPlug.Kinds.LaserCube)
+            LaserPlugDiscovery.EnsureLaserCubeDiscovery();
 
         // An address left empty gets a working basic one as soon as something is known - the
         // first active CITP peer (instantly, while it announces), the first discovered Ether
@@ -1285,6 +1287,7 @@ internal static partial class SetupParameterView
                                                     LaserPlug.Kinds.ShowNet => "The showNET laser's IP address on the LAN — type it, or pick a discovered laser from the chevron.",
                                                     LaserPlug.Kinds.Helios => "The Helios DAC's USB name — pick it from the chevron, or leave empty to stream to the first DAC found. Identical names on several DACs are ambiguous; rename the DAC with the Helios firmware tool.",
                                                     LaserPlug.Kinds.Idn => "The IDN device's IP address on the LAN — type it, or pick a scanned device from the chevron.",
+                                                    LaserPlug.Kinds.LaserCube => "The LaserCube's IP address on the LAN — type it, or pick a scanned cube from the chevron.",
                                                     _ => "The Ether Dream DAC's IP address on the LAN — type it, or pick a discovered device from the chevron.",
                                                 });
 
@@ -1462,6 +1465,32 @@ internal static partial class SetupParameterView
                                           Fonts.FontSmall, UiColors.TextMuted);
             ImGui.EndPopup();
         }
+        else if (plug.Kind == LaserPlug.Kinds.LaserCube && ImGui.BeginPopup($"##laserAddressPick{plug.Id:N}"))
+        {
+            LaserPlugDiscovery.EnsureLaserCubeDiscovery();
+            var cubes = LaserPlugDiscovery.LaserCubes;
+            var connected = LaserPlugDiscovery.ConnectedDevice;
+
+            if (cubes.Count == 0 && connected == null)
+                CustomComponents.StylizedText("scanning for LaserCubes...", Fonts.FontSmall, UiColors.TextMuted);
+
+            foreach (var cube in cubes)
+            {
+                var label = string.IsNullOrWhiteSpace(cube.SerialNumber)
+                                ? $"{cube.ModelName} ({cube.Ip})"
+                                : $"{cube.ModelName} {cube.SerialNumber} ({cube.Ip})";
+                if (ImGui.Selectable(label) && cube.Ip != plug.Address)
+                {
+                    _laserAddressBuffer = cube.Ip;
+                    Plugs.UpdateLaser(machineConfig, plug.Id, null, cube.Ip, null);
+                    ImGui.CloseCurrentPopup();
+                }
+            }
+
+            CustomComponents.StylizedText("Cubes answer the alive/full-info broadcast probes; the list refreshes every few seconds.",
+                                          Fonts.FontSmall, UiColors.TextMuted);
+            ImGui.EndPopup();
+        }
 
         // Ether Dream DACs and IDN devices listen on the protocol-fixed port, so editing would be
         // a no-op — shown read-only at its effective value; PONK and CITP endpoints are
@@ -1469,6 +1498,10 @@ internal static partial class SetupParameterView
         if (plug.Kind == LaserPlug.Kinds.Helios)
         {
             FormInputs.AddHint("Connected over USB - no network endpoint.");
+        }
+        else if (plug.Kind == LaserPlug.Kinds.LaserCube)
+        {
+            FormInputs.AddHint("UDP ports 45457 (commands) and 45458 (data) are the protocol's fixed ones.");
         }
         else if (plug.Kind is LaserPlug.Kinds.EtherDream or LaserPlug.Kinds.ShowNet or LaserPlug.Kinds.Idn)
         {
@@ -1648,6 +1681,18 @@ internal static partial class SetupParameterView
                 Plugs.UpdateLaser(machineConfig, plug.Id, null, devices[0].Ip, null);
                 break;
             }
+            case LaserPlug.Kinds.LaserCube:
+            {
+                // The first scanned cube = the LaserCube basic: the scan loop starts with the plug
+                // card, so the first answer arrives within a pass.
+                var cubes = LaserPlugDiscovery.LaserCubes;
+                if (cubes.Count == 0)
+                    return;
+
+                _laserAddressBuffer = cubes[0].Ip;
+                Plugs.UpdateLaser(machineConfig, plug.Id, null, cubes[0].Ip, null);
+                break;
+            }
         }
     }
 
@@ -1774,6 +1819,19 @@ internal static partial class SetupParameterView
 
             DrawLaserKeepalive("ResetIdnKeepalive",
                                "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - IDN receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               false, ref device.Keepalive);
+
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+        }
+        else if (plug.Kind == LaserPlug.Kinds.LaserCube)
+        {
+            var device = plug.LaserCubeSettings;
+            DrawLaserScanRate("ResetLaserCubeScanRate",
+                              "Points per second the cube drains its ring buffer at; 0 = the 30 kpps default. Sent with the session opener (SetRate) and reapplied when the master returns.",
+                              ref device.ScanRate);
+
+            DrawLaserKeepalive("ResetLaserCubeKeepalive",
+                               "Keeps streaming while the LASER master is off. A preview override - LaserCubes drive real scanners, so while this is off the master disables the cube's output, the hard kill.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
