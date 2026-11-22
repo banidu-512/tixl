@@ -6,6 +6,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -17,6 +19,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 1.0,
     "OffsetZ": 0.0
@@ -24,10 +28,12 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){ // cheap version\n    vec3 size = vec3(1.); //dimensions on each axis\n    vec3 d = abs(p) - size;\n\n    return max(max(d.x, d.y), d.z);\n  }\n\n  float de(vec3 p){\n    vec3 size = vec3(1.) // dimensions on each axis\n    vec3 d = abs(p) - size;\n    float md = min(d, vec3(0));\n\n    return length(max(d, vec3(0))) + max(max(md.x, md.y), md.z);\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: 1.0\n// C: N/A\n// Offset: N/A\n\n    float3 size = float3(A); // dimensions on each axis\n    float3 d = abs(p) - size;\n    float3 md = min(d, float3(0));\n\n    return length(max(d, float3(0))) + max(max(md.x, md.y), md.z);",
+    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: 1.0\n// C: N/A\n// Offset: N/A\n\n    float3 size = ((float3)(A)); // dimensions on each axis\n    float3 d = abs(p) - size;\n    float3 md = min(d, ((float3)(0)));\n\n    return length(max(d, ((float3)(0)))) + max(max(md.x, md.y), md.z);",
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -35,10 +41,12 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){  // cheap version\n    vec2 p0 = p.xy;    // the plane the box is in (xy, yz, xz)\n    vec2 bd = vec2(1.) // the dimensions of the box\n    vec2 d = abs(p0) - bd;\n\n    return max(d.x, d.y);\n  }\n\n  float de(vec3 p){\n    vec2 p0 = p.xy;    // the plane the box is in (xy, yz, xz)\n    vec2 bd = vec2(1.) // the dimensions of the box\n    vec2 d = abs(p0) - bd;\n    vec2 md = min(d, vec2(0.));\n\n    return length(max(d, vec2(0))) + max(max(md.x, md.y), md.z);\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 p0 = p.xy;    // the plane the box is in (xy, yz, xz)\n    float2 bd = float2(A); // the dimensions of the box\n    float2 d = abs(p0) - bd;\n    float2 md = min(d, float2(0.0));\n\n    return length(max(d, float2(0))) + max(max(md.x, md.y), md.z);",
+    "ConvertedCode": "float2 p0 = p.xy; // the plane the box is in (xy, yz, xz)\n    float2 bd = (float2)A; // the dimensions of the box\n    float2 d = abs(p0) - bd;\n    float2 md = min(d, (float2)0);\n\n    return length(max(d, (float2)0)) + max(md.x, md.y);",
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -46,10 +54,12 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){ \n    vec2 p0 = p.xy; // the plane the section lies in\n    vec2 md = min(p, vec2(0));\n\n    return length(max(p0, vec2(0))) + max(max(md.x, md.y), md.z);\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 p0 = p.xy; // the plane the section lies in\n    float2 md = min(p.xy, float2(0));\n\n    return length(max(p0, float2(0))) + max(max(md.x, md.y), p.z);",
+    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 p0 = p.xy; // the plane the section lies in\n    float2 md = min(p.xy, ((float2)(0)));\n\n    return length(max(p0, ((float2)(0)))) + max(max(md.x, md.y), p.z);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -61,6 +71,8 @@
     "A": 0.2,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -72,6 +84,8 @@
     "A": 1.5,
     "B": 0.2,
     "C": 1.5,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -83,6 +97,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -94,6 +110,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -105,6 +123,8 @@
     "A": 0.5,
     "B": 0.1,
     "C": 0.4,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -112,10 +132,13 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n    float c = 1.; // length\n    return mix(length(p.xz) - r, length(vec3(p.x, abs(p.y) - c, p.z)) - r, step(c, abs(p.y)));\n  }\n\nAlternate method\n\n  float de_line_segment(vec3 p, vec3 a, vec3 b) {\n    vec3 ab = b - a;\n    float t = clamp(dot(p - a, ab) / dot(ab, ab), 0., 1.);\n\n    return length((ab*t + a) - p);\n  }\n\n  float de(vec3 p){\n    vec3 a = vec3(0., -1., 0.); // location of top\n    vec3 b = vec3(0.,  1., 0.); // location of bottom\n    float r = 1.; // radius\n\n    return de_line_segment(p, a, b) - r;\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions. Using the last one.\nfloat de_line_segment(float3 p, float3 a, float3 b) {\n    float3 ab = b - a;\n    float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n\n    return length((ab*t + a) - p);\n}\n\n    float3 a = float3(0.0, -1.0, 0.0); // location of top\n    float3 b = float3(0.0,  1.0, 0.0); // location of bottom\n    float r = 1.0; // radius\n\n    return de_line_segment(p, a, b) - r;",
+    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions. Using the last one.\n\n\n    float3 a = float3(0.0, -1.0, 0.0); // location of top\n    float3 b = float3(0.0,  1.0, 0.0); // location of bottom\n    float r = 1.0; // radius\n\n    return de_line_segment(p, a, b) - r;",
+    "AdditionalDefines": "float de_line_segment(float3 p, float3 a, float3 b) {\n    float3 ab = b - a;\n    float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);\n\n    return length((ab*t + a) - p);\n}",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -123,10 +146,12 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){\n    float smallRadius = 1.; // minor radius\n    float largeRadius = 2.; // major radius\n\n    return length(vec2(length(p.xz) - largeRadius, p.y)) - smallRadius;\n  }\n\nAlternate method using circular line SDF - subtract minor radius from result\n\n  float de(vec3 p){\n    float r = 1.; // major radius\n    float l = length(p.xz) - r;\n\n    return length(vec2(p.y, l));\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions. Using the last one.\n\n    float r = A; // major radius\n    float l = length(p.xz) - r;\n\n    return length(float2(p.y, l));",
+    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions. Using the last one.\n\n    float r = A; // major radius\n    float l = length(p.xz) - r;\n\n    return length(float2(p.y, l)) - B; // B = tube thickness",
     "A": 1.0,
-    "B": 0.0,
+    "B": 0.1,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -134,10 +159,12 @@
   {
     "Author": "Cupe / Mercury",
     "OriginalCode": "float de(vec3 p){ \n    float r = 1.; // radius of the circle\n    float l = length(p.xz) - r;\n\n    return length(vec2(p.y, l));\n  }",
-    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float r = A; // radius of the circle\n    float l = length(p.xz) - r;\n\n    return length(float2(p.y, l));",
+    "ConvertedCode": "// author: Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float r = A; // radius of the circle\n    float l = length(p.xz) - r;\n\n    return length(float2(p.y, l)) - B; // B = tube thickness",
     "A": 1.0,
-    "B": 0.0,
+    "B": 0.1,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -149,6 +176,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -160,6 +189,8 @@
     "A": 1.0,
     "B": 3.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -167,10 +198,13 @@
   {
     "Author": "Akleman and Chen via Cupe / Mercury",
     "OriginalCode": "const vec3 GDFVectors[19] = vec3[](\n    normalize(vec3(1, 0, 0)),\n    normalize(vec3(0, 1, 0)),\n    normalize(vec3(0, 0, 1)),\n\n    normalize(vec3(1, 1, 1 )),\n    normalize(vec3(-1, 1, 1)),\n    normalize(vec3(1, -1, 1)),\n    normalize(vec3(1, 1, -1)),\n\n    normalize(vec3(0, 1, PHI+1)),\n    normalize(vec3(0, -1, PHI+1)),\n    normalize(vec3(PHI+1, 0, 1)),\n    normalize(vec3(-PHI-1, 0, 1)),\n    normalize(vec3(1, PHI+1, 0)),\n    normalize(vec3(-1, PHI+1, 0)),\n\n    normalize(vec3(0, PHI, 1)),\n    normalize(vec3(0, -PHI, 1)),\n    normalize(vec3(1, 0, PHI)),\n    normalize(vec3(-1, 0, PHI)),\n    normalize(vec3(PHI, 1, 0)),\n    normalize(vec3(-PHI, 1, 0))\n  );\n\n  // Version with variable exponent.\n  // This is slow and does not produce correct distances, but allows for bulging of objects.\n  float fGDF(vec3 p, float r, float e, int begin, int end) {\n          float d = 0;\n          for (int i = begin; i <= end; ++i)\n                  d += pow(abs(dot(p, GDFVectors[i])), e);\n          return pow(d, 1/e) - r;\n  }\n\n  // Version with without exponent, creates objects with sharp edges and flat faces\n  float fGDF(vec3 p, float r, int begin, int end) {\n          float d = 0;\n          for (int i = begin; i <= end; ++i)\n                  d = max(d, abs(dot(p, GDFVectors[i])));\n          return d - r;\n  }",
-    "ConvertedCode": "// author: Akleman and Chen via Cupe / Mercury\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This does not contain a 'de' function and is likely a library of helpers.\n// It cannot be run as a standalone shader snippet.",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (all directions): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 0, 18) : fGDF(p, A, 0, 18);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -178,10 +212,13 @@
   {
     "Author": "",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n\n    return fGDF(p, r, 3, 6);\n  }\n\nWith Exponent\n\n  float de(vec3 p){\n    float r = 1.; // radius\n    float e = 1.; // exponent\n\n    return fGDF(p, r, e, 3, 6);\n  }",
-    "ConvertedCode": "// author: \n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions and calls an undefined function 'fGDF'.\n// It cannot be fully converted without the definition of 'fGDF'. Using the last 'de' function found.\n\n    float r = 1.0; // radius\n    float e = 1.0; // exponent\n\n    // return fGDF(p, r, e, 3, 6);",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (octahedron): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 3, 6) : fGDF(p, A, 3, 6);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -189,10 +226,13 @@
   {
     "Author": "",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n\n    return fGDF(p, r, 13, 18);\n  }\n\nWith Exponent\n\n  float de(vec3 p){\n    float r = 1.; // radius\n    float e = 1.; // exponent\n\n    return fGDF(p, r, e, 13, 18);\n  }",
-    "ConvertedCode": "// author: \n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions and calls an undefined function 'fGDF'.\n// It cannot be fully converted without the definition of 'fGDF'. Using the last 'de' function found.\n\n    float r = 1.0; // radius\n    float e = 1.0; // exponent\n\n    // return fGDF(p, r, e, 13, 18);",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (dodecahedron-like): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 13, 18) : fGDF(p, A, 13, 18);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -200,10 +240,13 @@
   {
     "Author": "",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n\n    return fGDF(p, r, 3, 12);\n  }\n\nWith Exponent\n\n  float de(vec3 p){\n    float r = 1.; // radius\n    float e = 1.; // exponent\n\n    return fGDF(p, r, e, 3, 12);\n  }",
-    "ConvertedCode": "// author: \n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions and calls an undefined function 'fGDF'.\n// It cannot be fully converted without the definition of 'fGDF'. Using the last 'de' function found.\n\n    float r = 1.0; // radius\n    float e = 1.0; // exponent\n\n    // return fGDF(p, r, e, 3, 12);",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (truncated octahedron): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 3, 12) : fGDF(p, A, 3, 12);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -211,10 +254,13 @@
   {
     "Author": "",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n\n    return fGDF(p, r, 0, 6);\n  }\n\nWith Exponent\n\n  float de(vec3 p){\n    float r = 1.; // radius\n    float e = 1.; // exponent\n\n    return fGDF(p, r, e, 0, 6);\n  }",
-    "ConvertedCode": "// author: \n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions and calls an undefined function 'fGDF'.\n// It cannot be fully converted without the definition of 'fGDF'. Using the last 'de' function found.\n\n    float r = 1.0; // radius\n    float e = 1.0; // exponent\n\n    // return fGDF(p, r, e, 0, 6);",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (cube and octahedron): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 0, 6) : fGDF(p, A, 0, 6);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -222,10 +268,13 @@
   {
     "Author": "",
     "OriginalCode": "float de(vec3 p){\n    float r = 1.; // radius\n\n    return fGDF(p, r, 3, 18);\n  }\n\nWith Exponent\n\n  float de(vec3 p){\n    float r = 1.; // radius\n    float e = 1.; // exponent\n\n    return fGDF(p, r, e, 3, 18);\n  }",
-    "ConvertedCode": "// author: \n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader has multiple 'de' functions and calls an undefined function 'fGDF'.\n// It cannot be fully converted without the definition of 'fGDF'. Using the last 'de' function found.\n\n    float r = 1.0; // radius\n    float e = 1.0; // exponent\n\n    // return fGDF(p, r, e, 3, 18);",
-    "A": 0.0,
+    "ConvertedCode": "// Generalized distance function (rhombic dodecahedron): A = radius, B = exponent (0 = sharp edges and flat faces).\n    return B > 0.001 ? fGDF(p, A, B, 3, 18) : fGDF(p, A, 3, 18);",
+    "AdditionalDefines": "static const float GDF_PHI = 1.618033988749895;\nstatic const float3 GDFVectors[19] = {\n    normalize(float3(1, 0, 0)), normalize(float3(0, 1, 0)), normalize(float3(0, 0, 1)),\n    normalize(float3(1, 1, 1)), normalize(float3(-1, 1, 1)), normalize(float3(1, -1, 1)), normalize(float3(1, 1, -1)),\n    normalize(float3(0, 1, GDF_PHI + 1)), normalize(float3(0, -1, GDF_PHI + 1)),\n    normalize(float3(GDF_PHI + 1, 0, 1)), normalize(float3(-GDF_PHI - 1, 0, 1)),\n    normalize(float3(1, GDF_PHI + 1, 0)), normalize(float3(-1, GDF_PHI + 1, 0)),\n    normalize(float3(0, GDF_PHI, 1)), normalize(float3(0, -GDF_PHI, 1)),\n    normalize(float3(1, 0, GDF_PHI)), normalize(float3(-1, 0, GDF_PHI)),\n    normalize(float3(GDF_PHI, 1, 0)), normalize(float3(-GDF_PHI, 1, 0))\n};\n\nfloat fGDF(float3 p, float r, float e, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d += pow(abs(dot(p, GDFVectors[i])), e); }\n    return pow(d, 1.0 / e) - r;\n}\n\nfloat fGDF(float3 p, float r, int begin, int end)\n{\n    float d = 0;\n    { for (int i = begin; i <= end; ++i)\n        d = max(d, abs(dot(p, GDFVectors[i]))); }\n    return d - r;\n}",
+    "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -237,6 +286,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -244,10 +295,12 @@
   {
     "Author": "tholzer",
     "OriginalCode": "float de(vec3 p){\n    float radius = 1.;\n    const float q = 2.61803398875;  // Golden Ratio + 1 = (sqrt(5)+3)/2;\n    const vec3 n1 = normalize(vec3(q,1,0));\n    const vec3 n2 = vec3(0.57735026919);  // = sqrt(3)/3);\n\n    p = abs(p / radius);\n    float a = dot(p, n1.xyz);\n    float b = dot(p, n1.zxy);\n    float c = dot(p, n1.yzx);\n    float d = dot(p, n2) - n1.x;\n    return max(max(max(a,b),c)-n1.x,d) * radius;\n  }",
-    "ConvertedCode": "// author: tholzer\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float radius = A;\n    const float q = 2.61803398875;  // Golden Ratio + 1 = (sqrt(5)+3)/2;\n    const float3 n1 = normalize(float3(q,1,0));\n    const float3 n2 = float3(0.57735026919);  // = sqrt(3)/3);\n\n    float3 p_iter = abs(p / radius);\n    float a = dot(p_iter, n1.xyz);\n    float b = dot(p_iter, n1.zxy);\n    float c = dot(p_iter, n1.yzx);\n    float d = dot(p_iter, n2) - n1.x;\n    return max(max(max(a,b),c)-n1.x,d) * radius;",
+    "ConvertedCode": "// author: tholzer\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 1.0\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float radius = A;\n    const float q = 2.61803398875;  // Golden Ratio + 1 = (sqrt(5)+3)/2;\n    const float3 n1 = normalize(float3(q,1,0));\n    const float3 n2 = ((float3)(0.57735026919));  // = sqrt(3)/3);\n\n    float3 p_iter = abs(p / radius);\n    float a = dot(p_iter, n1.xyz);\n    float b = dot(p_iter, n1.zxy);\n    float c = dot(p_iter, n1.yzx);\n    float d = dot(p_iter, n2) - n1.x;\n    return max(max(max(a,b),c)-n1.x,d) * radius;",
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -259,6 +312,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -270,6 +325,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -277,10 +334,13 @@
   {
     "Author": "TLC123",
     "OriginalCode": "float sdOctahedron( in vec3 p, in float s)// by Iq 2019{\n      p = abs(p);\n      float m = p.x+p.y+p.z-s;\n      vec3 q;\n           if( 3.0*p.x < m ) q = p.xyz;\n      else if( 3.0*p.y < m ) q = p.yzx;\n      else if( 3.0*p.z < m ) q = p.zxy;\n      else return m*0.57735027;\n\n      float k = clamp(0.5*(q.z-q.y+s),0.0,s);\n      return length(vec3(q.x,q.y-s+k,q.z-k));\n  }\n\n  float de(vec3 op){ \n    vec3 b = vec3(1,2,3); // size\n    float ch = 0.25;      // chamfer amount\n    float r = 0.05;       // rounding\n\n    vec3 p = abs(op)+vec3(ch)+vec3(r);\n    p = max(vec3(0),p-b);\n    float d =fOctahedron(p,ch);\n    return d-r ;\n  }",
-    "ConvertedCode": "// author: TLC123\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n// NOTE: This shader calls an undefined function 'fOctahedron'.\n// It cannot be fully converted without its definition.\nfloat sdOctahedron( in float3 p, in float s)// by Iq 2019{\n      p = abs(p);\n      float m = p.x+p.y+p.z-s;\n      float3 q;\n           if( 3.0*p.x < m ) q = p.xyz;\n      else if( 3.0*p.y < m ) q = p.yzx;\n      else if( 3.0*p.z < m ) q = p.zxy;\n      else return m*0.57735027;\n\n      float k = clamp(0.5*(q.z-q.y+s),0.0,s);\n      return length(float3(q.x,q.y-s+k,q.z-k));\n}\n\n    float3 p_iter = p;\n    float3 b = float3(1,2,3); // size\n    float ch = 0.25;      // chamfer amount\n    float r = 0.05;       // rounding\n\n    p_iter = abs(p_iter)+float3(ch)+float3(r);\n    p_iter = max(float3(0),p_iter-b);\n    // float d =fOctahedron(p_iter,ch);\n    return 0.0; //d-r ;",
-    "A": 0.0,
-    "B": 0.0,
+    "ConvertedCode": "float3 b = float3(1, 2, 3); // size\n    float ch = A;               // chamfer amount\n    float r = B;                // rounding\n\n    float3 q = abs(p) + (float3)ch + (float3)r;\n    q = max((float3)0, q - b);\n    float d = sdOctahedron(q, ch);\n    return d - r;",
+    "AdditionalDefines": "float sdOctahedron(float3 p, float s)\n{\n    p = abs(p);\n    float m = p.x + p.y + p.z - s;\n    float3 q;\n    if (3.0 * p.x < m) q = p.xyz;\n    else if (3.0 * p.y < m) q = p.yzx;\n    else if (3.0 * p.z < m) q = p.zxy;\n    else return m * 0.57735027;\n\n    float k = clamp(0.5 * (q.z - q.y + s), 0.0, s);\n    return length(float3(q.x, q.y - s + k, q.z - k));\n}",
+    "A": 0.25,
+    "B": 0.05,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -288,10 +348,12 @@
   {
     "Author": "FabriceNeyret2",
     "OriginalCode": "float de(vec3 p) {\n    float scale = 7.;\n    float thickness = 0.05;\n    float bias = 0.1;\n\n    p *= scale;\n    return (abs(dot(sin(p*.5), cos(p.zxy * 1.23)) - bias) / scale - thickness)*0.55;\n  }",
-    "ConvertedCode": "// author: FabriceNeyret2\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 7.0\n// B: 0.05\n// C: 0.1\n// Offset: N/A\n\n    float scale = A;\n    float thickness = B;\n    float bias = C;\n    float3 p_iter = p;\n\n    p_iter = mul(p_iter, scale);\n    return (abs(dot(sin(p_iter*0.5), cos(p_iter.zxy * 1.23)) - bias) / scale - thickness)*0.55;",
+    "ConvertedCode": "// author: FabriceNeyret2\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 7.0\n// B: 0.05\n// C: 0.1\n// Offset: N/A\n\n    float scale = A;\n    float thickness = B;\n    float bias = C;\n    float3 p_iter = p;\n\n    p_iter = ((p_iter)*(scale));\n    return (abs(dot(sin(p_iter*0.5), cos(p_iter.zxy * 1.23)) - bias) / scale - thickness)*0.55;",
     "A": 7.0,
     "B": 0.05,
     "C": 0.1,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -299,10 +361,12 @@
   {
     "Author": "dr2",
     "OriginalCode": "float de(vec3 p){\n    float rt = 15.;\n    float rg = 4.;\n    float ws = 0.3;\n\n    p.xz = vec2 (rt * atan (p.z, - p.x), length (p.xz) - rt);\n    p.yz = vec2 (rg * atan (p.z, - p.y), length (p.yz) - rg);\n    return .6* max(abs(dot(sin(p), cos(p).yzx)) - ws, abs(p.z) - .5*PI);\n  }",
-    "ConvertedCode": "// author: dr2\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 15.0\n// B: 4.0\n// C: 0.3\n// Offset: N/A\n\n    float rt = A;\n    float rg = B;\n    float ws = C;\n    float3 p_iter = p;\n\n    p_iter.xz = float2 (rt * atan2 (p_iter.z, - p_iter.x), length (p_iter.xz) - rt);\n    p_iter.yz = float2 (rg * atan2 (p_iter.z, - p_iter.y), length (p_iter.yz) - rg);\n    return 0.6* max(abs(dot(sin(p_iter), cos(p_iter).yzx)) - ws, abs(p_iter.z) - 0.5*3.14159265);",
+    "ConvertedCode": "// author: dr2\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: 15.0\n// B: 4.0\n// C: 0.3\n// Offset: N/A\n\n    float rt = A;\n    float rg = B;\n    float ws = C;\n    float3 p_iter = p;\n\n    p_iter.xz = float2(rt * atan2 (p_iter.z, - p_iter.x), length (p_iter.xz) - rt);\n    p_iter.yz = float2(rg * atan2 (p_iter.z, - p_iter.y), length (p_iter.yz) - rg);\n    return 0.6* max(abs(dot(sin(p_iter), cos(p_iter).yzx)) - ws, abs(p_iter.z) - 0.5*3.14159265);",
     "A": 15.0,
     "B": 4.0,
     "C": 0.3,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -314,6 +378,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.2,
     "OffsetY": 0.25,
     "OffsetZ": 0.05
@@ -325,6 +391,8 @@
     "A": 0.05,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.3,
     "OffsetY": 0.5,
     "OffsetZ": 0.4
@@ -336,6 +404,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -347,6 +417,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -358,6 +430,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -369,6 +443,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -376,10 +452,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -391,6 +469,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -402,6 +482,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -413,6 +495,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -424,6 +508,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -435,6 +521,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -442,10 +530,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -457,6 +547,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -468,6 +560,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -479,6 +573,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -490,6 +586,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -501,6 +599,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -508,10 +608,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -523,6 +625,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -534,6 +638,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -545,6 +651,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -556,6 +664,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -567,6 +677,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -574,10 +686,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -589,6 +703,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -600,6 +716,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -611,6 +729,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -622,6 +742,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -633,6 +755,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -640,10 +764,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -655,6 +781,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -666,6 +794,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -677,6 +807,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -688,6 +820,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -699,6 +833,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -706,10 +842,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -721,6 +859,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -732,6 +872,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -743,6 +885,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -754,6 +898,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -765,6 +911,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -772,10 +920,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -787,6 +937,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -798,6 +950,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -809,6 +963,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -820,6 +976,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -831,6 +989,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -838,10 +998,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -853,6 +1015,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -864,6 +1028,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -875,6 +1041,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -886,6 +1054,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -897,6 +1067,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -904,10 +1076,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -919,6 +1093,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -930,6 +1106,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -941,6 +1119,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -952,6 +1132,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -963,6 +1145,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -970,10 +1154,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -985,6 +1171,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -996,6 +1184,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1007,6 +1197,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1018,6 +1210,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1029,6 +1223,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1036,10 +1232,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1051,6 +1249,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1062,6 +1262,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1073,6 +1275,8 @@
     "A": 1.0,
     "B": 1.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1084,6 +1288,8 @@
     "A": 2.0,
     "B": 0.25,
     "C": 0.05,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1095,6 +1301,8 @@
     "A": 1.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1102,10 +1310,12 @@
   {
     "Author": "iq",
     "OriginalCode": "float de(vec3 p){ \n    vec2 h = vec2(0.5, 0.2); // height, thickness\n    const float k = sqrt(3.0);\n    h.x *= 0.5*k;\n    p.xy /= h.x;\n    p.x = abs(p.x) - 1.0;\n    p.y = p.y + 1.0/k;\n    if( p.x+k*p.y>0.0 ) p.xy=vec2(p.x-k*p.y,-k*p.x-p.y)/2.0;\n    p.x -= clamp( p.x, -2.0, 0.0 );\n    float d1 = length(p.xy)*sign(-p.y)*h.x;\n    float d2 = abs(p.z)-h.y;\n    return length(max(vec2(d1,d2),0.0)) + min(max(d1,d2), 0.);\n  }",
-    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=mul(h.x, 0.5*k);\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
+    "ConvertedCode": "// author: iq\n// Converted from GLSL to HLSL.\n// Default parameter values from original code:\n// A: N/A\n// B: N/A\n// C: N/A\n// Offset: N/A\n\n    float2 h = float2(0.5, 0.2); // height, thickness\n    float3 p_iter = p;\n    const float k = sqrt(3.0);\n    h.x=((h.x)*(0.5*k));\n    p_iter.xy /= h.x;\n    p_iter.x = abs(p_iter.x) - 1.0;\n    p_iter.y = p_iter.y + 1.0/k;\n    if( p_iter.x+k*p_iter.y>0.0 ) p_iter.xy=float2(p_iter.x-k*p_iter.y,-k*p_iter.x-p_iter.y)/2.0;\n    p_iter.x -= clamp( p_iter.x, -2.0, 0.0 );\n    float d1 = length(p_iter.xy)*sign(-p_iter.y)*h.x;\n    float d2 = abs(p_iter.z)-h.y;\n    return length(max(float2(d1,d2),0.0)) + min(max(d1,d2), 0.0);",
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1117,6 +1327,8 @@
     "A": 0.15,
     "B": 0.25,
     "C": 0.04,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0
@@ -1128,6 +1340,8 @@
     "A": 0.0,
     "B": 0.0,
     "C": 0.0,
+    "D": 0.0,
+    "E": 0.0,
     "OffsetX": 0.0,
     "OffsetY": 0.0,
     "OffsetZ": 0.0

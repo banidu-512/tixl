@@ -45,7 +45,7 @@ internal sealed class CustomSDF : Instance<CustomSDF>
         c.Definitions.Append(_defines);
         c.Definitions.AppendLine();
 
-        c.Definitions.AppendLine($"float dCustom{ShaderNode}(float3 p, float3 Offset, float A, float B, float C)\n{{");
+        c.Definitions.AppendLine($"float dCustom{ShaderNode}(float3 p, float3 Offset, float A, float B, float C, float D, float E)\n{{");
         c.Definitions.Append(_code);
         c.Definitions.AppendLine();
         c.Definitions.AppendLine("}");
@@ -54,7 +54,7 @@ internal sealed class CustomSDF : Instance<CustomSDF>
     public void GetPreShaderCode(CodeAssembleContext c, int inputIndex)
     {
         var n = ShaderNode;
-        c.AppendCall($"f{c}.w = dCustom{ShaderNode}(p{c}.xyz, {n}Offset, {n}A, {n}B, {n}C);");
+        c.AppendCall($"f{c}.w = dCustom{ShaderNode}(p{c}.xyz, {n}Offset, {n}A, {n}B, {n}C, {n}D, {n}E);");
         c.AppendCall($"f{c}.xyz = p.w < 0.5 ?  p{c}.xyz : 1;"); // save local space
     }
 
@@ -76,6 +76,14 @@ internal sealed class CustomSDF : Instance<CustomSDF>
     [GraphParam]
     [Input(Guid = "56e5d5ec-ec59-4ea0-85c1-1eca3dcb5790")]
     public readonly InputSlot<float> C = new();
+
+    [GraphParam]
+    [Input(Guid = "0f6d3a41-8b1c-4e7a-9a52-6c3b1d7e2f10")]
+    public readonly InputSlot<float> D = new();
+
+    [GraphParam]
+    [Input(Guid = "9b2e5c77-41d3-4a18-b6f0-3e8a7d1c4b25")]
+    public readonly InputSlot<float> E = new();
 
     [Input(Guid = "BDE89B93-224C-4A3F-85AB-D85B0401C02A")]
     public readonly InputSlot<string> DistanceFunction = new InputSlot<string>();

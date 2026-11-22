@@ -32,8 +32,13 @@ internal sealed class GetAttributeFromJsonString : Instance<GetAttributeFromJson
         {
             _lastStatusError = string.Empty;
                 
-            var dt = JsonConvert.DeserializeObject<DataTable>(json);
-            // Log.Debug("" + dt.Columns.Count);
+            if (_cachedTable == null || !string.Equals(json, _cachedJson))
+            {
+                _cachedTable = JsonConvert.DeserializeObject<DataTable>(json);
+                _cachedJson = json;
+            }
+
+            var dt = _cachedTable;
             var columns = new List<string>();
             RowCount.Value = dt.Rows.Count;
                 
@@ -55,7 +60,7 @@ internal sealed class GetAttributeFromJsonString : Instance<GetAttributeFromJson
             }
             else
             {
-                if (dt.Rows.Count < rowIndex || rowIndex < 0)
+                if (rowIndex >= dt.Rows.Count || rowIndex < 0)
                 {
                     _lastStatusError = $"Row index {rowIndex} exceeds {dt.Rows.Count}.";
                 }
@@ -95,4 +100,6 @@ internal sealed class GetAttributeFromJsonString : Instance<GetAttributeFromJson
     }
         
     private string _lastStatusError;
+    private string _cachedJson;
+    private DataTable _cachedTable;
 }
