@@ -31,14 +31,16 @@ public class CompositionSettingsProxyTests
     }
 
     [Fact]
-    public void DisabledSettings_AreDropped_EvenWithNonDefaultProxy()
+    public void NonDefaultProxy_PersistsEvenWhenNotEnabled()
     {
-        // Disabled settings are not saved, so cleaned-up ops don't keep a stale block. Proxy preferences alone
-        // don't keep them either.
+        // The Proxy section must round-trip on its own merit, not only when Enabled / audio clips force a write.
         var original = new CompositionSettings { Enabled = false };
         original.Proxy.Format = VideoExportCodec.HapQ;
 
-        Assert.Null(WriteThenRead(original));
+        var restored = WriteThenRead(original);
+
+        Assert.NotNull(restored);
+        Assert.Equal(VideoExportCodec.HapQ, restored!.Proxy.Format);
     }
 
     [Fact]
