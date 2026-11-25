@@ -4,7 +4,7 @@
   "Inputs": [
     {
       "Id": "ce32cdf5-9929-403a-abdf-ba537cdb06c3"/*ImagePath*/,
-      "DefaultValue": "Examples:images/frog2.jpg"
+      "DefaultValue": "DepthAnything:images/frog2.jpg"
     }
   ],
   "Children": [

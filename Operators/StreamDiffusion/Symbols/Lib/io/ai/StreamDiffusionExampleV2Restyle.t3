@@ -4,7 +4,7 @@
   "Inputs": [
     {
       "Id": "156ca01c-9dd5-4a89-962f-8a60868084d6"/*ImagePath*/,
-      "DefaultValue": "Examples:images/frog2.jpg"
+      "DefaultValue": "StreamDiffusion:images/frog2.jpg"
     },
     {
       "Id": "3fd3401f-1b22-46de-a784-03f3dd3eb77e"/*Prompt*/,

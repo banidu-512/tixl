@@ -22,6 +22,8 @@
     <TixlPlatforms>win-x64;linux-x64</TixlPlatforms>
     <TixlCopyLocalPackages>Microsoft.ML.OnnxRuntime.Managed;Microsoft.ML.OnnxRuntime.Gpu.Windows;Microsoft.ML.OnnxRuntime.Gpu.Linux;OpenCvSharp4;OpenCvSharp4.runtime.win;OpenCvSharp4.official.runtime.linux-x64.slim</TixlCopyLocalPackages>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <Title>DepthAnything</Title>
+    <Description>DepthAnything V3 monocular depth estimation and depth effects (normals, parallax, PTZ room scan) on CUDA/TensorRT via ONNX Runtime, with guided examples.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);0108;9084;NU1900</NoWarn>
     <PackageId>ae737d0c-4348-4da3-9b01-f5b5b6f86a17</PackageId>

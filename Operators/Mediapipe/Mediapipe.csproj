@@ -26,7 +26,7 @@
     <!-- The package code together with the natives in its dependencies/ folder; NuGet licences are checked separately. -->
     <PackageLicenseExpression>MIT AND Apache-2.0</PackageLicenseExpression>
     <Title>MediaPipe</Title>
-    <Description>Face, hand, pose and object tracking and image segmentation from video.</Description>
+    <Description>Face, hand, pose and object tracking and image segmentation from video (MediaPipe), with guided example compositions.</Description>
     <!-- Analyzers roughly double operator compile time and run on every hot-reload compile; keep them for Release builds. -->
     <RunAnalyzers Condition="'$(Configuration)' == 'Debug'">false</RunAnalyzers>
   </PropertyGroup>

@@ -24,7 +24,7 @@
     <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Title>Volume</Title>
-    <Description>Sparse OpenVDB/NanoVDB volume operators: load and save .vdb files, generate, convert, combine and render volumes.</Description>
+    <Description>Sparse OpenVDB/NanoVDB volumes: load and save .vdb files, generate, combine and convert volumes, and render NanoVDB clouds, smoke and fire, with guided examples.</Description>
   </PropertyGroup>
   <ItemGroup>
     <!-- The test project pins the internals of the simulation and the collision build. -->

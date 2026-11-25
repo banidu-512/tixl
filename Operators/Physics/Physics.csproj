@@ -27,7 +27,7 @@
     <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Title>Physics</Title>
-    <Description>Rigid body simulation with [PhysicsWorld], [RigidBody] and the force, joint and geometry operators, powered by BepuPhysics.</Description>
+    <Description>Rigid body simulation powered by BepuPhysics: [PhysicsWorld], [RigidBody], forces, joints and collision geometry, with guided example compositions.</Description>
   </PropertyGroup>
   <ItemGroup>
     <!-- The test project pins the internals of the simulation and the collision build. -->

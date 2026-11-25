@@ -8,7 +8,7 @@
     },
     {
       "Id": "4c87d916-bc35-43bc-a785-7f239a686d3b"/*ImagePath*/,
-      "DefaultValue": "Examples:images/frog2.jpg"
+      "DefaultValue": "StreamDiffusion:images/frog2.jpg"
     },
     {
       "Id": "b9aa84fb-f9e3-494f-b0aa-483fc3ae4e31"/*Prompt*/,
