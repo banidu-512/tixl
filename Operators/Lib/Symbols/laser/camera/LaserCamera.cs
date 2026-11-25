@@ -10,7 +10,7 @@ using T3.Core.Output;
 using T3.Core.Rendering;
 using T3.Core.Resource;
 using T3.Core.Utils;
-using T3.Core.Utils.Geometry;
+using T3.Core.Utils.Math3d;
 using Lib.Utils;
 using static Lib.Utils.LaserProjection;
 

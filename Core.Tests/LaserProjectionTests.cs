@@ -1,6 +1,6 @@
 using System.Numerics;
 using Lib.Utils;
-using T3.Core.Utils.Geometry;
+using T3.Core.Utils.Math3d;
 using Xunit;
 
 namespace Core.Tests;

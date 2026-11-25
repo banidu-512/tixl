@@ -109,7 +109,7 @@ internal sealed class GeometryToMeshChunks : Instance<GeometryToMeshChunks>
     private BufferWithViews _pointsBuffer;
     private BufferWithViews _chunkIndicesBuffer;
     private readonly MeshBuffers _meshBuffers = new();
-    private MeshGeometry _compiledGeometry;
+    private Geometry _compiledGeometry;
     private int _compiledVersion;
 
     [Input(Guid = "7f2c9e4b-d631-4a85-b9e7-0c5d8a3f1b62")]

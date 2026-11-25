@@ -508,9 +508,6 @@ public partial class SymbolPackage
         RegisterType(typeof(VdbVolume), "VdbVolume",
                      () => new InputValue<VdbVolume>(null));
 
-        RegisterType(typeof(CurveGeometry), "CurveGeometry",
-                     () => new InputValue<CurveGeometry>(null));
-
         RegisterType(typeof(Geometry), "Geometry",
                      () => new InputValue<Geometry>(null));
 

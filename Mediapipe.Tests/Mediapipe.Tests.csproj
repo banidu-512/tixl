@@ -28,14 +28,13 @@
     <ProjectReference Include="..\Logging\Logging.csproj" />
   </ItemGroup>
 
-  <!-- Ship the same mediapipe_c native the editor carries (Dependencies root on Windows, the platform
-       folders elsewhere), so the tests exercise the shipped library on every platform instead of
-       depending on whatever resolution happens to find. Link is explicit because the sources live
-       outside the project folder. -->
+  <!-- Ship the same mediapipe_c native the Mediapipe package carries in its dependencies/ folder, so the
+       tests exercise the shipped library on every platform instead of depending on whatever resolution
+       happens to find. Link is explicit because the sources live outside the project folder. -->
   <ItemGroup>
-    <Content Include="../Dependencies/mediapipe_c.dll" Link="mediapipe_c.dll" Condition="$([MSBuild]::IsOSPlatform('Windows'))" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../Dependencies/linux-x64/libmediapipe_c.so" Link="libmediapipe_c.so" Condition="$([MSBuild]::IsOSPlatform('Linux'))" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="../Dependencies/osx/libmediapipe_c.dylib" Link="libmediapipe_c.dylib" Condition="$([MSBuild]::IsOSPlatform('OSX'))" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Operators/Mediapipe/dependencies/mediapipe_c.dll" Link="mediapipe_c.dll" Condition="$([MSBuild]::IsOSPlatform('Windows'))" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Operators/Mediapipe/dependencies/libmediapipe_c.so" Link="libmediapipe_c.so" Condition="$([MSBuild]::IsOSPlatform('Linux'))" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../Operators/Mediapipe/dependencies/libmediapipe_c.dylib" Link="libmediapipe_c.dylib" Condition="$([MSBuild]::IsOSPlatform('OSX'))" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The task models the operators use; enough of them to drive every task type once. -->
@@ -51,7 +50,7 @@
        loads it from the app directory). Needs clang (Xcode command line tools). -->
   <Target Name="BuildOpenClStub" BeforeTargets="BeforeBuild" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
     <MakeDir Directories="$(OutputPath)" />
-    <Exec Command="clang -arch x86_64 -arch arm64 -shared -o &quot;$(OutputPath)libmediapipe_opencl_stub.dylib&quot; &quot;$(MSBuildThisFileDirectory)../Dependencies/osx/mediapipe-opencl-stub.c&quot;" />
+    <Exec Command="clang -arch x86_64 -arch arm64 -shared -o &quot;$(OutputPath)libmediapipe_opencl_stub.dylib&quot; &quot;$(MSBuildThisFileDirectory)../Operators/Mediapipe/dependencies/mediapipe-opencl-stub.c&quot;" />
   </Target>
 
 

@@ -8,7 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using T3.Core.Logging;
 using T3.Core.Operator.Interfaces;
-using T3.Core.Utils.Geometry;
+using T3.Core.Utils.Math3d;
 
 namespace Lib.io.video.depthanything;
 
