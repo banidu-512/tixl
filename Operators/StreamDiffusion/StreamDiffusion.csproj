@@ -12,10 +12,15 @@
     <EditorVersion>$(TixlVersion)</EditorVersion>
     <IsEditorOnly>false</IsEditorOnly>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-    <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Copy-everything would pack the editor's whole transitive set (~500 MB of CodeAnalysis,
+         NuGet.Client, laser/usb assemblies the editor already ships) into each extension;
+         TixlCopyLocalPackages carries exactly the runtime deps instead. -->
     <!-- Bundled: in release builds. Optional: installed on demand. DevOnly: never shipped. -->
-    <TixlDistribution>Bundled</TixlDistribution>
-    <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
+    <TixlDistribution>Optional</TixlDistribution>
+    <!-- The AI ops carry their own ORT 1.30 GPU natives (TRT/CUDA providers) - newer than the
+         editor's 1.24 - plus, for DepthAnything, the OpenCV build its rotation tracker uses. -->
+    <TixlPlatforms>win-x64;linux-x64</TixlPlatforms>
+    <TixlCopyLocalPackages>Microsoft.ML.OnnxRuntime.Managed;Microsoft.ML.OnnxRuntime.Gpu.Windows;Microsoft.ML.OnnxRuntime.Gpu.Linux</TixlCopyLocalPackages>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);0108;9084;NU1900</NoWarn>
