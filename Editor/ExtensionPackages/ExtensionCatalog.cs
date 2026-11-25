@@ -113,14 +113,24 @@ internal static class ExtensionCatalog
                                                                                                                  extension.Sha256);
                                      }
 
-                                     foreach (var (name, extension) in stagedNow)
-                                         pending.Install[name] = extension;
+                                    foreach (var (name, extension) in stagedNow)
+                                        pending.Install[name] = extension;
 
-                                     foreach (var name in installed.Keys)
-                                     {
-                                         if (!wantedNames.Contains(name) && !pending.Remove.Contains(name))
-                                             pending.Remove.Add(name);
-                                     }
+                                    // Removals need a loaded catalog: with the list unavailable (offline, fork without a
+                                    // published release yet) the page cannot tick anything, and treating every installed
+                                    // extension as unwanted would silently uninstall all of them on the next restart.
+                                    if (State.Status == LoadStatus.Loaded)
+                                    {
+                                        foreach (var name in installed.Keys)
+                                        {
+                                            if (!wantedNames.Contains(name) && !pending.Remove.Contains(name))
+                                                pending.Remove.Add(name);
+                                        }
+                                    }
+                                    else if (installed.Count > 0)
+                                    {
+                                        Operation = new OperationState(true, "The extension list could not be loaded; installed extensions are kept.", false);
+                                    }
 
                                      // Unticking an extension that is only staged cancels its installation
                                      foreach (var name in pending.Install.Keys.ToList())
