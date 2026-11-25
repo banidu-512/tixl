@@ -8,7 +8,7 @@ using T3.Core.Utils;
 namespace Lib.io.dmx;
 
 [Guid("e3207424-deaf-4462-acd5-21f2c6f16d1b")]
-internal sealed class SacnInput : Instance<SacnInput>, IStatusProvider
+internal sealed class SacnInput : Instance<SacnInput>, IStatusProvider, ICustomDropdownHolder
 {
     private const int SacnPort = 5568;
     private const int MinPacketLength = 126;

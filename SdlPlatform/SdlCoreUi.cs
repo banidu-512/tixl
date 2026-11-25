@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using SDL;
+using T3.Core.Logging;
 using T3.SystemUi;
 using static SDL.SDL3;
 
@@ -21,22 +22,36 @@ public sealed class SdlCoreUi : ICoreSystemUiService
 
     public ICursor Cursor { get; } = new SdlCursor();
 
+    /// <summary>
+    /// Opens a URL or file with the system's default application. Failing to open a link is logged, never thrown:
+    /// callers are click handlers all over the UI, and a broken link must not take the editor down.
+    /// </summary>
     public void OpenWithDefaultApplication(string uri)
     {
         if (string.IsNullOrWhiteSpace(uri))
-            throw new ArgumentException("Uri is empty", nameof(uri));
-
-        // SDL_OpenURL wants a URL; plain paths become file:// URIs.
-        var url = Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ? parsed.AbsoluteUri : new Uri(Path.GetFullPath(uri)).AbsoluteUri;
-
-        // SDL_OpenURL only confirms that a portal call or an xdg-open spawn went through; on
-        // desktops where those quietly do nothing, no browser ever appears. On Linux we run the
-        // openers ourselves and check that each accepted the address, keeping SDL as last resort.
-        if (OperatingSystem.IsLinux() && TryOpenWithLinuxOpener(url))
+        {
+            Log.Warning("Could not open an empty link.");
             return;
+        }
 
-        if (!SDL_OpenURL(url))
-            throw new InvalidOperationException($"Could not open \"{uri}\": {SDL_GetError()}");
+        try
+        {
+            // SDL_OpenURL wants a URL; plain paths become file:// URIs.
+            var url = Uri.TryCreate(uri, UriKind.Absolute, out var parsed) ? parsed.AbsoluteUri : new Uri(Path.GetFullPath(uri)).AbsoluteUri;
+
+            // SDL_OpenURL only confirms that a portal call or an xdg-open spawn went through; on
+            // desktops where those quietly do nothing, no browser ever appears. On Linux we run the
+            // openers ourselves and check that each accepted the address, keeping SDL as last resort.
+            if (OperatingSystem.IsLinux() && TryOpenWithLinuxOpener(url))
+                return;
+
+            if (!SDL_OpenURL(url))
+                Log.Warning($"Could not open \"{uri}\": {SDL_GetError()}");
+        }
+        catch (Exception e) when (e is UriFormatException or ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            Log.Warning($"Could not open \"{uri}\": {e.Message}");
+        }
     }
 
     private static bool TryOpenWithLinuxOpener(string url)

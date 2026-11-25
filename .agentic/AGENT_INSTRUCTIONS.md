@@ -46,7 +46,7 @@ shaders and operators that most scenes use, run the benchmark suite over the deb
 The finished status compares the run with the previous one of the same machine and build configuration. Report
 every test marked `Regressed` or `Improved` with its change, and say when `testChanged` is set: then the test's
 operators changed and the numbers aren't comparable. Without an earlier run, run the suite on the unchanged build
-first. Compare Debug with Debug: CPU times differ by about 2.5× between configurations.
+first. Compare Debug with Debug: CPU times differ by about 2.2× between configurations.
 
 ## State and Resource Handling
 - Avoid storing long-lived direct references to instances/resources.
@@ -122,6 +122,14 @@ placement is a packaging convention:
   `GeometryMeshCompiler`, `SvgLoader`), kept `internal`. They compile into the package DLL like any
   other file and need no registration.
 - A helper used by exactly one operator stays a nested private class of that operator.
+
+### Extensions (optional operator packages)
+
+Operators with a licence that isn't MIT-compatible, large libraries or models, one-platform or special-hardware
+needs, or a niche domain belong in an **extension**: a package under `Operators/<Name>/` with
+`<TixlDistribution>Optional</TixlDistribution>`, which users install from Settings → Extensions and source builds
+skip unless `TIXL_DEBUG_EXTENSIONS` names it. Creating one, and splitting a large contribution into reviewable pull
+requests, follows [`EXTENSIONS.md`](EXTENSIONS.md). An extension never changes code outside its own folder.
 
 ### Operator descriptions
 

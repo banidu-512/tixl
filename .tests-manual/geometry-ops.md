@@ -96,6 +96,23 @@ Feed the beveled cube into a `[VoronoiFracture]`, its `Points` from a
   `FillInterior` reproduces the old dark gaps (expected for that setting, which
   exists for open or non-manifold meshes).
 
+## Step: Toggling interior cells and preserving openings
+
+**Action:**
+Use a closed cube extending from -1 to 1 on each axis with seven seed points: the center and one at each of ±0.5 on X, Y and Z.
+Feed it into [VoronoiFracture] with **Async** disabled, then toggle **FillInterior** and inspect the output parts.
+
+**Expected:**
+- With **FillInterior** enabled, seven fragments are present, including the center cell.
+- With **FillInterior** disabled, six fragments remain and the center cell is absent.
+
+**Action:**
+Remove the cube's top face and use two seed points at (-0.5, 0, 0) and (0.5, 0, 0).
+Toggle **FillInterior** again and inspect the pieces' open edges.
+
+**Expected:**
+- Both settings preserve the top openings; enabling **FillInterior** does not seal the input's missing face.
+
 ## Step: Fracturing a concave shape
 
 **Action:**
@@ -498,6 +515,32 @@ Connect [StringToCurves] (text `TiXL`) -> [MergeCurves] -> [ExtrudeCurves] and l
 - Xor turns overlaps into holes; Intersect keeps only the overlapping areas.
 - A [CubeGeometry] as input passes through with the warning that there are no closed curves.
 
+## Step: Weld duplicated points
+
+**Action:**
+Load an .obj whose positions are listed once per face, e.g. one exported by [WriteObj] after [GeometryToMesh], with
+[LoadObjGeometry] -> [MergeVertices] (Tolerance 0.0001), and look at the Stats of each.
+
+**Expected:**
+- [LoadObjGeometry] has one point per `v` line and many more vertices; its Boundary edges show that no faces share
+  edges.
+- After [MergeVertices], Points drops to the number of unique positions, Vertices stays the same, and Boundary edges
+  shrink because the faces now share edges through the welded points. The status reports how many points were merged.
+- With the output of [FillCurves] as input, the status says no points to merge: the fill already shares its points.
+- A Tolerance larger than the spacing of the mesh collapses thin faces; 0 merges only exactly coincident points.
+
+## Step: Merge duplicate mesh vertices
+
+**Action:**
+Connect [StringToCurves] (text `TiXL`) -> [FillCurves] -> [GeometryToMesh] -> [WriteObj], export once with Merge
+Duplicate Vertices off and once with it on, and count the `v` lines of both files.
+
+**Expected:**
+- With the option off, the export has one vertex per face corner, several times the Points count of [FillCurves].
+- With it on, the exported vertex count equals the Points count of [FillCurves]; the faces, UVs and normals are
+  unchanged and the render looks the same.
+- Corners whose position, normal, UVs or color differ, e.g. at a UV seam, stay separate vertices.
+
 ## Step: Lattice caps
 
 **Action:**
@@ -511,6 +554,41 @@ Iterations 2) -> [GeometryToMesh] -> [DrawMesh], and compare with Lattice 0.
   same with and without Lattice.
 - With a Bevel, or a Lattice so small that it needs more than 40000 cells, the op warns and builds the plain caps.
 - [FillCurves] with Lattice gives the same grid as a flat surface.
+
+## Step: Inset the filled outline
+
+**Action:**
+Connect [StringToCurves] (text `TiXL\naeBC`) -> [SubdivideCurves] (MaxEdgeLength 0.05) -> [FillCurves] (Inset 0.02)
+-> [GeometryToMesh] -> [DrawMesh] and look at the Stats of [FillCurves].
+
+**Expected:**
+- A ring of quads runs along every outline, with the fill inside it; the outer bounds and the silhouette don't change.
+- The Stats show no non-manifold edges; boundary edges are the outline edges, plus a few where a tiny counter collapses.
+- Set Lattice 0.05: the cap inside the ring becomes a grid, but the ring stays one quad per outline edge: the cap's
+  border cells snap to the nearest inset point instead of adding points on the ring. No non-manifold edges appear.
+  Without the ring, the letters show long triangles from the outline.
+- Set Inset 0.5 on letters with a thin stem: the op warns that the inset was limited, and the rings stop before
+  opposite outlines overlap.
+- Weight still offsets the whole letter first; the ring is built inside the offset outline.
+- Add [ColorFacesFromAttribute] (Attribute `IsInset`, Colors white and blue): the ring faces become blue and the cap
+  stays white; with Inset 0 every face stays white.
+- With Lazenby Computer Liquid and text `Cc`, both letters get a complete inset ring: hairline edges in the outlines
+  are welded before insetting.
+
+## Step: Constrained Delaunay caps
+
+**Action:**
+Connect [StringToCurves] (text `aeBC`) -> [SubdivideCurves] (MaxEdgeLength 0.05) -> [FillCurves] -> [GeometryToMesh]
+-> [DrawMesh]. Toggle ConstrainedDelaunay and compare, also with Inset and Lattice on.
+
+**Expected:**
+- With ConstrainedDelaunay on, the caps show fewer and less extreme long thin triangles than the default fill; holes
+  stay open and the Stats keep the same area.
+- Turning it off restores the default fill. With Lattice and ConstrainedDelaunay on, the cap keeps the lattice's point
+  density but is triangulated into better-shaped triangles instead of quads; with Lattice alone it stays a grid of
+  quads. With Inset the cap still meets the ring without gaps or non-manifold edges. Where the inset rings cross, the
+  op warns and falls back to the regular cap (the lattice grid if it is on, otherwise the default fill).
+- On very thin stems some slivers can remain because the outline points are fixed; the op does not warn.
 
 ## Step: Polygon edges as lines
 

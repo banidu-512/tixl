@@ -56,9 +56,12 @@ internal sealed class ConnectionHovering
 
         var hoverDuration = time - _hoverStartTime;
         var hoverIndicatorRadius = EaseFunctions.EaseOutElastic((float)hoverDuration) * 9;
+
+        // Grows while Alt+click would add a route point. Only the dot on the line, not the end markers.
+        var hoverDotRadius = context.ConnectionRouting.WouldAddPoint ? hoverIndicatorRadius * 1.5f : hoverIndicatorRadius;
         var drawList = ImGui.GetWindowDrawList();
 
-        drawList.AddCircleFilled(firstHover.PositionOnScreen, hoverIndicatorRadius, firstHover.Color, 30);
+        drawList.AddCircleFilled(firstHover.PositionOnScreen, hoverDotRadius, firstHover.Color, 30);
 
         // For merged lines with matching types and line regions, we can offer multi drag...
         var bounds = ImRect.RectWithSize(firstHover.PositionOnScreen, Vector2.Zero);
@@ -87,17 +90,18 @@ internal sealed class ConnectionHovering
         var tooLarge = bounds.GetHeight() > 2 || bounds.GetWidth() > 2;
         bool disabled = UserSettings.Config.HoverMode == UserSettings.GraphHoverModes.Disabled;
         var isConsistentTypeAndOutput = !tooLarge && typesMatch && region != LineRegions.Undefined && firstOutput != null;
+        var clickedOnCable = ImGui.IsMouseClicked(ImGuiMouseButton.Left) && !context.ConnectionRouting.CapturesClick;
         if (isConsistentTypeAndOutput)
         {
             // We only draw first indicator, because hover points fall together closely...
-            drawList.AddCircleFilled(firstHover.PositionOnScreen, hoverIndicatorRadius, firstHover.Color, 12);
+            drawList.AddCircleFilled(firstHover.PositionOnScreen, hoverDotRadius, firstHover.Color, 12);
 
             // Prepare disconnecting from input slot...
             if (region == LineRegions.End)
             {
                 if (_lastConnectionHovers.Count == 1)
                 {
-                    if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                    if (clickedOnCable)
                     {
                         ConnectionHoversWhenClicked.Clear();
                         ConnectionHoversWhenClicked.AddRange(_lastConnectionHovers);
@@ -111,7 +115,7 @@ internal sealed class ConnectionHovering
             }
             else if (region == LineRegions.Beginning)
             {
-                if (ImGui.IsMouseClicked(ImGuiMouseButton.Left))
+                if (clickedOnCable)
                 {
                     ConnectionHoversWhenClicked.Clear();
                     ConnectionHoversWhenClicked.AddRange(_lastConnectionHovers);
@@ -127,7 +131,11 @@ internal sealed class ConnectionHovering
                 ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(5, 5));
                 ImGui.BeginTooltip();
                 ImGui.PushFont(Fonts.FontSmall);
-                ImGui.TextUnformatted("Click to insert operator or\ndrag to disconnect...");
+                ImGui.TextUnformatted("""
+                                      Click to insert operator or
+                                      drag to disconnect...
+                                      Alt+click to add a route point
+                                      """);
                 //ImGui.Spacing();
                 FormInputs.AddVerticalSpace();
                 ImGui.PopFont();
