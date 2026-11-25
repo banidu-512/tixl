@@ -14,7 +14,7 @@
     <EditorVersion>$(TixlVersion)</EditorVersion>
     <IsEditorOnly>false</IsEditorOnly>
     <!-- Bundled: in release builds. Optional: installed on demand. DevOnly: never shipped. -->
-    <TixlDistribution>Bundled</TixlDistribution>
+    <TixlDistribution>Optional</TixlDistribution>
     <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
