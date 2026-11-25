@@ -23,7 +23,7 @@
     <TixlDistribution>Optional</TixlDistribution>
     <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Title>Volume</Title>
+    <Title>Volume (OpenVDB / NanoVDB)</Title>
     <Description>Sparse OpenVDB/NanoVDB volumes: load and save .vdb files, generate, combine and convert volumes, and render NanoVDB clouds, smoke and fire, with guided examples.</Description>
   </PropertyGroup>
   <ItemGroup>

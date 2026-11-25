@@ -22,7 +22,7 @@
     <TixlPlatforms>win-x64;linux-x64</TixlPlatforms>
     <TixlCopyLocalPackages>Microsoft.ML.OnnxRuntime.Managed;Microsoft.ML.OnnxRuntime.Gpu.Windows;Microsoft.ML.OnnxRuntime.Gpu.Linux</TixlCopyLocalPackages>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Title>StreamDiffusion</Title>
+    <Title>StreamDiffusion V2</Title>
     <Description>StreamDiffusion V2 real-time image-to-image and video restyling on CUDA/TensorRT via ONNX Runtime, with guided examples.</Description>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);0108;9084;NU1900</NoWarn>

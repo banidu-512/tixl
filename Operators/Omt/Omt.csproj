@@ -17,7 +17,7 @@
     <TixlDistribution>Optional</TixlDistribution>
     <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
-    <Title>Move video between machines with Open Media Transport (OMT)</Title>
+    <Title>Open Media Transport (OMT)</Title>
     <Description>Move video between machines with Open Media Transport (OMT): [OmtInput] and [OmtOutput] discover each other via DNS-SD.</Description>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
     <Deterministic>true</Deterministic>
