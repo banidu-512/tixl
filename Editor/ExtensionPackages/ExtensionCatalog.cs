@@ -54,7 +54,10 @@ internal static class ExtensionCatalog
     public static string IndexLocation =>
         Environment.GetEnvironmentVariable(IndexOverrideVariable) is { Length: > 0 } location
             ? location
-            : $"https://github.com/tixl3d/tixl/releases/download/v{Program.Version}/extensions.json";
+            // This fork ships its own extension packs (the MediaPipe one carries the fork's hardened
+            // operators, which upstream's stock pack would overwrite), so the catalog reads the release
+            // of this repository, not upstream's.
+            : $"https://github.com/banidu-512/tixl/releases/download/v{Program.Version}/extensions.json";
 
     public static void LoadIfNeeded()
     {

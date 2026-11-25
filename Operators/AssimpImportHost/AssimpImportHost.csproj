@@ -21,6 +21,8 @@
     <!-- Not an operator package: the standalone import/export host process. DevOnly keeps the
          Release packaging (which requires every Operators/* csproj to declare a distribution) from copying it. -->
     <TixlDistribution>DevOnly</TixlDistribution>
+    <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <VersionPrefix>1.0.0</VersionPrefix>
     <EditorVersion>4.3.0</EditorVersion>
     <IsEditorOnly>false</IsEditorOnly>

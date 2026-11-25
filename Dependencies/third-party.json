@@ -5,6 +5,8 @@
     "dance-phase/bar-phase.onnx": { "usedBy": "Core (beat phase tracking)", "licence": "MIT", "note": "TiXL's own model" },
     "dance-phase/bar-phase.meta.json": { "usedBy": "Core (beat phase tracking)", "licence": "MIT" },
     "libusb-1.0.dll": { "platforms": ["win-x64"], "usedBy": "Lib [SwiftCamDevice], Windows", "licence": "LGPL-2.1-or-later", "note": "dynamically loaded" },
+    "linux-x64/libusb-1.0.so": { "platforms": ["linux-x64"], "usedBy": "Lib [SwiftCamDevice], Linux", "licence": "LGPL-2.1-or-later", "note": "dynamically loaded" },
+    "osx/libusb-1.0.dylib": { "platforms": ["osx-arm64"], "usedBy": "Lib [SwiftCamDevice], macOS", "licence": "LGPL-2.1-or-later", "note": "dynamically loaded" },
     "tixlaudio.dll": { "platforms": ["win-x64"], "usedBy": "Core audio engine, Windows", "licence": "MIT AND MIT-0", "note": "TiXL code plus miniaudio" },
     "linux-x64/libtixlaudio.so": { "usedBy": "Core audio engine, Linux", "licence": "MIT AND MIT-0", "note": "TiXL code plus miniaudio" },
     "osx/libtixlaudio.dylib": { "usedBy": "Core audio engine, macOS", "licence": "MIT AND MIT-0", "note": "TiXL code plus miniaudio", "builtInCi": true }

@@ -33,6 +33,16 @@ ALLOWED = {
 NUGET_LICENCES_CHECKED_BY_HAND = {
     "Microsoft.ML.OnnxRuntime": "MIT",
     "Microsoft.ML.OnnxRuntime.Managed": "MIT",
+    # Engine-specific ONNX Runtime builds of the same MIT project (this fork ships the DirectML and
+    # CUDA engine NuGets for the AI operators)
+    "Microsoft.ML.OnnxRuntime.DirectML": "MIT",
+    "Microsoft.ML.OnnxRuntime.Gpu": "MIT",
+    "Microsoft.ML.OnnxRuntime.Gpu.Linux": "MIT",
+    "Microsoft.ML.OnnxRuntime.Gpu.Windows": "MIT",
+    # Assimp binding (continuation of AssimpNet), MIT
+    "AssimpNetter": "MIT",
+    # Classic DirectShow P/Invoke wrapper, dynamically linked
+    "DirectShowLib.Standard": "LGPL-2.1-or-later",
     "JeremyAnsel.Media.Dds": "MIT",
     "NETStandard.Library": "MIT",
     "SharpDX": "MIT",
@@ -53,6 +63,15 @@ NUGET_LICENCES_CHECKED_BY_HAND = {
     # Six Labors Split License: Apache-2.0 for use in open-source software, which TiXL is
     "SixLabors.Fonts": "Apache-2.0",
     "SixLabors.ImageSharp": "Apache-2.0",
+}
+
+# This fork ships Microsoft.AI.DirectML (the DirectML.dll the Core build harvests for the AI operators'
+# DirectML engine option) under Microsoft's own DirectX Machine Learning EULA. It is deliberately not in
+# ALLOWED and not presented as one: shipping it is a fork decision, the gate records it in
+# THIRD-PARTY-NOTICES.txt instead of failing. Upstream would move such a component into an Optional
+# package; the fork's AI stack is Bundled on purpose.
+NUGET_LICENCES_SHIPPED_PROPRIETARY = {
+    "Microsoft.AI.DirectML": "LicenseRef-DirectML-EULA (Microsoft DirectX Machine Learning licence, not open source)",
 }
 
 
@@ -100,6 +119,9 @@ def main() -> int:
             if licence is None:
                 problems.append(f"{name}: NuGet package {package} {version} declares no SPDX licence and is not "
                                 f"in NUGET_LICENCES_CHECKED_BY_HAND")
+            elif package in NUGET_LICENCES_SHIPPED_PROPRIETARY:
+                # Fork decision, not an oversight: recorded in the notices, never treated as open source.
+                shipped[(package, version)] = licence
             elif not is_allowed(licence):
                 problems.append(f"{name}: NuGet package {package} {version} is licensed '{licence}'")
             else:
@@ -221,6 +243,8 @@ def restored_packages(assets_path):
 
 
 def nuget_licence(nuget_root, package, version):
+    if package in NUGET_LICENCES_SHIPPED_PROPRIETARY:
+        return NUGET_LICENCES_SHIPPED_PROPRIETARY[package]
     if package in NUGET_LICENCES_CHECKED_BY_HAND:
         return NUGET_LICENCES_CHECKED_BY_HAND[package]
     for nuspec in glob.glob(os.path.join(nuget_root, package.lower(), version.lower(), "*.nuspec")):
