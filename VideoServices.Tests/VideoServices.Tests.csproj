@@ -58,5 +58,3 @@
     <Copy SourceFiles="@(_FFmpegNativeLibs)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
   </Target>
 </Project>
-
-</Project>
