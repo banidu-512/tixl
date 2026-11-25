@@ -78,10 +78,13 @@ internal static class ExtensionCatalog
     /// Stages installs for the wanted extensions that are missing or outdated and removals for installed ones no
     /// longer wanted. Returns true when the changes are staged and the editor should restart.
     /// </summary>
-    public static Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames)
+    public static async Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames)
     {
         var extensions = State.Extensions;
-        return RunOperationAsync(async () =>
+        // Set as the final operation state after RunOperationAsync completes: the runner clears
+        // Operation on success, which would otherwise wipe the notice the moment it appears.
+        var keptInstalledNotice = false;
+        var result = await RunOperationAsync(async () =>
                                  {
                                      var installed = InstalledExtensions.ReadInstalled();
                                      var pending = InstalledExtensions.ReadPending();
@@ -129,7 +132,7 @@ internal static class ExtensionCatalog
                                     }
                                     else if (installed.Count > 0)
                                     {
-                                        Operation = new OperationState(true, "The extension list could not be loaded; installed extensions are kept.", false);
+                                        keptInstalledNotice = true;
                                     }
 
                                      // Unticking an extension that is only staged cancels its installation
@@ -147,6 +150,9 @@ internal static class ExtensionCatalog
                                      pending.Remove.RemoveAll(wantedNames.Contains);
                                      InstalledExtensions.WritePending(pending);
                                  });
+        if (result && keptInstalledNotice)
+            Operation = new OperationState(false, "The extension list could not be loaded; installed extensions are kept.", false);
+        return result;
     }
 
     /** Stages an extension from a .nupkg file, e.g. downloaded by hand or built locally with pack-extensions.py. */
