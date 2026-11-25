@@ -25,12 +25,14 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- Operators are compiled in rather than referenced: the operator package is only loadable by the editor. -->
-        <Compile Include="..\..\Operators\Lib\Utils\PhysicsSimulation.cs" Link="Utils\PhysicsSimulation.cs" />
-        <Compile Include="..\..\Operators\Lib\Utils\PhysicsGeometry.cs" Link="Utils\PhysicsGeometry.cs" />
-        <Compile Include="..\..\Operators\Lib\Utils\PhysicsDecomposition.cs" Link="Utils\PhysicsDecomposition.cs" />
+        <!-- Operators are compiled in rather than referenced: the operator package is only loadable by the editor.
+             PhysicsSimulation/PhysicsGeometry/PhysicsDecomposition live in the Physics extension package,
+             BackgroundJob in the Volume extension package (its only users are the volume operators). -->
+        <Compile Include="..\..\Operators\Physics\Utils\PhysicsSimulation.cs" Link="Utils\PhysicsSimulation.cs" />
+        <Compile Include="..\..\Operators\Physics\Utils\PhysicsGeometry.cs" Link="Utils\PhysicsGeometry.cs" />
+        <Compile Include="..\..\Operators\Physics\Utils\PhysicsDecomposition.cs" Link="Utils\PhysicsDecomposition.cs" />
         <Compile Include="..\..\Operators\Lib\Utils\MeshBuffersToGeometry.cs" Link="Utils\MeshBuffersToGeometry.cs" />
-        <Compile Include="..\..\Operators\Lib\Utils\BackgroundJob.cs" Link="Utils\BackgroundJob.cs" />
+        <Compile Include="..\..\Operators\Volume\Utils\BackgroundJob.cs" Link="Utils\BackgroundJob.cs" />
     </ItemGroup>
 
     <ItemGroup>
