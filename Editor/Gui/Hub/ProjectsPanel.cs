@@ -378,11 +378,8 @@ internal static class ProjectsPanel
         var isOpened = OpenedProject.OpenedProjects.TryGetValue(package, out var openedProject);
         var name = package.DisplayName;
 
-        // The options icon drawn on top of the row must win the hit test.
-        ImGui.SetNextItemAllowOverlap();
         var clicked = ImGui.InvisibleButton(name, ProjectItemSize);
-        ImGui.OpenPopupOnItemClick(ProjectContextMenuId, ImGuiPopupFlags.MouseButtonRight);
-        var isHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenOverlappedByItem);
+        var isHovered = ImGui.IsItemHovered();
         var backgroundColor = isHovered
                                   ? UiColors.ForegroundFull.Fade(0.1f)
                                   : UiColors.ForegroundFull.Fade(0.05f);
@@ -451,28 +448,17 @@ internal static class ProjectsPanel
             ImGui.EndTooltip();
         }
 
-        var optionsIconSize = new Vector2(ImGui.GetFrameHeight());
-        var optionsIconPos = new Vector2(max.X - optionsIconSize.X - padding, min.Y + padding).Floor();
-
-        var thumbnailHeight = ProjectItemSize.Y - padding * 2;
-        var thumbnailSize = new Vector2(thumbnailHeight * 4 / 3f, thumbnailHeight);
-        var thumbnailPos = new Vector2(optionsIconPos.X - thumbnailSize.X - padding, min.Y + padding);
         var thumbnail = ThumbnailManager.GetThumbnail(package.Id, package, ThumbnailManager.Categories.PackageMeta);
         if (thumbnail.IsReady && ThumbnailManager.AtlasSrv != null)
         {
+            var height = ProjectItemSize.Y - padding * 2;
+            var size = new Vector2(height * 4 / 3f, height);
+            var pos = new Vector2(max.X - size.X - padding, min.Y + padding);
             dl.AddImage((IntPtr)ThumbnailManager.AtlasSrv.ImGuiTextureId,
-                        thumbnailPos,
-                        thumbnailPos + thumbnailSize,
+                        pos,
+                        pos + size,
                         thumbnail.UvMin, thumbnail.UvMax);
         }
-
-        // Makes the context menu discoverable for people who don't think of right-clicking.
-        ImGui.SetCursorScreenPos(optionsIconPos);
-        if (CustomComponents.IconButton(Icon.Settings2, optionsIconSize))
-            ImGui.OpenPopup(ProjectContextMenuId);
-
-        CustomComponents.TooltipForLastItem("Project options");
-        ImGui.SetCursorScreenPos(cursorAfterRow);
 
         var wasOpened = false;
         if (clicked && hasCorruptFiles)
@@ -500,7 +486,7 @@ internal static class ProjectsPanel
         }
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(5, 5));
-        if (ImGui.BeginPopup(ProjectContextMenuId))
+        if (ImGui.BeginPopupContextItem("windows_context_menu"))
         {
             if (CustomComponents.DrawMenuItem(_revealInExplorerId, PlatformNames.RevealInFileBrowser, reserveIconColumn: false))
             {
