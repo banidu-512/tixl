@@ -33,7 +33,7 @@ internal class PoseLandmarkDetectionResultPacket
 }
 
 [Guid("34567890-abcd-ef12-3456-7890abcdef12")]
-[ExportDependencies("mediapipe_c.dll", "libmediapipe_c.so", "libmediapipe_c.dylib", "libmediapipe_opencl_stub.dylib", "OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib", "Emgu.CV.dll", "cvextern.dll", "OpenGL.Net.dll", "CppSharp.Runtime.dll", "Google.Protobuf.dll")]
+[ExportDependencies("mediapipe_c.dll", "OpenCvSharpExtern.dll", "Google.Protobuf.dll")]
 public class PoseLandmarkDetection : Instance<PoseLandmarkDetection>
 {
     // MediaPipe resizes to its model input (~256px) internally; a camera frame wider than this only

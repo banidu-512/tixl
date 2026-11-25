@@ -13,6 +13,10 @@
     <IsEditorOnly>false</IsEditorOnly>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <!-- Bundled: in release builds. Optional: installed on demand. DevOnly: never shipped. -->
+    <TixlDistribution>Bundled</TixlDistribution>
+    <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);0108;9084;NU1900</NoWarn>
     <PackageId>0253965c-52d7-4c3a-ad1d-124c08d953a3</PackageId>

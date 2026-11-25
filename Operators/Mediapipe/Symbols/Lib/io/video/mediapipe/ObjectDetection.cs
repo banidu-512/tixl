@@ -43,7 +43,7 @@ internal class ObjectDetectionResultPacket
 }
 
 [Guid("12345678-90ab-cdef-1234-567890abcdef")]
-[ExportDependencies("mediapipe_c.dll", "libmediapipe_c.so", "libmediapipe_c.dylib", "libmediapipe_opencl_stub.dylib", "OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib", "Emgu.CV.dll", "cvextern.dll", "OpenGL.Net.dll", "CppSharp.Runtime.dll", "Google.Protobuf.dll")]
+[ExportDependencies("mediapipe_c.dll", "OpenCvSharpExtern.dll", "Google.Protobuf.dll")]
 public class ObjectDetection : Instance<ObjectDetection>
 {
     private const int MaxInferenceWidth = 640;

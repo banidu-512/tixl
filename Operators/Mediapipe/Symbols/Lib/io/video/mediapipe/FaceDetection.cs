@@ -30,7 +30,7 @@ namespace Lib.io.video.mediapipe
     }
 
     [Guid("A1B2C3D4-E5F6-4798-89AB-CDEF12345679")]
-    [ExportDependencies("mediapipe_c.dll", "libmediapipe_c.so", "libmediapipe_c.dylib", "libmediapipe_opencl_stub.dylib", "OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib", "Emgu.CV.dll", "cvextern.dll", "OpenGL.Net.dll", "CppSharp.Runtime.dll", "Google.Protobuf.dll")]
+    [ExportDependencies("mediapipe_c.dll", "OpenCvSharpExtern.dll", "Google.Protobuf.dll")]
     public class FaceDetection : Instance<FaceDetection>
     {
         private const int MaxInferenceWidth = 640;

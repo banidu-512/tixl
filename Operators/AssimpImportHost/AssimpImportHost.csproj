@@ -18,6 +18,9 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <PackageId>a87748e1-bff7-4c5a-8412-39bea4510b1a</PackageId>
     <HomeGuid>00000000-0000-0000-0000-000000000000</HomeGuid>
+    <!-- Not an operator package: the standalone import/export host process. DevOnly keeps the
+         Release packaging (which requires every Operators/* csproj to declare a distribution) from copying it. -->
+    <TixlDistribution>DevOnly</TixlDistribution>
     <VersionPrefix>1.0.0</VersionPrefix>
     <EditorVersion>4.3.0</EditorVersion>
     <IsEditorOnly>false</IsEditorOnly>

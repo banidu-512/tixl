@@ -29,17 +29,21 @@ The status describes the current development version. Please report anything tha
 | Writing and compiling C# operators | Works | Works | Works |
 | Exporting a project as an executable | Works | Partial | Partial |
 | Image and image-sequence export | Works | Works | Works |
-| Video export | Works | Works | Works |
+| Video export | Works | Works | Partial |
 
 Windows renders with DirectX 11; Linux and macOS render with Vulkan (on macOS through MoltenVK, which
-translates Vulkan to Metal). Shaders are compiled with the Slang compiler on Linux and macOS, which TiXL
-offers to download on first start.
+translates Vulkan to Metal). Shaders are compiled with the Slang compiler on Linux and macOS, which comes with
+TiXL.
 
-On all three systems TiXL needs the **.NET 10 SDK**, not just the runtime: it compiles operators while it
-runs.
+On all three systems TiXL brings its own .NET runtime and compiles operators itself, so you don't install .NET.
+Projects that use NuGet packages, embedded resources or custom build steps still need the **.NET 10 SDK**. TiXL
+tells you when a project needs it and why; install it from
+[Microsoft's download page](https://dotnet.microsoft.com/download/dotnet/10.0).
 
 **Exported executables** run on the system you exported from — there is no export for another system. On
 macOS the export is a folder with the executable, not an app you can put in Applications.
+
+**Video export on macOS** has no H.264 encoder yet; H.264 exports fall back to MPEG-4. See [Video](#video).
 
 ## Rendering details
 
@@ -61,10 +65,10 @@ scenes. These are bugs being worked on, not missing features.
 | Feature | Windows | Linux | macOS |
 |---|---|---|---|
 | Video playback ([PlayVideo], video clips on the timeline) | Works | Works | Works |
-| Network streams (RTSP) | Works | Works | Works |
-| Hardware-accelerated video export | Works | Partial | Partial |
-| Webcams and capture cards | Works | Works | Planned |
-| NDI input and output | Works | Not yet | Not yet |
+| Network streams (RTSP) | Works | Works | Partial |
+| Hardware-accelerated video export | Works | Not yet | Not yet |
+| Webcams and capture cards | Works | Works | Works |
+| NDI input and output | Works | Partial | Not yet |
 | Spout (sharing video with other apps) | Works | — | — |
 | Syphon (sharing video with other apps) | — | — | Planned |
 | Screen capture | Works | Not yet | Not yet |
@@ -73,13 +77,8 @@ scenes. These are bugs being worked on, not missing features.
 NDI on Linux needs the NDI runtime, which TiXL can't include. [Install on Linux](InstallLinux.md#optional-ndi)
 says where to get it. Without it the NDI operators report "NDI runtime not found".
 
-TiXL plays and exports video with FFmpeg; Windows, Linux and macOS all ship it. Hardware export uses
-the GPU's video encoder: NVIDIA (NVENC) on Windows and Linux, Intel/AMD Quick Sync and AMF on Windows,
-and Apple's VideoToolbox on macOS. On Linux, AMD and Intel GPUs don't support hardware export yet;
-the software encoders cover them.
-
-TiXL's camera input works through FFmpeg's V4L2 backend on Linux and DirectShow on Windows. macOS
-camera support (AVFoundation) is planned.
+TiXL plays and exports video with FFmpeg, which it includes on all three systems. The macOS build has no
+H.264 encoder yet, so H.264 exports fall back to MPEG-4 there.
 
 Spout only exists on Windows, and Syphon only on macOS; Syphon support is planned.
 
@@ -104,8 +103,8 @@ system audio through a virtual audio device such as BlackHole and select it as t
 | Art-Net, sACN, DMX | Works | Works | Works |
 | Serial devices (Arduino, WLED, steppers) | Works | Works | Works |
 | Ableton Link | Works | Not yet | Not yet |
-| Gamepads | Works | Not yet | Not yet |
-| SpaceMouse | Works | Planned | Planned |
+| Gamepads, also as camera control | Works | Works | Untested |
+| SpaceMouse | Works | Works (needs a udev rule) | Planned |
 | Trackpad pinch and two-finger pan | — | Works | Works |
 
 On macOS, **Cmd** takes the place of **Ctrl** in all shortcuts, and menus show the Mac key names. The
@@ -116,14 +115,9 @@ already carries the name TiXL.
 
 | Feature | Windows | Linux | macOS |
 |---|---|---|---|
-| MediaPipe (pose, hands, face) | Works | Works | Planned |
-| DepthAnything depth estimation | Works (DirectML, CUDA, CPU) | Works (CUDA needs the CUDA 12 runtime and cuDNN 9, otherwise CPU) | Works (CoreML, CPU) |
-| OpenCV operators (camera calibration, point scanning) | Works | Works | Works |
+| MediaPipe (pose, hands, face) | Works | Planned | Planned |
+| OpenCV operators (camera calibration, point scanning) | Works | Not yet | Not yet |
 | Beat and bar detection from audio | Works | Works | Works |
-
-The OpenCV operators ([CameraCalibrator], the DMX point scanner and [OnvifCamera]) run on all three
-systems; each ships its own OpenCV build. The macOS build runs as part of TiXL's CI on Apple Silicon.
-MediaPipe runs on Windows and Linux; the macOS library is still to come.
 
 ## Editor and system integration
 
@@ -144,10 +138,10 @@ deleting an asset removes it for good instead of moving it to the trash.
 | | Windows | Linux | macOS |
 |---|---|---|---|
 | Package | Installer | Tarball, AUR | App in a DMG (preview) |
-| Signed | Yes | — | Not yet |
+| Signed | Yes | — | Yes, notarized |
 
-The macOS app isn't signed with an Apple developer certificate yet. The first time you open it, macOS
-blocks it; allow it once under **System Settings → Privacy & Security → Open Anyway** — the steps are in
+The macOS app is signed and notarized, so macOS only asks once whether to open an app from the internet.
+Unsigned test builds need **System Settings → Privacy & Security → Open Anyway** — the steps are in
 [Install on macOS](InstallMacOS.md#allow-tixl-to-open). When TiXL first opens your projects, macOS also asks
 for permission to access your Documents folder.
 

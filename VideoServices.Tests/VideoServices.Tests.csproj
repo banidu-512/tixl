@@ -21,7 +21,8 @@
     <!-- Managed bindings + the same native LGPL FFmpeg the Video operator package ships, so tests exercise
          the shipped configuration on every platform instead of whatever the OS provides (a system FFmpeg with
          a matching soname silently serves different codecs — or a GPL build the shipped editor would reject).
-         Sdcb.FFmpeg.runtime.* is a GPL build and deliberately not used here. -->
+         Sdcb.FFmpeg.runtime.* is a GPL build and deliberately not used here. macOS has no NuGet build;
+         point TIXL_FFMPEG_DIR at the unpacked ffmpeg-*-lgpl-macos-arm64 archive instead. -->
     <PackageReference Include="Sdcb.FFmpeg" Version="7.0.0" />
     <PackageReference Include="FFmpeg.LGPL" Version="20250329.1.0" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
     <PackageReference Include="TqkLibrary.FFmpeg.Lgpl3.Native.Linux.x64" Version="7.1.5.1" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
@@ -47,5 +48,15 @@
   <ItemGroup>
     <Using Include="T3.Core.Logging" />
   </ItemGroup>
+
+  <!-- FfmpegLibrary loads the libraries from the folder of VideoServices.dll, as in the Video package. -->
+  <Target Name="FlattenFFmpegNatives" AfterTargets="AfterBuild">
+    <ItemGroup>
+      <_FFmpegNativeLibs Include="$(OutputPath)/runtimes/win-x64/native/av*.dll;$(OutputPath)/runtimes/win-x64/native/sw*.dll" />
+      <_FFmpegNativeLibs Include="$(OutputPath)/runtimes/linux-x64/native/libav*.so*;$(OutputPath)/runtimes/linux-x64/native/libsw*.so*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(_FFmpegNativeLibs)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
 
 </Project>
