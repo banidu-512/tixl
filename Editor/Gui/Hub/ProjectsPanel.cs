@@ -1002,6 +1002,7 @@ internal static class ProjectsPanel
     private static readonly int _shareProjectId = nameof(_shareProjectId).GetHashCode();
     private static readonly int _hostSessionId = nameof(_hostSessionId).GetHashCode();
     private static readonly int _leaveSessionId = nameof(_leaveSessionId).GetHashCode();
+    private static readonly int _renameProjectId = nameof(_renameProjectId).GetHashCode();
     private static readonly int _restoreFromBackupId = nameof(_restoreFromBackupId).GetHashCode();
     private static readonly int _unloadProjectId = nameof(_unloadProjectId).GetHashCode();
     private static readonly int _archiveProjectId = nameof(_archiveProjectId).GetHashCode();
