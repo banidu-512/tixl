@@ -38,9 +38,6 @@ internal sealed partial class SettingsWindow : Window
         Projects,
         Startup,
         AiModels,
-        Boygroup,
-        Collaboration,
-        Failover,
         Rendering,
         Audio,
         Midi,
@@ -381,21 +378,6 @@ internal sealed partial class SettingsWindow : Window
 
                 case Categories.AiModels:
                     DrawAiModelsPanel(ref changed);
-                    break;
-
-                case Categories.Boygroup:
-                    FormInputs.AddVerticalSpace();
-                    DrawBoygroupPanel(ref changed);
-                    break;
-
-                case Categories.Collaboration:
-                    FormInputs.AddVerticalSpace();
-                    DrawCollabPanel(ref changed);
-                    break;
-
-                case Categories.Failover:
-                    FormInputs.AddVerticalSpace();
-                    DrawFailoverPanel(ref changed);
                     break;
 
                 case Categories.Projects:
@@ -963,10 +945,7 @@ internal sealed partial class SettingsWindow : Window
                                                                         Categories.Projects   => "Project specific settings",
                                                                         Categories.Startup    => "Startup and Recovery",
                                                                         Categories.AiModels   => "AI Models",
-                                                                        Categories.Boygroup   => "Boygrouping",
-                                                                        Categories.Collaboration => "Collaboration",
-                                                                        Categories.Failover   => "Show Failover",
-                                                                        Categories.Rendering  => "Rendering and frame rate",
+                                                                                                                                                                                                                                                                                                Categories.Rendering  => "Rendering and frame rate",
                                                                         Categories.Audio      => "Audio System",
                                                                         Categories.Midi       => "Midi & OSC",
                                                                         Categories.InputDevices => "Input Devices",

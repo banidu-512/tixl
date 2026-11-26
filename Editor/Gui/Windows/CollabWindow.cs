@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System;
 using ImGuiNET;
+using T3.Core.Show;
 using T3.Core.DataTypes.Vector;
 using T3.Editor.Collab;
 using T3.Editor.Gui.Input;
@@ -40,6 +41,8 @@ internal sealed class CollabWindow : Window
         PartyManagement,
         Remote,
         Boygroup,
+        Failover,
+        Setup,
     }
 
     private static Tab _selectedTab = Tab.PartyMatching;
@@ -84,11 +87,11 @@ internal sealed class CollabWindow : Window
         {
             PanelLayout.BeginSection("Collaboration is off",
                                      "This window hosts parties, lists open sessions and carries the session chat. Turn collaboration on to use it.");
-            if (ImGui.Button("Open Collaboration Settings"))
+            if (ImGui.Button("Open Networking Settings"))
             {
                 var settings = WindowManager.SettingsWindow;
                 settings.Config.Visible = true;
-                settings.TrySelectCategory("Collaboration");
+                settings.TrySelectCategory("Networking");
             }
 
             PanelLayout.EndSection();
@@ -118,6 +121,14 @@ internal sealed class CollabWindow : Window
 
             case Tab.Boygroup:
                 DrawBoygroupTab(collab);
+                break;
+
+            case Tab.Failover:
+                DrawFailoverTab(collab);
+                break;
+
+            case Tab.Setup:
+                DrawSetupTab(collab);
                 break;
         }
     }
@@ -785,25 +796,61 @@ internal sealed class CollabWindow : Window
             PanelLayout.StatusPill("Not running", UiColors.TextMuted);
             PanelLayout.Space(PanelLayout.SpaceS);
 
-            // The intended shape, summarized from the settings so the tab is worth a glance.
-            PanelLayout.ValueRow("Role", config.BoygroupIsMaster ? "Master (server)" : "Render node (slave)");
-            PanelLayout.ValueRow("Port", $"{config.BoygroupPort}", UiColors.TextMuted);
-            PanelLayout.ValueRow("Groups", string.Join(", ", config.BoygroupGroups), UiColors.TextMuted);
-
-            PanelLayout.Space(PanelLayout.SpaceS);
-            CustomComponents.HelpText("""
-                                      Boygrouping distributes a show from this master to the render
-                                      nodes of the installation. Node name, password, groups and
-                                      discovery are configured in the settings.
-                                      """);
-
-            PanelLayout.Space(PanelLayout.SpaceS);
-            if (ImGui.Button("Open Boygroup Settings"))
+            FormInputs.DrawInputLabel("Role");
+            FormInputs.SetCursorToParameterEdit();
+            var roleChanged = false;
+            if (ImGui.RadioButton("Master (server)", config.BoygroupIsMaster))
             {
-                var settings = WindowManager.SettingsWindow;
-                settings.Config.Visible = true;
-                settings.TrySelectCategory("Boygroup");
+                config.BoygroupIsMaster = true;
+                roleChanged = true;
             }
+
+            ImGui.SameLine(0, PanelLayout.SpaceL * T3Ui.UiScaleFactor);
+            if (ImGui.RadioButton("Slave (render node)", !config.BoygroupIsMaster))
+            {
+                config.BoygroupIsMaster = false;
+                roleChanged = true;
+            }
+
+            CustomComponents.TooltipForLastItem("A master hosts the show and deploys to render nodes; a slave renders what the master sends.");
+
+            if (roleChanged && config.BoygroupEnabled)
+            {
+                UserSettings.Save();
+                boygroup.Leave();
+                boygroup.ApplyEnabledSetting();
+            }
+
+            PanelLayout.Space(PanelLayout.SpaceS);
+            if (FormInputs.AddStringInput("Node name",
+                                          ref config.BoygroupClientName,
+                                          null,
+                                          null,
+                                          "This machine's name in a boygroup group. Defaults to the OS machine name. Output Setup assignments reference this name."))
+            {
+                UserSettings.Save();
+            }
+
+            DrawBoygroupGroupsEditor();
+
+            PanelLayout.Space(PanelLayout.SpaceS);
+            CustomComponents.SmallGroupHeader("Host");
+            FormInputs.DrawInputLabel("Master");
+            FormInputs.SetCursorToParameterEdit();
+            if (CustomComponents.DrawCtaButton("Start Server", Icon.None, UiColors.ForegroundFull, UiColors.StatusActivated, Color.Transparent))
+            {
+                ShowControlMode.Activate(ShowControlMode.Boygroup);
+                boygroup.StartServer(config.BoygroupPort, config.CollabPassword, _boygroupJoinGroup);
+            }
+
+            CustomComponents.TooltipForLastItem("This machine becomes the boygroup server: it deploys files and live state to clients and drives playback. Uses the group entered below.");
+
+            PanelLayout.Space(PanelLayout.SpaceS);
+            CustomComponents.SmallGroupHeader("Join");
+            DrawBoygroupJoinControls(boygroup);
+
+            PanelLayout.Space(PanelLayout.SpaceS);
+            DrawBoygroupDeploymentOptions();
         }
         else
         {
@@ -838,16 +885,36 @@ internal sealed class CollabWindow : Window
             }
 
             PanelLayout.Space(PanelLayout.SpaceM);
-            if (ImGui.Button("Boygroup Settings"))
+            if (ImGui.Button("Deploy & Sync"))
+                boygroup.DeployAndSync();
+
+            if (isMaster)
             {
-                var settings = WindowManager.SettingsWindow;
-                settings.Config.Visible = true;
-                settings.TrySelectCategory("Boygroup");
+                ImGui.SameLine();
+                if (ImGui.Button("Play All"))
+                    boygroup.SendPlayControl(true);
+
+                ImGui.SameLine();
+                if (ImGui.Button("Pause All"))
+                    boygroup.SendPlayControl(false);
+
+                ImGui.SameLine();
+                if (ImGui.Button("Sync Time Now"))
+                    boygroup.SendTimeSyncNow();
+
+                ImGui.SameLine(0, PanelLayout.SpaceL * T3Ui.UiScaleFactor);
             }
 
-            ImGui.SameLine(0, PanelLayout.SpaceL * T3Ui.UiScaleFactor);
             if (PanelLayout.DestructiveButton("Stop Boygrouping"))
                 boygroup.Leave(manual: true);
+
+            if (boygroup.RestartPending)
+            {
+                PanelLayout.Space(PanelLayout.SpaceS);
+                ImGui.PushStyleColor(ImGuiCol.Text, UiColors.StatusActivated.Rgba);
+                ImGui.TextUnformatted("Deployment finished — restart to apply new files...");
+                ImGui.PopStyleColor();
+            }
         }
 
         PanelLayout.EndSection();
@@ -1792,5 +1859,443 @@ internal sealed class CollabWindow : Window
             host = host[..separator];
         }
     }
+
+    // ---------------------------------------------------------------------------------------
+    // Boygroup tab helpers: groups, join, deployment options, discovery
+    // ---------------------------------------------------------------------------------------
+
+    private static string? _boygroupJoinGroup;
+    private static string? _boygroupServerAddress;
+    private static bool _boygroupDiscoveryActive;
+    private static DateTime _boygroupDiscoveryUntil;
+
+    private static void DrawBoygroupGroupsEditor()
+    {
+        var groups = UserSettings.Config.BoygroupGroups;
+        var removeIndex = -1;
+        var removeWidth = 80 * T3Ui.UiScaleFactor;
+        for (var index = 0; index < groups.Count; index++)
+        {
+            ImGui.PushID(index);
+            var group = groups[index];
+            ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - removeWidth - ImGui.GetStyle().ItemSpacing.X);
+            if (ImGui.InputText("##group", ref group, 64))
+                groups[index] = group;
+
+            ImGui.SameLine();
+            if (PanelLayout.DestructiveButton("Remove", 80) && groups.Count > 1)
+                removeIndex = index;
+
+            ImGui.PopID();
+        }
+
+        if (removeIndex >= 0)
+        {
+            groups.RemoveAt(removeIndex);
+            UserSettings.Save();
+        }
+
+        PanelLayout.Space(PanelLayout.SpaceXS);
+        if (ImGui.Button("Add Group"))
+        {
+            groups.Add($"Group {groups.Count + 1}");
+            UserSettings.Save();
+        }
+    }
+
+    private static void DrawBoygroupJoinControls(BoygroupManager boygroup)
+    {
+        _boygroupJoinGroup ??= UserSettings.Config.BoygroupGroups.FirstOrDefault() ?? "Main";
+        _boygroupServerAddress ??= "127.0.0.1";
+
+        FormInputs.AddStringInput("Server address",
+                                  ref _boygroupServerAddress,
+                                  null,
+                                  null,
+                                  "IP or host name of the boygroup master. Servers on this network are discovered automatically below.");
+
+        var joinGroup = _boygroupJoinGroup ?? "Main";
+        FormInputs.DrawInputLabel("Group");
+        FormInputs.SetCursorToParameterEdit();
+        const string groupTooltip = "The group to join on the server. Pressing Enter joins right away.";
+        ImGui.SetNextItemWidth(FormInputs.GetAvailableInputSize(groupTooltip, false, true).X);
+        ImGui.PushID("##boygroupjoingroup");
+        if (ImGui.InputText("##group", ref joinGroup, 64, ImGuiInputTextFlags.EnterReturnsTrue))
+        {
+            _boygroupJoinGroup = joinGroup;
+            ShowControlMode.Activate(ShowControlMode.Boygroup);
+            boygroup.JoinServer(_boygroupServerAddress, UserSettings.Config.BoygroupPort, joinGroup, UserSettings.Config.CollabPassword);
+        }
+
+        ImGui.PopID();
+        FormInputs.AppendTooltip(groupTooltip);
+        _boygroupJoinGroup = joinGroup;
+
+        PanelLayout.Space(PanelLayout.SpaceXS);
+        FormInputs.SetCursorToParameterEdit();
+        if (ImGui.Button("Join Server"))
+        {
+            ShowControlMode.Activate(ShowControlMode.Boygroup);
+            boygroup.JoinServer(_boygroupServerAddress, UserSettings.Config.BoygroupPort, _boygroupJoinGroup ?? "Main", UserSettings.Config.CollabPassword);
+        }
+
+        CustomComponents.TooltipForLastItem("Joins the master at the address above as a render node.");
+    }
+
+    private static void DrawBoygroupDiscoveredServers(BoygroupManager boygroup)
+    {
+        CustomComponents.SmallGroupHeader("Servers on this network");
+
+        if (!_boygroupDiscoveryActive)
+        {
+            if (ImGui.Button("Scan"))
+            {
+                boygroup.StartDiscovery();
+                _boygroupDiscoveryActive = true;
+                _boygroupDiscoveryUntil = DateTime.UtcNow + TimeSpan.FromSeconds(6);
+            }
+        }
+        else
+        {
+            ImGui.TextDisabled("scanning...");
+        }
+
+        boygroup.DrainDiscovery();
+
+        if (_boygroupDiscoveryActive && DateTime.UtcNow > _boygroupDiscoveryUntil)
+        {
+            boygroup.StopDiscovery();
+            _boygroupDiscoveryActive = false;
+        }
+
+        foreach (var server in boygroup.DiscoveredServers)
+        {
+            PanelLayout.Space(PanelLayout.SpaceXS);
+            ImGui.TextUnformatted(server.ServerName);
+            ImGui.SameLine();
+            ImGui.TextDisabled($"({server.Address}:{server.Port}) - {string.Join(", ", server.Groups)}");
+
+            CustomComponents.RightAlign(ImGui.CalcTextSize("Join").X + ImGui.GetStyle().FramePadding.X * 2);
+            ImGui.PushID(server.Address + server.Port);
+            if (ImGui.Button("Join"))
+                boygroup.JoinServer(server.Address, server.Port, _boygroupJoinGroup ?? server.Groups.FirstOrDefault() ?? "Main", UserSettings.Config.CollabPassword);
+
+            ImGui.PopID();
+        }
+    }
+
+    private static void DrawBoygroupDeploymentOptions()
+    {
+        var config = UserSettings.Config;
+        if (FormInputs.AddCheckBox("Deploy & sync when a node joins",
+                                   ref config.BoygroupAutoDeployOnJoin,
+                                   """
+                                   The master runs Deploy & Sync automatically shortly after a render node
+                                   joins the group, so an added slave is current without anyone clicking.
+                                   Nodes that are already up to date are left running (no restart).
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+
+        if (FormInputs.AddCheckBox("Mirror project folder",
+                                   ref config.BoygroupDeployMirror,
+                                   """
+                                   When deploying, also delete files on clients that the server's project does not
+                                   have. Off by default: extra client-side files are only reported, never removed.
+                                   """,
+                                   false))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddCheckBox("Auto-join after restart",
+                                   ref config.BoygroupAutoJoin,
+                                   """
+                                   Clients remember their server and group and rejoin automatically on launch -
+                                   used after a deployment restarts the client to apply new files.
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+        var syncMode = config.BoygroupClockSync;
+        var syncChoices = new List<string> { UserSettings.SyncInternal, UserSettings.SyncPtp };
+        if (FormInputs.AddDropdown(ref syncMode, syncChoices, "Clock sync",
+                                   """
+                                   Internal: TiXL measures the clock offset to the master itself (no extra
+                                   software, about two milliseconds of phase on a wired LAN). PTP: trust this
+                                   machine's OS clock, which a PTP discipline daemon (linuxptp, w32time with
+                                   a PTP source, ...) keeps on the show reference - use when the venue runs PTP.
+                                   """))
+        {
+            config.BoygroupClockSync = syncMode;
+            UserSettings.Save();
+        }
+    }
+
+
+    /// <summary>
+    /// Failover in the Collab window: the live arbitration status and the timing options. The pair
+    /// values every machine must agree on (Show Id, Priority, adapter) are set in Settings → Networking.
+    /// </summary>
+    private static void DrawFailoverTab(CollabManager collab)
+    {
+        var config = UserSettings.Config;
+
+        PanelLayout.BeginSection("Status");
+        var roleColor = FailoverArbiter.RoleText.StartsWith("ACTIVE")
+                            ? UiColors.StatusActivated
+                            : FailoverArbiter.RoleText is "Standby" or "Handover"
+                                ? UiColors.StatusWarning
+                                : UiColors.TextMuted;
+        PanelLayout.StatusPill(FailoverArbiter.RoleText, roleColor);
+        PanelLayout.Space(PanelLayout.SpaceS);
+        PanelLayout.ValueRow("Peer", FailoverArbiter.PeerSummary, UiColors.TextMuted);
+        PanelLayout.ValueRow("Takeovers", FailoverArbiter.TakeoverCount.ToString(), UiColors.TextMuted);
+
+        if (!string.IsNullOrEmpty(FailoverArbiter.LastEvent))
+        {
+            CustomComponents.SmallGroupHeader("Recent events");
+            foreach (var failoverEvent in FailoverArbiter.RecentEvents)
+                ImGui.TextDisabled(failoverEvent);
+        }
+
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Pairing",
+                                 "Both machines of a pair use the same Show Id; the higher Priority becomes the master. Both values live in Settings -> Networking, next to the adapter matrix.");
+        PanelLayout.ValueRow("Show Id", string.IsNullOrWhiteSpace(config.FailoverShowId) ? "not set" : config.FailoverShowId, UiColors.TextMuted);
+        PanelLayout.ValueRow("Priority", config.FailoverPriority.ToString(), UiColors.TextMuted);
+        FormInputs.SetCursorToParameterEdit();
+        if (ImGui.Button("Open Networking Settings"))
+        {
+            var settings = WindowManager.SettingsWindow;
+            settings.Config.Visible = true;
+            settings.TrySelectCategory("Networking");
+        }
+
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Timing", "How fast the standby detects a missing partner and takes over.");
+        if (FormInputs.AddInt("Heartbeat (ms)",
+                              ref config.FailoverHeartbeatMs,
+                              100, 5000, 10,
+                              "How often failover partners announce each other. Shorter = faster takeover detection, slightly more LAN traffic.",
+                              500))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddInt("Timeout (x heartbeat)",
+                              ref config.FailoverTimeoutFactor,
+                              2, 20, 1,
+                              "Heartbeats that may be missed before the Standby promotes itself. 3 x 500 ms = about 1.5 s takeover.",
+                              3))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddCheckBox("Preempt on master return",
+                                   ref config.FailoverPreempt,
+                                   """
+                                   When the higher-priority machine comes back, it reclaims ACTIVE through a brief
+                                   handover (both sides mute output for one heartbeat window). Turn off to let the
+                                   backup keep streaming until it dies.
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Setting up a redundant pair");
+        CustomComponents.HelpText("""
+                                  1. Run the same project and composition on both machines (boygrouping or manual copies).
+                                  2. Configure the pair in Settings -> Networking: same Show Id, master gets the higher Priority.
+                                  3. Configure your Artnet/sACN/stream outputs identically on both.
+                                  The Standby machine renders silently and starts streaming within the timeout when the
+                                  ACTIVE machine stops answering. Heartbeats use multicast so both machines can also be
+                                  rehearsed on a single PC.
+                                  """);
+        PanelLayout.EndSection();
+    }
+
+
+    /// <summary>
+    /// The collaboration settings that are not network-pairing values: identity, what a hosted
+    /// session looks like in the session browser, and the direct-connection options. The relay,
+    /// password and port pair values live in Settings → Networking.
+    /// </summary>
+    private static void DrawSetupTab(CollabManager collab)
+    {
+        var config = UserSettings.Config;
+
+        PanelLayout.BeginSection("Identity", "How other participants see you in sessions and in the session browser.");
+        DrawDiscordLoginButton();
+        if (FormInputs.AddCheckBox("Stay logged in",
+                                   ref config.CollabDiscordStayLoggedIn,
+                                   """
+                                   Keeps the Discord login in the settings file, so you stay verified for other
+                                   participants after restarting TiXL. Off: the login is forgotten when TiXL closes.
+                                   """,
+                                   false))
+        {
+            CollabDiscordAuth.ApplyStayLoggedIn();
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddStringInput("Nickname",
+                                      ref config.CollabDisplayName,
+                                      null,
+                                      null,
+                                      """
+                                      Local fallback when not logged in to Discord.
+                                      Falls back to your OS user name when empty.
+                                      """))
+        {
+            UserSettings.Save();
+        }
+
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Hosting defaults", "Applied to the next session you host. Password and relay live in Settings -> Networking.");
+        if (FormInputs.AddCheckBox("List in session browser",
+                                   ref config.CollabListSession,
+                                   """
+                                   Shows a session you host in the relay's list of open sessions, with your name,
+                                   the title and how many people are in it. Off: only people who have the
+                                   session ID can find it. Applies to the next session you host.
+                                   """,
+                                   false))
+        {
+            UserSettings.Save();
+        }
+
+        if (config.CollabListSession)
+        {
+            if (FormInputs.AddStringInput("Session title",
+                                          ref config.CollabSessionTitle,
+                                          $"{collab.LocalIdentity.DisplayName}'s session",
+                                          null,
+                                          "What people see in the session browser."))
+            {
+                UserSettings.Save();
+            }
+
+            DrawPurposePicker(ref config.CollabSessionPurpose);
+        }
+
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Connection", "Direct-connection options for relay and LAN sessions.");
+        if (FormInputs.AddCheckBox("Use peer-to-peer connections",
+                                   ref config.CollabWebRtcEnabled,
+                                   """
+                                   Relay sessions first authenticate over the relay, then try a direct WebRTC path
+                                   between the machines. The session falls back to the relay when a direct path is
+                                   not possible, so this can stay on everywhere.
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddCheckBox("Share preview with participants",
+                                   ref config.CollabSharePreview,
+                                   """
+                                   Streams the host's rendered output to the participants over the
+                                   peer-to-peer video track. Applies to peers that join afterwards.
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddStringInput("STUN/TURN servers",
+                                      ref config.CollabWebRtcIceServers,
+                                      "stun:stun.l.google.com:19302",
+                                      null,
+                                      """
+                                      Comma-separated STUN/TURN URLs used to establish the direct path.
+                                      Empty uses a public STUN server. A TURN server is only needed
+                                      between peers that cannot reach each other directly.
+                                      """))
+        {
+            UserSettings.Save();
+        }
+
+        if (FormInputs.AddCheckBox("Announce session on LAN",
+                                   ref config.CollabLanDiscovery,
+                                   """
+                                   Lets other TiXL instances on the local network discover a LAN session
+                                   automatically. Turn off when hosting on a shared network.
+                                   """,
+                                   true))
+        {
+            UserSettings.Save();
+        }
+
+        PanelLayout.EndSection();
+    }
+
+    /// <summary>The Discord login control from the collaboration settings page: browser login,
+    /// status, a copyable fallback link, and the logged-in row with logout.</summary>
+    private static void DrawDiscordLoginButton()
+    {
+        var loginState = CollabDiscordAuth.State;
+        var loginBusy = loginState is CollabDiscordAuth.LoginState.WaitingForBrowser or CollabDiscordAuth.LoginState.ExchangingCode;
+
+        FormInputs.SetCursorToParameterEdit();
+        ImGui.BeginDisabled(loginBusy);
+        if (ImGui.Button("Log In with Discord"))
+            CollabDiscordAuth.StartLogin();
+
+        ImGui.EndDisabled();
+        CustomComponents.TooltipForLastItem("Opens the Discord login in your browser. The account must be a member of the TiXL Discord server.");
+
+        if (loginBusy)
+        {
+            FormInputs.SetCursorToParameterEdit();
+            ImGui.TextDisabled(CollabDiscordAuth.StatusText);
+        }
+        else if (loginState == CollabDiscordAuth.LoginState.Failed)
+        {
+            FormInputs.SetCursorToParameterEdit();
+            ImGui.PushStyleColor(ImGuiCol.Text, UiColors.StatusWarning.Rgba);
+            ImGui.TextWrapped(CollabDiscordAuth.StatusText);
+            ImGui.PopStyleColor();
+
+            // Some desktops (notably Linux ones) swallow the browser-open request; always leave
+            // a way in by hand. Clicking copies the link to the clipboard.
+            var authorizeUrl = CollabDiscordAuth.LastAuthorizeUrl;
+            if (!string.IsNullOrEmpty(authorizeUrl))
+            {
+                FormInputs.SetCursorToParameterEdit();
+                ImGui.TextDisabled("If no browser opened, open this link yourself (click to copy):");
+                ImGui.PushFont(Fonts.FontSmall);
+                if (ImGui.Selectable(authorizeUrl))
+                    ImGui.SetClipboardText(authorizeUrl);
+
+                ImGui.PopFont();
+                CustomComponents.TooltipForLastItem("Copies the Discord login link to the clipboard");
+            }
+        }
+        else if (!string.IsNullOrEmpty(UserSettings.Config.CollabDiscordUserId))
+        {
+            FormInputs.SetCursorToParameterEdit();
+            CustomComponents.StylizedText(CollabManager.Instance.LocalIdentity.DisplayName, Fonts.FontNormal, UiColors.StatusActivated);
+            ImGui.SameLine();
+            ImGui.TextDisabled(CollabUserIdentity.FormatLang(UserSettings.Config.CollabDiscordLocale));
+            CustomComponents.TooltipForLastItem("Language of your Discord profile. Shown next to your name in sessions and in the session browser.");
+            ImGui.SameLine();
+            if (PanelLayout.DestructiveButton("Log Out"))
+                CollabDiscordAuth.LogOut();
+        }
+    }
+
 }
-// ZCODE-SENTINEL-1795206001
