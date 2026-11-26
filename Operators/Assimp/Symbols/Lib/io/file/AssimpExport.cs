@@ -84,7 +84,7 @@ internal sealed class AssimpExport : Instance<AssimpExport>, IStatusProvider
 
         // Read the data inputs every frame so the graph above stays evaluated like for any other consumer
         var mesh = MeshData.GetValue(context);
-        var geometry = Geometry.GetValue(context);
+        var geometry = MeshGeometryInterop.ToMeshGeometry(Geometry.GetValue(context));
         var points = Points.GetValue(context);
         var folder = FolderPath.GetValue(context) ?? string.Empty;
         var meshName = MeshName.GetValue(context) ?? string.Empty;
@@ -542,7 +542,7 @@ internal sealed class AssimpExport : Instance<AssimpExport>, IStatusProvider
     public readonly InputSlot<MeshBuffers> MeshData = new();
 
     [Input(Guid = "0B8E46D2-7F3A-4C91-A5D8-E2964F1C3B70")]
-    public readonly InputSlot<MeshGeometry> Geometry = new();
+    public readonly InputSlot<Geometry> Geometry = new();
 
     [Input(Guid = "B0E70377-685C-44B1-8069-2F0C2A9DCBB2")]
     public readonly InputSlot<BufferWithViews> Points = new();

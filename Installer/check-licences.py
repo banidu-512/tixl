@@ -27,6 +27,8 @@ ALLOWED = {
     "Unlicense", "MS-PL",
     # Only dynamically linked, which keeps TiXL itself under its own licence
     "LGPL-2.1-only", "LGPL-2.1-or-later", "LGPL-3.0-only", "LGPL-3.0-or-later",
+    # File-level copyleft: the licensed files stay MPL-2.0, everything else keeps its own licence
+    "MPL-2.0",
 }
 
 # NuGet packages whose .nuspec names a licence file or URL instead of an SPDX expression; checked by hand.

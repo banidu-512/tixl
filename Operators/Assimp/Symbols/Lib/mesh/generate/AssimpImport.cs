@@ -25,7 +25,7 @@ internal sealed class AssimpImport : Instance<AssimpImport>, IDescriptiveFilenam
     public readonly Slot<MeshBuffers?> MeshData = new();
 
     [Output(Guid = "3F6D2A8E-91C4-4B57-A0E3-6C18D92B7F45")]
-    public readonly Slot<MeshGeometry?> Geometry = new();
+    public readonly Slot<Geometry?> Geometry = new();
 
     [Output(Guid = "9342C958-3D1F-40B0-B5E0-696812704812")]
     public readonly Slot<BufferWithViews?> Points = new();
@@ -520,7 +520,7 @@ internal sealed class AssimpImport : Instance<AssimpImport>, IDescriptiveFilenam
     {
         var model = _model;
         MeshData.Value = _hasMesh ? _meshBuffers : null;
-        Geometry.Value = model?.Geometry;
+        Geometry.Value = model?.Geometry is null ? null : MeshGeometryInterop.ToGeometry(model.Geometry);
         Points.Value = _hasPoints ? _pointBuffer : null;
         Setup.Value = _setup;
         Material.Value = model != null && model.ChunkMaterialIndices.Length > 0 ? _materials.Get(model.ChunkMaterialIndices[0]) : null;
