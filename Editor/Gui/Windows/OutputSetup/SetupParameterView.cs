@@ -2089,13 +2089,25 @@ internal static partial class SetupParameterView
         DrawRowReset("ResetFrameWarp", "frame corners",
                      () => EditSafety(setup, "Reset frame corners", output, s => s.FrameWarp = false), null);
 
+        var desiredFps = safety.DesiredFps;
+        if (FormInputs.AddInt("Desired FPS", ref desiredFps, 1, 120, 1,
+                              "Frames per second this output recomputes content at. Between updates the scanners loop the last frame at full scan rate, so the visible ILDA frame rate stays scan-rate / point count. Match a synced video's FPS; text stops blinking above ~45 FPS and blinking shows under ~35. Scanning faster than the hardware likes heats the scanners - lower is safer.", 60))
+        {
+            EditSafety(setup, "Set laser desired FPS", output, s => s.DesiredFps = Math.Clamp(desiredFps, 1, 120));
+        }
+
+        var (pointCount, scanRate, effectiveFps) = LaserDriver.GetScanStats(output);
+        FormInputs.AddHintSingleLine(pointCount > 0
+                                         ? $"{pointCount} points · {scanRate} pps · {effectiveFps} fps scanned"
+                                         : "No frame computed yet - the readout fills in once the pump ran.");
+
         PanelLayout.EndSection();
 
-        PanelLayout.BeginSection("Safety", "What reaches the scanners. Calibrate first: until then only the alignment rectangle streams.");
-
+        PanelLayout.BeginSection("Calibration", "Gate the show: aim the alignment rectangle with the test screen, then switch Calibrated on for content. The app-bar laser button stays orange until every laser output is calibrated.");
         var calibrated = safety.Calibrated;
         if (FormInputs.AddCheckBox("Calibrated", ref calibrated,
-                                   "While off, upstream content is ignored and only the alignment rectangle below streams - aim it, then switch on for content. The app-bar laser button stays orange until every laser output is calibrated."))
+                                   "While off, upstream content is ignored and only the alignment rectangle below streams - aim it, then switch on for content. The app-bar laser button stays orange until every laser output is calibrated.",
+                                   isFlushLeft: true))
         {
             EditSafety(setup, "Toggle laser calibration", output, s => s.Calibrated = calibrated);
         }
@@ -2104,7 +2116,8 @@ internal static partial class SetupParameterView
         // the projector on the wall can be told apart from its siblings. Transient show state.
         var testScreen = LaserDriver.IsTestScreen(output.Id);
         if (FormInputs.AddCheckBox("Test screen", ref testScreen,
-                                   "Streams a test pattern - regardless of Calibrated - so you can aim and calibrate the projector. The frame preview shows it too. Master enable still gates the beam."))
+                                   "Streams a test pattern - regardless of Calibrated - so you can aim and calibrate the projector. The frame preview shows it too. Master enable still gates the beam.",
+                                   isFlushLeft: true))
         {
             foreach (var target in CollectEditTargets(setup, output))
                 LaserDriver.SetTestScreen(target.Id, testScreen);
@@ -2156,23 +2169,14 @@ internal static partial class SetupParameterView
                              }, setup);
         }
 
+        PanelLayout.EndSection();
+
+        PanelLayout.BeginSection("Protection", "The hard limits no content can bypass: the beam switch, the region the beam may enter, the jump/dwell/brightness limiter, the static-beam cap and the output flip.");
         var beamEnable = safety.BeamEnable;
-        if (FormInputs.AddCheckBox("Beam enable", ref beamEnable, "Master beam switch for this output; off blanks every point but keeps the geometry."))
+        if (FormInputs.AddCheckBox("Beam enable", ref beamEnable, "Master beam switch for this output; off blanks every point but keeps the geometry.", isFlushLeft: true))
         {
             EditSafety(setup, "Toggle laser beam", output, s => s.BeamEnable = beamEnable);
         }
-
-        var desiredFps = safety.DesiredFps;
-        if (FormInputs.AddInt("Desired FPS", ref desiredFps, 1, 120, 1,
-                              "Frames per second this output recomputes content at. Between updates the scanners loop the last frame at full scan rate, so the visible ILDA frame rate stays scan-rate / point count. Match a synced video's FPS; text stops blinking above ~45 FPS and blinking shows under ~35. Scanning faster than the hardware likes heats the scanners - lower is safer.", 60))
-        {
-            EditSafety(setup, "Set laser desired FPS", output, s => s.DesiredFps = Math.Clamp(desiredFps, 1, 120));
-        }
-
-        var (pointCount, scanRate, effectiveFps) = LaserDriver.GetScanStats(output);
-        FormInputs.AddHintSingleLine(pointCount > 0
-                                         ? $"{pointCount} points · {scanRate} pps · {effectiveFps} fps scanned"
-                                         : "No frame computed yet - the readout fills in once the pump ran.");
 
         Span<float> zone =
         [
@@ -2238,6 +2242,96 @@ internal static partial class SetupParameterView
                                               s.MaxBrightness = 1f;
                                           }), null);
 
+        var staticPercent = safety.MaxStaticIntensity * 100f;
+        if (FormInputs.AddFloat("Max static beam %", ref staticPercent, 0f, 100f, 0.5f,
+                                clampMin: true, clampMax: true,
+                                tooltip: "Intensity fraction a stationary beam keeps after the dwell limit, instead of blanking - the venue-controlled equivalent of the safety guide's 'max non-moving beam intensity'. 0 = blank (scan-fail default). WARNING: raising this lets a holding beam output real power - be sure nobody and nothing could be burnt by the beam before changing it."))
+        {
+            foreach (var target in CollectEditTargets(setup, output))
+                (target.LaserProcessing ??= new LaserProcessingSettings()).Safety.MaxStaticIntensity =
+                    Math.Clamp(staticPercent / 100f, 0f, 1f);
+        }
+
+        Span<float> flips =
+        [
+            safety.FlipX ? 1f : 0f, safety.FlipY ? 1f : 0f,
+        ];
+        var flipState = DrawFloatsRow("Flip (X Y)", flips,
+                                      "Mirror the output horizontally / vertically on the projector (0/1). Applied inside the safe-zone clamp so masks and the bounds audit keep their guarantees.",
+                                      format: "{0:0}", reserveRight: 22);
+        BeginFieldUndo(setup, flipState);
+        if ((flipState & InputEditStateFlags.Modified) != 0)
+        {
+            foreach (var target in CollectEditTargets(setup, output))
+            {
+                var s = (target.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                s.FlipX = flips[0] >= 0.5f;
+                s.FlipY = flips[1] >= 0.5f;
+            }
+        }
+
+        CommitFieldUndo(setup, "Laser flip", flipState);
+
+        PanelLayout.EndSection();
+
+        DrawLaserMasks(setup, safety);
+
+        PanelLayout.BeginSection("Color", "Per-channel projector calibration: gains shape each diode, minimums cut near-black color spill, gamma shapes the curve and the shift aligns color to the beam. Calibration, not protection - the limiters above run unchanged.");
+        var ttlMode = safety.TtlMode;
+        if (FormInputs.AddCheckBox("TTL laser", ref ttlMode,
+                                   "Binary on/off diodes: at or above 50% the channel outputs its maximum, below it turns off. Color gains, minimums and gamma are skipped - only for lasers without analog modulation.",
+                                   isFlushLeft: true))
+        {
+            EditSafety(setup, "Toggle laser TTL mode", output, s => s.TtlMode = ttlMode);
+        }
+
+        if (!safety.TtlMode)
+        {
+            var linkGamma = _linkGammaChannels;
+            if (FormInputs.AddCheckBox("Link gamma channels", ref linkGamma,
+                                       "Drive all three channels' gamma with one value - the usual setup; untick to tune a channel separately.",
+                                       isFlushLeft: true))
+                _linkGammaChannels = linkGamma;
+
+            Span<float> gammas =
+            [
+                safety.ColorGammaR, safety.ColorGammaG, safety.ColorGammaB,
+            ];
+            var gammaState = DrawFloatsRow(_linkGammaChannels ? "Gamma (linked)" : "Gamma (R G B)", gammas,
+                                           "Per-channel gamma exponent: out = in^(1/gamma). 1 = linear, 2.2 = the sRGB-style perceptual default (mid-tones compressed), higher compresses more - tune on the Gamma ramp test pattern so brightness rows look evenly spaced. Per-channel values fix mixed direct-diode/DPSS systems.",
+                                           speed: 0.01f, format: "{0:0.00}", reserveRight: 22,
+                                           min: 0.1f, max: 8f, clampMin: true, clampMax: true);
+            BeginFieldUndo(setup, gammaState);
+            if ((gammaState & InputEditStateFlags.Modified) != 0)
+            {
+                // Linked mode: any channel edit drives all three with its value.
+                var linked = _linkGammaChannels
+                                 && !float.IsNaN(gammas[0])
+                                 && (float.IsNaN(gammas[1]) || gammas[1].Equals(gammas[0]))
+                                 && (float.IsNaN(gammas[2]) || gammas[2].Equals(gammas[0]));
+                var gamma = float.IsNaN(gammas[0]) ? 1f : Math.Clamp(gammas[0], 0.1f, 8f);
+                var gammaG = linked ? gamma : float.IsNaN(gammas[1]) ? 1f : Math.Clamp(gammas[1], 0.1f, 8f);
+                var gammaB = linked ? gamma : float.IsNaN(gammas[2]) ? 1f : Math.Clamp(gammas[2], 0.1f, 8f);
+                foreach (var target in CollectEditTargets(setup, output))
+                {
+                    var s = (target.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                    s.ColorGammaR = gamma;
+                    s.ColorGammaG = gammaG;
+                    s.ColorGammaB = gammaB;
+                }
+            }
+
+            CommitFieldUndo(setup, "Laser gamma", gammaState);
+            DrawRowReset("ResetLaserGamma", "gamma",
+                         () => EditSafety(setup, "Reset laser gamma", output,
+                                          s =>
+                                              {
+                                                  s.ColorGammaR = 1f;
+                                                  s.ColorGammaG = 1f;
+                                                  s.ColorGammaB = 1f;
+                                              }), null);
+        }
+
         Span<float> gains =
         [
             safety.ColorGainR, safety.ColorGainG, safety.ColorGainB,
@@ -2297,89 +2391,6 @@ internal static partial class SetupParameterView
                                               s.ColorMinB = 0f;
                                           }), null);
 
-        var ttlMode = safety.TtlMode;
-        if (FormInputs.AddCheckBox("TTL laser", ref ttlMode,
-                                   "Binary on/off diodes: at or above 50% the channel outputs its maximum, below it turns off. Color gains, minimums and gamma are skipped - only for lasers without analog modulation."))
-        {
-            EditSafety(setup, "Toggle laser TTL mode", output, s => s.TtlMode = ttlMode);
-        }
-
-        if (!safety.TtlMode)
-        {
-            var linkGamma = _linkGammaChannels;
-            if (FormInputs.AddCheckBox("Link gamma channels", ref linkGamma,
-                                       "Drive all three channels' gamma with one value - the usual setup; untick to tune a channel separately."))
-                _linkGammaChannels = linkGamma;
-
-            Span<float> gammas =
-            [
-                safety.ColorGammaR, safety.ColorGammaG, safety.ColorGammaB,
-            ];
-            var gammaState = DrawFloatsRow(_linkGammaChannels ? "Gamma (linked)" : "Gamma (R G B)", gammas,
-                                           "Per-channel gamma exponent: out = in^(1/gamma). 1 = linear, 2.2 = the sRGB-style perceptual default (mid-tones compressed), higher compresses more - tune on the Gamma ramp test pattern so brightness rows look evenly spaced. Per-channel values fix mixed direct-diode/DPSS systems.",
-                                           speed: 0.01f, format: "{0:0.00}", reserveRight: 22,
-                                           min: 0.1f, max: 8f, clampMin: true, clampMax: true);
-            BeginFieldUndo(setup, gammaState);
-            if ((gammaState & InputEditStateFlags.Modified) != 0)
-            {
-                // Linked mode: any channel edit drives all three with its value.
-                var linked = _linkGammaChannels
-                                 && !float.IsNaN(gammas[0])
-                                 && (float.IsNaN(gammas[1]) || gammas[1].Equals(gammas[0]))
-                                 && (float.IsNaN(gammas[2]) || gammas[2].Equals(gammas[0]));
-                var gamma = float.IsNaN(gammas[0]) ? 1f : Math.Clamp(gammas[0], 0.1f, 8f);
-                var gammaG = linked ? gamma : float.IsNaN(gammas[1]) ? 1f : Math.Clamp(gammas[1], 0.1f, 8f);
-                var gammaB = linked ? gamma : float.IsNaN(gammas[2]) ? 1f : Math.Clamp(gammas[2], 0.1f, 8f);
-                foreach (var target in CollectEditTargets(setup, output))
-                {
-                    var s = (target.LaserProcessing ??= new LaserProcessingSettings()).Safety;
-                    s.ColorGammaR = gamma;
-                    s.ColorGammaG = gammaG;
-                    s.ColorGammaB = gammaB;
-                }
-            }
-
-            CommitFieldUndo(setup, "Laser gamma", gammaState);
-            DrawRowReset("ResetLaserGamma", "gamma",
-                         () => EditSafety(setup, "Reset laser gamma", output,
-                                          s =>
-                                              {
-                                                  s.ColorGammaR = 1f;
-                                                  s.ColorGammaG = 1f;
-                                                  s.ColorGammaB = 1f;
-                                              }), null);
-        }
-
-        var staticPercent = safety.MaxStaticIntensity * 100f;
-        if (FormInputs.AddFloat("Max static beam %", ref staticPercent, 0f, 100f, 0.5f,
-                                clampMin: true, clampMax: true,
-                                tooltip: "Intensity fraction a stationary beam keeps after the dwell limit, instead of blanking - the venue-controlled equivalent of the safety guide's 'max non-moving beam intensity'. 0 = blank (scan-fail default). WARNING: raising this lets a holding beam output real power - be sure nobody and nothing could be burnt by the beam before changing it."))
-        {
-            foreach (var target in CollectEditTargets(setup, output))
-                (target.LaserProcessing ??= new LaserProcessingSettings()).Safety.MaxStaticIntensity =
-                    Math.Clamp(staticPercent / 100f, 0f, 1f);
-        }
-
-        Span<float> flips =
-        [
-            safety.FlipX ? 1f : 0f, safety.FlipY ? 1f : 0f,
-        ];
-        var flipState = DrawFloatsRow("Flip (X Y)", flips,
-                                      "Mirror the output horizontally / vertically on the projector (0/1). Applied inside the safe-zone clamp so masks and the bounds audit keep their guarantees.",
-                                      format: "{0:0}", reserveRight: 22);
-        BeginFieldUndo(setup, flipState);
-        if ((flipState & InputEditStateFlags.Modified) != 0)
-        {
-            foreach (var target in CollectEditTargets(setup, output))
-            {
-                var s = (target.LaserProcessing ??= new LaserProcessingSettings()).Safety;
-                s.FlipX = flips[0] >= 0.5f;
-                s.FlipY = flips[1] >= 0.5f;
-            }
-        }
-
-        CommitFieldUndo(setup, "Laser flip", flipState);
-
         Span<float> shifts =
         [
             safety.ColorShiftR, safety.ColorShiftG, safety.ColorShiftB,
@@ -2416,7 +2427,6 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        DrawLaserMasks(setup, safety);
 
         if (PanelLayout.BeginCollapsibleSection("Optimization", "Path tour, blanking and corner dwell applied before the safety stage."))
         {
@@ -2576,7 +2586,8 @@ internal static partial class SetupParameterView
 
         var renderShapes = safety.RenderSafetyShapes;
         if (FormInputs.AddCheckBox("Render shapes on the laser", ref renderShapes,
-                                   "Streams the safe-zone rectangle and the enabled masks as faint outlines on top of the calibrated frame, so you can verify the protected regions against the real venue while aiming."))
+                                   "Streams the safe-zone rectangle and the enabled masks as faint outlines on top of the calibrated frame, so you can verify the protected regions against the real venue while aiming.",
+                                   isFlushLeft: true))
         {
             SetupUndo.RunUndoable("Toggle laser safety shapes", setup, () => safety.RenderSafetyShapes = renderShapes);
         }
