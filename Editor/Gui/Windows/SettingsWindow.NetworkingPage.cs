@@ -262,11 +262,12 @@ internal sealed partial class SettingsWindow
     }
 
     /// <summary>Table height fits every protocol row plus both frozen header rows, so the matrix reads
-    /// at a glance; with more adapters than fit horizontally, the frozen protocol column stays put.</summary>
+    /// at a glance and never scrolls a row behind the frozen headers; with more adapters than fit
+    /// horizontally, the frozen protocol column stays put.</summary>
     private static float MatrixHeight()
     {
-        var line = ImGui.GetTextLineHeightWithSpacing();
-        return line * (ProtocolInterfaces.Protocols.Count + 2.5f);
+        var rowHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.Y * 2;
+        return rowHeight * (ProtocolInterfaces.Protocols.Count + 2) + rowHeight * 0.5f;
     }
 
     /// <summary>
@@ -305,10 +306,11 @@ internal sealed partial class SettingsWindow
 
         // Service | one column per adapter | Binds to — same shape as the protocol matrix, without the
         // Loopback column: a hosting service talks to remote machines, loopback cannot serve them.
+        // No vertical scrolling: the fixed three-row matrix must keep every service visible, because
+        // a scrolled row hides behind the frozen headers.
         const ImGuiTableFlags tableFlags = ImGuiTableFlags.RowBg
                                          | ImGuiTableFlags.BordersInnerH
                                          | ImGuiTableFlags.ScrollX
-                                         | ImGuiTableFlags.ScrollY
                                          | ImGuiTableFlags.SizingFixedFit;
         if (!ImGui.BeginTable("session_matrix", columnCount, tableFlags, new Vector2(0, SessionMatrixHeight())))
             return;
@@ -449,11 +451,13 @@ internal sealed partial class SettingsWindow
                    };
     }
 
-    /// <summary>Table height fits the three service rows plus both frozen header rows.</summary>
+    /// <summary>Table height fits the three service rows plus both frozen header rows. Measured from
+    /// the real frame height — checkbox rows are taller than a text line, and a line-height estimate
+    /// grows a scrollbar that lets a service row hide behind the frozen headers.</summary>
     private static float SessionMatrixHeight()
     {
-        var line = ImGui.GetTextLineHeightWithSpacing();
-        return line * 5.5f;
+        var rowHeight = ImGui.GetFrameHeight() + ImGui.GetStyle().CellPadding.Y * 2;
+        return rowHeight * 5 + rowHeight * 0.5f;
     }
 
     private static LanInterface? FindAdapter(IReadOnlyList<LanInterface> adapters, string name)
