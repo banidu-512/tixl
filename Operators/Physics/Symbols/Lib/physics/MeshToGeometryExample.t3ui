@@ -1,6 +1,6 @@
-{
+﻿{
   "FormatVersion": 3,
-  "Id": "bad6b43d-5448-5212-9480-b39a365d0d86"/*MeshToGeometryExample*/,
+  "Id": "bad6b43d-5448-5212-9480-b39a365d0d86",
   "Description": "[MeshToGeometry] reads a GPU mesh back as geometry, so meshes from [TorusMesh], [IcosahedronMesh], [LoadGltf] and every other mesh operator can collide. The readback only happens when the mesh changes.\n\nEach mesh becomes a body at every scattered point. They are drawn with their original mesh through [RigidBodyPoints] and [RepeatMeshAtPoints], so smooth normals and UVs stay as they were. The tori are concave and keep their holes.\n\nAKA: mesh collider, mesh readback, gltf physics, import, cpu mesh\n\nTips\n- Playback must run for the simulation to advance; press Reset on the World to start over.\n- A mesh with several chunks, such as a loaded model, arrives as several parts: use Pieces to choose between one body per part and one for the whole model.",
   "InputUis": [],
   "SymbolChildUis": [
@@ -175,15 +175,6 @@
       }
     },
     {
-      "ChildId": "916b120f-1810-5f48-861d-9759d709340a",
-      "SymbolName": "Lib.volume.generate.VolumePrimitive",
-      "SectionId": "e2011338-6343-5c0a-98cf-a18d4e81b127",
-      "Position": {
-        "X": 0.0,
-        "Y": 110.0
-      }
-    },
-    {
       "ChildId": "91ee0646-772b-5408-9cd7-73f3bcc14a1e",
       "SymbolName": "Lib.render.postfx.SSAO",
       "SectionId": "00955442-4b1a-5f0c-b5be-f8a8d6661716",
@@ -226,15 +217,6 @@
       "Position": {
         "X": 0.0,
         "Y": 770.0
-      }
-    },
-    {
-      "ChildId": "a5a989dd-82e4-5722-8940-4cc555f69606",
-      "SymbolName": "Lib.volume.convert.VolumeToMesh",
-      "SectionId": "e2011338-6343-5c0a-98cf-a18d4e81b127",
-      "Position": {
-        "X": 520.0,
-        "Y": 110.0
       }
     },
     {
@@ -299,30 +281,12 @@
       }
     },
     {
-      "ChildId": "c9158204-6f86-5c6d-a884-6cd491cd6ffb",
-      "SymbolName": "Lib.volume.modify.VolumeCsg",
-      "SectionId": "e2011338-6343-5c0a-98cf-a18d4e81b127",
-      "Position": {
-        "X": 260.0,
-        "Y": 110.0
-      }
-    },
-    {
       "ChildId": "d4649013-d14e-5e35-8c8c-fb05e5dfd0d8",
       "SymbolName": "Lib.mesh.generate.RepeatMeshAtPoints",
       "SectionId": "680afa9d-f3f1-5716-8d25-ae76c975eb54",
       "Position": {
         "X": 2340.0,
         "Y": 440.0
-      }
-    },
-    {
-      "ChildId": "d9f8727a-f8cc-55eb-9067-7d93ea0a3c83",
-      "SymbolName": "Lib.volume.generate.VolumePrimitive",
-      "SectionId": "e2011338-6343-5c0a-98cf-a18d4e81b127",
-      "Position": {
-        "X": 0.0,
-        "Y": 220.0
       }
     },
     {
@@ -350,11 +314,19 @@
         "X": 2600.0,
         "Y": 220.0
       }
+    },
+    {
+      "ChildId": "ef2c3431-ada4-51ad-a84f-cf45ed162d3d",
+      "SymbolName": "Lib.mesh.generate.SphereMesh",
+      "Position": {
+        "X": -640.0,
+        "Y": 220.0
+      }
     }
   ],
   "OutputUis": [
     {
-      "OutputId": "037f33a9-733f-5e6f-8526-5502955aff28"/*Output*/,
+      "OutputId": "037f33a9-733f-5e6f-8526-5502955aff28",
       "Position": {
         "X": 3900.0,
         "Y": 0.0

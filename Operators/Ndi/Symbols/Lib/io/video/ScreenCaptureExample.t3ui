@@ -1,0 +1,46 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "a1f0b262-2e18-58c3-a677-0bf0b3f40776",
+  "Description": "Captures a monitor of this computer as a live image. Pick the display with [ScreenIndex]; the output updates while content on that screen changes.",
+  "InputUis": [],
+  "SymbolChildUis": [
+    {
+      "ChildId": "048aa1ed-79c2-5c56-bdb6-333efe2fbc43",
+      "SymbolName": "Lib.io.video.ScreenCapture",
+      "Position": {
+        "X": -640.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "35485bc4-1854-536f-b53a-0fb68c291294",
+      "Position": {
+        "X": -100.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "Sections": [
+    {
+      "Id": "84717076-94a4-55f2-8d49-74f6801d57a0",
+      "Title": "This example captures a screen\n\n1. Pick the monitor with [ScreenIndex] (0 = first display)\n2. The example output shows the captured screen\n\nOn Windows the capture runs through the same NDI runtime the NdiOutput op uses.",
+      "Label": "How to use this example",
+      "Color": {
+        "X": 0.6,
+        "Y": 0.6,
+        "Z": 0.6,
+        "W": 1.0
+      },
+      "Position": {
+        "X": -1060.0,
+        "Y": -350.0
+      },
+      "Size": {
+        "X": 420.0,
+        "Y": 330.0
+      }
+    }
+  ]
+}

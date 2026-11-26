@@ -1,0 +1,22 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "cb37c6e7-ca91-5f96-92fa-3066ef28dd48",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "61fe7b3a-bfbe-5690-9265-a6a7fceda077",
+      "SymbolId": "7567c3b0-9d91-40d2-899d-3a95b481d023",
+      "SymbolName": "Lib.io.video.NdiInput",
+      "InputValues": [],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "61fe7b3a-bfbe-5690-9265-a6a7fceda077",
+      "SourceSlotId": "85F1AF38-074E-475D-94F5-F48079979509",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "451196c4-28dd-5a00-a980-705d4984e349"
+    }
+  ]
+}

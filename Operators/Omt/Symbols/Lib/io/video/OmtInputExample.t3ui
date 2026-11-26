@@ -1,0 +1,46 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "b4ceaa76-53e0-50b1-933c-aae7f09742c4",
+  "Description": "Receives an OMT marker-tracking stream and outputs its live image, so projector-camera alignment data from an OMT sender can be used inside the graph. Pick the sender with [SourceName].",
+  "InputUis": [],
+  "SymbolChildUis": [
+    {
+      "ChildId": "400eab32-b831-51a0-aa21-be13e020b5c7",
+      "SymbolName": "Lib.io.video.OmtInput",
+      "Position": {
+        "X": -640.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "507f7e59-81ae-595d-bbfd-6c73d87c1d4d",
+      "Position": {
+        "X": -100.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "Sections": [
+    {
+      "Id": "668bf3cf-0831-5fcd-99f8-1c06cfb37432",
+      "Title": "This example needs an OMT sender\n\n1. Start your OMT sender (for example OMTPunker feeding a projector camera)\n2. Pick the source in [SourceName] on the OmtInput op\n3. The example output shows the received image\n\nOn one computer, OmtOutputExample is received here without extra hardware.",
+      "Label": "How to use this example",
+      "Color": {
+        "X": 0.6,
+        "Y": 0.6,
+        "Z": 0.6,
+        "W": 1.0
+      },
+      "Position": {
+        "X": -1060.0,
+        "Y": -350.0
+      },
+      "Size": {
+        "X": 420.0,
+        "Y": 330.0
+      }
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "b4ceaa76-53e0-50b1-933c-aae7f09742c4",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "400eab32-b831-51a0-aa21-be13e020b5c7",
+      "SymbolId": "608acba9-f310-4876-981b-ade0664c5c66",
+      "SymbolName": "Lib.io.video.OmtInput",
+      "InputValues": [],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "400eab32-b831-51a0-aa21-be13e020b5c7",
+      "SourceSlotId": "786f11e0-1e13-42f1-bcb0-1c07c8659be6",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "507f7e59-81ae-595d-bbfd-6c73d87c1d4d"
+    }
+  ]
+}

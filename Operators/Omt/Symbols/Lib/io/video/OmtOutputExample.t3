@@ -1,0 +1,41 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "94db775c-9c57-550e-b515-16fdff9d2813",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "054959e2-67b8-56f1-920b-2813d5083fa9",
+      "SymbolId": "cd5a182e-254b-4e65-820b-ff754122614c",
+      "SymbolName": "Lib.io.video.WebcamInput",
+      "InputValues": [
+        {
+          "Id": "236d4c5c-0022-4416-a22c-d6df73c306e2",
+          "Type": "System.Boolean",
+          "Value": true
+        }
+      ],
+      "Outputs": []
+    },
+    {
+      "Id": "f851f863-53fe-5c5b-ba64-3a7603a98c6c",
+      "SymbolId": "957ef10e-b410-4eb6-8c2a-b813e8df3a3e",
+      "SymbolName": "Lib.io.video.OmtOutput",
+      "InputValues": [],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "054959e2-67b8-56f1-920b-2813d5083fa9",
+      "SourceSlotId": "1d0159cc-33d2-46b1-9c0c-7054aa560df5",
+      "TargetParentOrChildId": "f851f863-53fe-5c5b-ba64-3a7603a98c6c",
+      "TargetSlotId": "a16c8835-4298-43c0-b240-9ab428f6dba9"
+    },
+    {
+      "SourceParentOrChildId": "054959e2-67b8-56f1-920b-2813d5083fa9",
+      "SourceSlotId": "1d0159cc-33d2-46b1-9c0c-7054aa560df5",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "209ef1ce-164e-5fd7-b3dd-920755efdc49"
+    }
+  ]
+}

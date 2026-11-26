@@ -1,0 +1,54 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "8f551b58-8ca0-5a1e-9358-9ade77adbda2",
+  "Description": "Sends the camera image as an NDI stream onto the network. The example output shows the same image this op streams, so a receiver elsewhere (or NdiInput on this machine) picks it up by sender name.",
+  "InputUis": [],
+  "SymbolChildUis": [
+    {
+      "ChildId": "c4cb3065-95ba-5c8a-bb41-6393dd20c27b",
+      "SymbolName": "Lib.io.video.WebcamInput",
+      "Position": {
+        "X": -640.0,
+        "Y": 0.0
+      }
+    },
+    {
+      "ChildId": "7fae82d2-b400-5f80-a244-40318f4f0a67",
+      "SymbolName": "Lib.io.video.NdiOutput",
+      "Position": {
+        "X": -180.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "af418caf-8354-5fe0-8d9b-2039edee0f13",
+      "Position": {
+        "X": -100.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "Sections": [
+    {
+      "Id": "4869a3ef-cd8a-56cb-bc23-93f45b2124be",
+      "Title": "This example streams your camera\n\n1. The WebcamInput op is [Active] and feeds the NdiOutput op\n2. Any NDI receiver on the LAN (NDI Tools, OBS, another TiXL with NdiInputExample) sees the sender\n3. The example output shows exactly what is being sent\n\nRename the sender with the [SenderName] input on the op.",
+      "Label": "How to use this example",
+      "Color": {
+        "X": 0.6,
+        "Y": 0.6,
+        "Z": 0.6,
+        "W": 1.0
+      },
+      "Position": {
+        "X": -1060.0,
+        "Y": -350.0
+      },
+      "Size": {
+        "X": 420.0,
+        "Y": 330.0
+      }
+    }
+  ]
+}

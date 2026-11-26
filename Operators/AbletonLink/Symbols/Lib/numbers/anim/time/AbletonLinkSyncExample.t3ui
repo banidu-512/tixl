@@ -1,0 +1,46 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "3be90d79-d6c1-5ec5-b925-3a54e11527dc",
+  "Description": "Syncs to an Ableton Link session: [Output] carries the beat phase selected with [OutputType], [Tempo] the shared beats per minute. With [AutoConnect] on, the op joins the Link session that any Link-enabled application on this network hosts.",
+  "InputUis": [],
+  "SymbolChildUis": [
+    {
+      "ChildId": "a3095302-1e18-5c40-8bbf-8115698106ca",
+      "SymbolName": "Lib.numbers.anim.time.AbletonLinkSync",
+      "Position": {
+        "X": -640.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "410e87bc-1988-50f1-ac1a-708166f7146b",
+      "Position": {
+        "X": -100.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "Sections": [
+    {
+      "Id": "28e4b825-17c5-58f2-9951-53348dd46300",
+      "Title": "This example syncs to Ableton Link\n\n1. Start any Ableton Link application on this machine or the LAN (Ableton Live, Resolume, ...)\n2. [AutoConnect] is on - the op joins the session\n3. [Output] carries the beat phase, [Tempo] the shared tempo; drive your animation from them\n\nThe op reports the connection state in its title bar.",
+      "Label": "How to use this example",
+      "Color": {
+        "X": 0.6,
+        "Y": 0.6,
+        "Z": 0.6,
+        "W": 1.0
+      },
+      "Position": {
+        "X": -1060.0,
+        "Y": -350.0
+      },
+      "Size": {
+        "X": 420.0,
+        "Y": 330.0
+      }
+    }
+  ]
+}

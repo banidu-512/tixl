@@ -1,0 +1,22 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "a1f0b262-2e18-58c3-a677-0bf0b3f40776",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "048aa1ed-79c2-5c56-bdb6-333efe2fbc43",
+      "SymbolId": "80032e95-90ec-486d-92a4-ff3d225e556e",
+      "SymbolName": "Lib.io.video.ScreenCapture",
+      "InputValues": [],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "048aa1ed-79c2-5c56-bdb6-333efe2fbc43",
+      "SourceSlotId": "16D64181-ABFE-4B34-98C3-87B88D049E50",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "35485bc4-1854-536f-b53a-0fb68c291294"
+    }
+  ]
+}

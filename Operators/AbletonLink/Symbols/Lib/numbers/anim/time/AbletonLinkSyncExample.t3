@@ -1,0 +1,28 @@
+﻿{
+  "FormatVersion": 3,
+  "Id": "3be90d79-d6c1-5ec5-b925-3a54e11527dc",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "a3095302-1e18-5c40-8bbf-8115698106ca",
+      "SymbolId": "31ab98ec-5e79-4667-9a85-2fb168f41fa1",
+      "SymbolName": "Lib.numbers.anim.time.AbletonLinkSync",
+      "InputValues": [
+        {
+          "Id": "4DA6EBCC-0312-4846-88B0-A0682A59F97F",
+          "Type": "System.Boolean",
+          "Value": true
+        }
+      ],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "a3095302-1e18-5c40-8bbf-8115698106ca",
+      "SourceSlotId": "e1cfd42c-81fa-4820-91df-f1bad27b3a7f",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "410e87bc-1988-50f1-ac1a-708166f7146b"
+    }
+  ]
+}

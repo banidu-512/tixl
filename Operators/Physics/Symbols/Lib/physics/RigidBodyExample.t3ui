@@ -1,6 +1,6 @@
 ﻿{
   "FormatVersion": 3,
-  "Id": "db613897-4f88-5c81-a321-c460456d3001"/*RigidBodyExample*/,
+  "Id": "db613897-4f88-5c81-a321-c460456d3001",
   "Description": "[RigidBody] turns any geometry into a collider. Shape Auto splits concave geometry into several convex hulls, so the rings keep their holes and slide down the posts they land over, and the letters keep their counters.\n\nThe same word falls twice: on the left with Pieces EachPartIsABody, so every letter is a body of its own, and on the right with WholeObject, so the word stays rigid. Bodies made from geometry weigh their volume times Density.\n\nAKA: convex decomposition, compound body, concave collider, mesh collider, multi-part, ring toss\n\nTips\n- Playback must run for the simulation to advance; press Reset on the World to start over.\n- Set the Rings' Shape to ConvexHull and reset: every ring then fills its hole and rests on top of the posts.\n- Turn on ShowColliders on a [RigidBodyGeometry] to see the hulls.\n- MaxHulls trades accuracy against cost.",
   "InputUis": [],
   "SymbolChildUis": [
@@ -56,15 +56,6 @@
       "Position": {
         "X": 780.0,
         "Y": 0.0
-      }
-    },
-    {
-      "ChildId": "35c3a894-fc58-5de6-9d8d-73748d5f6aaf",
-      "SymbolName": "Lib.volume.generate.VolumePrimitive",
-      "SectionId": "70ad702a-ae8a-59db-9cae-04be60fa41c0",
-      "Position": {
-        "X": 0.0,
-        "Y": 110.0
       }
     },
     {
@@ -284,15 +275,6 @@
       }
     },
     {
-      "ChildId": "d90c1a18-9b48-56e1-b6e4-d6e7e010e5bc",
-      "SymbolName": "Lib.volume.convert.VolumeToMesh",
-      "SectionId": "70ad702a-ae8a-59db-9cae-04be60fa41c0",
-      "Position": {
-        "X": 260.0,
-        "Y": 110.0
-      }
-    },
-    {
       "ChildId": "e472cef3-7e10-50cc-8f4b-d6ccf68bda17",
       "SymbolName": "Lib.mesh.draw.DrawMeshWithShadow",
       "SectionId": "2a173f80-8150-56db-8058-40fc97a8f06d",
@@ -327,11 +309,19 @@
         "X": 1820.0,
         "Y": 330.0
       }
+    },
+    {
+      "ChildId": "d1b384c7-d15e-5696-ac84-e78ca8908819",
+      "SymbolName": "Lib.mesh.generate.TorusMesh",
+      "Position": {
+        "X": -640.0,
+        "Y": 220.0
+      }
     }
   ],
   "OutputUis": [
     {
-      "OutputId": "1086c26e-037c-596b-b7b8-cd9be710528a"/*Output*/,
+      "OutputId": "1086c26e-037c-596b-b7b8-cd9be710528a",
       "Position": {
         "X": 3640.0,
         "Y": 0.0

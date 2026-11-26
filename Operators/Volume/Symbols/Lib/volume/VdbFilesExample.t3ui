@@ -1,6 +1,6 @@
-{
+﻿{
   "FormatVersion": 3,
-  "Id": "3d45bab4-aef9-507c-b213-348b0614a097"/*VdbFilesExample*/,
+  "Id": "3d45bab4-aef9-507c-b213-348b0614a097",
   "Description": "A test scene for real-world VDB files. Three level sets from the OpenVDB samples - the armadillo, the buddha and a torus knot - are read with [LoadVdb], made coarser with [VolumeResample] and meshed with [VolumeToMesh]. Balls fall onto the armadillo, whose mesh is their collider.\n\nThe fire is an EmberGen cache of 100 frames, played as a sequence: Path marks the frame number with %d and Frame follows the playback time. EmberGen writes Z-up files in voxel units, so [LoadVdb] turns them upright and scales them as it reads them. Its temperature and flames grids are negated with [VolumeMath], because [NanoVdbRender] reads density from the depth below the zero level, and raymarched together.\n\nEvery file is read and processed on background threads: the scene appears piece by piece while playback keeps running.\n\nThe files are expected in D:\\DEVDEVDEV\\vdbs; change the Path of each [LoadVdb] for another folder.\n\nAKA: vdb files, openvdb samples, embergen, fire sequence, armadillo, buddha\n\nTips\n- The armadillo file holds 22 million voxels: it takes a few seconds to appear, the rest keeps playing.\n- A finer VoxelSize on [VolumeResample] gives a smoother mesh with more triangles.\n- The ground explosion cache plays the same way: point Path at ground_explosion_####.vdb and Mod at 200.",
   "InputUis": [],
   "SymbolChildUis": [
@@ -14,37 +14,11 @@
       }
     },
     {
-      "ChildId": "0c23245c-4d93-57b6-b5c3-019ee5ff0015",
-      "SymbolName": "Lib.physics.PhysicsWorld",
-      "SectionId": "1e7a32a8-0315-5b4d-a5be-9e5120f9a4f6",
-      "Position": {
-        "X": 2080.0,
-        "Y": 880.0
-      }
-    },
-    {
-      "ChildId": "0f2a8130-837c-5e68-8a08-a9d112fefb41",
-      "SymbolName": "Lib.physics.RigidBodyPoints",
-      "Position": {
-        "X": 2340.0,
-        "Y": 990.0
-      }
-    },
-    {
       "ChildId": "0f50a321-9b84-5342-8c67-0be60829edca",
       "SymbolName": "Lib.mesh.draw.DrawMeshWithShadow",
       "Position": {
         "X": 1300.0,
         "Y": 330.0
-      }
-    },
-    {
-      "ChildId": "16d24d1d-6f5d-5c96-a0d7-4c23c1c78991",
-      "SymbolName": "Lib.physics.RigidBody",
-      "SectionId": "1e7a32a8-0315-5b4d-a5be-9e5120f9a4f6",
-      "Position": {
-        "X": 1560.0,
-        "Y": 990.0
       }
     },
     {
@@ -89,15 +63,6 @@
       "Position": {
         "X": 2340.0,
         "Y": 110.0
-      }
-    },
-    {
-      "ChildId": "3e7e4051-2a3b-56ca-990b-4ecaa2cb4032",
-      "SymbolName": "Lib.physics.RigidBody",
-      "SectionId": "1e7a32a8-0315-5b4d-a5be-9e5120f9a4f6",
-      "Position": {
-        "X": 1560.0,
-        "Y": 880.0
       }
     },
     {
@@ -372,15 +337,6 @@
       }
     },
     {
-      "ChildId": "de979743-11cf-59a6-955d-438a55a8655c",
-      "SymbolName": "Lib.physics.RigidBody",
-      "SectionId": "1e7a32a8-0315-5b4d-a5be-9e5120f9a4f6",
-      "Position": {
-        "X": 1560.0,
-        "Y": 770.0
-      }
-    },
-    {
       "ChildId": "e4a10281-a654-57ad-ae55-6a9df67c1db9",
       "SymbolName": "Lib.volume.modify.VolumeMath",
       "SectionId": "b0500adb-757e-5c2f-8404-56c447d2c5f6",
@@ -401,7 +357,7 @@
   ],
   "OutputUis": [
     {
-      "OutputId": "aecae997-05bc-5876-926b-5e48aa8f62a3"/*Output*/,
+      "OutputId": "aecae997-05bc-5876-926b-5e48aa8f62a3",
       "Position": {
         "X": 3900.0,
         "Y": 0.0
