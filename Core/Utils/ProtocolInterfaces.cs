@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Threading;
+using Newtonsoft.Json;
 using T3.Core.IO;
 using T3.Core.Logging;
 
@@ -10,17 +11,123 @@ namespace T3.Core.Utils;
 
 /// <summary>
 /// The persisted, per-machine interface bindings for the network protocols — edited on the Settings
-/// window's Networking page. One adapter choice per protocol (UDP, TCP, OSC, ArtNet, sACN, ...) replaces
-/// the per-operator local-address dropdowns: a multi-homed show machine keeps every protocol socket on
-/// the show network without touching operators, and because the choice lives here instead of in
-/// operator inputs, a composition shared by collaboration, boygrouping or failover never carries the
-/// machine that edited it — every machine binds its own adapters.
+/// window's Networking page. Each protocol maps to the set of adapters it may use, so a multi-homed
+/// show machine can keep every protocol socket on its show network without touching operators, and
+/// because the bindings live here instead of in operator inputs, a composition shared by collaboration,
+/// boygrouping or failover never carries the machine that edited it — every machine binds its own
+/// adapters.
 /// </summary>
+[JsonConverter(typeof(ProtocolInterfaceDataJsonConverter))]
 public sealed class ProtocolInterfaceData
 {
-    /// <summary>Protocol key → selection: <see cref="ProtocolInterfaces.AnyKey"/>,
-    /// <see cref="ProtocolInterfaces.LoopbackKey"/> or a <see cref="LanInterface.Name"/>.</summary>
-    public Dictionary<string, string> Interfaces = new();
+    /// <summary>Protocol key → the adapters the protocol may bind to: <see cref="ProtocolInterfaces.LoopbackKey"/>
+    /// and/or <see cref="LanInterface.Name"/> entries. An absent or empty set leaves the protocol unrestricted —
+    /// every adapter may serve it and the sockets follow the OS route.</summary>
+    public Dictionary<string, List<string>> Interfaces = new();
+}
+
+/// <summary>
+/// Serializes the per-protocol adapter sets. A protocol's binding value is accepted as a single adapter
+/// name or as a list — both normalize into the list shape this store persists, so a settings file
+/// written by any build of this store loads into every later build.
+/// </summary>
+internal sealed class ProtocolInterfaceDataJsonConverter : JsonConverter
+{
+    public override bool CanConvert(Type objectType) => objectType == typeof(ProtocolInterfaceData);
+
+    public override object ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer)
+    {
+        var data = new ProtocolInterfaceData();
+        if (reader.TokenType == JsonToken.Null)
+            return data;
+
+        if (reader.TokenType != JsonToken.StartObject)
+            throw new JsonSerializationException($"Unexpected token {reader.TokenType} for protocol interfaces.");
+
+        while (reader.Read() && reader.TokenType != JsonToken.EndObject)
+        {
+            if (reader.TokenType != JsonToken.PropertyName)
+                continue;
+
+            if ((string?)reader.Value != nameof(ProtocolInterfaceData.Interfaces))
+            {
+                reader.Skip();
+                continue;
+            }
+
+            if (!reader.Read() || reader.TokenType != JsonToken.StartObject)
+            {
+                reader.Skip();
+                continue;
+            }
+
+            while (reader.Read() && reader.TokenType != JsonToken.EndObject)
+            {
+                if (reader.TokenType != JsonToken.PropertyName)
+                    continue;
+
+                var protocolKey = (string?)reader.Value;
+                if (protocolKey == null || !reader.Read())
+                    break;
+
+                var allowed = ReadAdapterSet(reader);
+                if (allowed.Count > 0)
+                    data.Interfaces[protocolKey] = allowed;
+            }
+        }
+
+        return data;
+    }
+
+    /// <summary>One protocol's adapter set: read as a single adapter name or as a list of names.</summary>
+    private static List<string> ReadAdapterSet(JsonReader reader)
+    {
+        var allowed = new List<string>();
+        if (reader.TokenType == JsonToken.String)
+        {
+            ProtocolInterfaces.AddAllowedName(allowed, (string?)reader.Value);
+            return allowed;
+        }
+
+        if (reader.TokenType != JsonToken.StartArray)
+        {
+            reader.Skip();
+            return allowed;
+        }
+
+        while (reader.Read() && reader.TokenType != JsonToken.EndArray)
+        {
+            if (reader.TokenType == JsonToken.String)
+                ProtocolInterfaces.AddAllowedName(allowed, (string?)reader.Value);
+            else
+                reader.Skip();
+        }
+
+        return allowed;
+    }
+
+    public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
+    {
+        var data = (ProtocolInterfaceData?)value ?? new ProtocolInterfaceData();
+        writer.WriteStartObject();
+        writer.WritePropertyName(nameof(ProtocolInterfaceData.Interfaces));
+        writer.WriteStartObject();
+        foreach (var (protocolKey, allowed) in data.Interfaces)
+        {
+            var normalized = ProtocolInterfaces.NormalizeAllowed(allowed);
+            if (normalized.Count == 0)
+                continue;
+
+            writer.WritePropertyName(protocolKey);
+            writer.WriteStartArray();
+            foreach (var adapterName in normalized)
+                writer.WriteValue(adapterName);
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    }
 }
 
 internal sealed class ProtocolInterfaceSettings : Settings<ProtocolInterfaceData>
@@ -32,13 +139,10 @@ internal sealed class ProtocolInterfaceSettings : Settings<ProtocolInterfaceData
 
 public static class ProtocolInterfaces
 {
-    /// <summary>Selection meaning "bind any adapter" — what "0.0.0.0" meant in the operator inputs.</summary>
-    public const string AnyKey = "";
-
     /// <summary>Selection meaning "loopback only" — 127.0.0.1, for protocols talking to the same machine.</summary>
     public const string LoopbackKey = "Loopback";
 
-    /// <summary>Stable keys the operators reference. Order defines the settings-page row order.</summary>
+    /// <summary>Stable keys the operators reference. Order defines the settings page's row order.</summary>
     public static class Keys
     {
         public const string Udp = "Udp";
@@ -72,21 +176,60 @@ public static class ProtocolInterfaces
             (Keys.Ponk, "PONK"),
         ];
 
-    /// <summary>The persisted selection for a protocol — never null. An unknown key reads as Automatic.</summary>
-    public static string GetSelection(string protocolKey)
+    /// <summary>The adapters a protocol may use, as a snapshot list: <see cref="LoopbackKey"/> and/or
+    /// adapter names. An empty list means the protocol is unrestricted — every adapter may serve it.</summary>
+    public static IReadOnlyList<string> GetAllowed(string protocolKey)
     {
         lock (_dataLock)
         {
-            return ProtocolInterfaceSettings.Config.Interfaces.TryGetValue(protocolKey, out var selection) ? selection : AnyKey;        }
+            return ProtocolInterfaceSettings.Config.Interfaces.TryGetValue(protocolKey, out var allowed)
+                       ? [.. allowed]
+                       : [];
+        }
     }
 
-    /// <summary>Persists the selection for a protocol and saves the settings file immediately, so a crash
-    /// cannot undo what the user picked on the Networking page.</summary>
-    public static void SetSelection(string protocolKey, string selection)
+    /// <summary>True when the stored adapter set of a protocol contains the adapter — the state the
+    /// Networking page's checkboxes render.</summary>
+    public static bool IsAllowed(string protocolKey, string adapterName)
     {
         lock (_dataLock)
         {
-            ProtocolInterfaceSettings.Config.Interfaces[protocolKey] = selection ?? AnyKey;
+            return ProtocolInterfaceSettings.Config.Interfaces.TryGetValue(protocolKey, out var allowed)
+                   && ContainsAdapter(allowed, adapterName);
+        }
+    }
+
+    /// <summary>Adds or removes one adapter from a protocol's set and saves the settings file
+    /// immediately, so a crash cannot undo what the user ticked on the Networking page.</summary>
+    public static void SetAllowed(string protocolKey, string adapterName, bool allowed)
+    {
+        lock (_dataLock)
+        {
+            var store = ProtocolInterfaceSettings.Config.Interfaces;
+            store.TryGetValue(protocolKey, out var current);
+            var updated = NormalizeAllowed(current);
+            if (allowed)
+            {
+                if (!ContainsAdapter(updated, adapterName))
+                    updated.Add(adapterName);
+            }
+            else
+            {
+                updated.RemoveAll(name => string.Equals(name, adapterName, StringComparison.OrdinalIgnoreCase));
+            }
+
+            Store(protocolKey, updated);
+        }
+
+        ProtocolInterfaceSettings.Save();
+    }
+
+    /// <summary>Replaces a protocol's whole adapter set and saves the settings file immediately.</summary>
+    public static void SetAllowed(string protocolKey, IEnumerable<string>? allowed)
+    {
+        lock (_dataLock)
+        {
+            Store(protocolKey, NormalizeAllowed(allowed));
         }
 
         ProtocolInterfaceSettings.Save();
@@ -94,14 +237,12 @@ public static class ProtocolInterfaces
 
     /// <summary>
     /// Address a protocol's sockets bind to, as the operator bind code expects it: "0.0.0.0" for any
-    /// adapter, "127.0.0.1" for loopback, the selected adapter's current address otherwise. A selected
-    /// adapter that is not connected falls back to "0.0.0.0" — the same "bind all" the Automatic choice
-    /// gives — so a show keeps running on a machine whose adapter name changed. Cheap enough to call
-    /// every frame: reads a dictionary and a cached adapter list.
+    /// adapter, "127.0.0.1" for loopback, the pinned adapter's current address otherwise. Cheap enough
+    /// to call every frame: reads a dictionary and a cached adapter list.
     /// </summary>
     public static string ResolveAddressString(string protocolKey)
     {
-        return ResolveAddressStringForSelection(GetSelection(protocolKey), CachedUsableInterfaces());
+        return ResolveAddressStringForSelection(GetStoredAllowed(protocolKey), CachedUsableInterfaces());
     }
 
     /// <summary>
@@ -111,26 +252,49 @@ public static class ProtocolInterfaces
     /// </summary>
     public static string? ResolveOptionalAddress(string protocolKey)
     {
-        return ResolveAddressForSelection(GetSelection(protocolKey), CachedUsableInterfaces())?.ToString();
+        return ResolveAddressForSelection(GetStoredAllowed(protocolKey), CachedUsableInterfaces())?.ToString();
     }
 
     /// <summary>Address a protocol's sockets bind to, or <see cref="IPAddress.Any"/> for "bind all".</summary>
     public static IPAddress ResolveAddress(string protocolKey)
     {
-        return ResolveAddressForSelection(GetSelection(protocolKey), CachedUsableInterfaces()) ?? IPAddress.Any;
+        return ResolveAddressForSelection(GetStoredAllowed(protocolKey), CachedUsableInterfaces()) ?? IPAddress.Any;
     }
 
-    /// <summary>Resolves one selection against an adapter list. Internal and allocation-free so the
-    /// resolution rules can be tested without touching the machine's real adapters.</summary>
-    internal static string ResolveAddressStringForSelection(string? selection, IReadOnlyList<LanInterface> adapters)
+    /// <summary>Re-enumerates this machine's adapters as soon as possible. Adapters normally refresh in
+    /// the background every few seconds; the Networking page's Refresh button calls this so a freshly
+    /// attached Ethernet interface appears without waiting for the next periodic pass. The enumeration
+    /// runs on the worker thread — the page keeps showing the previous list until it completes.</summary>
+    public static void RefreshAdapters()
     {
-        var address = ResolveAddressForSelection(selection, adapters);
+        Volatile.Write(ref _adaptersRefreshedTicks, Environment.TickCount64 - AdapterRefreshIntervalMs - 1);
+    }
+
+    /// <summary>Resolves an adapter set against an adapter list. Public because the Networking page
+    /// previews the effective bind address from its own adapter snapshot; pure and allocation-free, so
+    /// callers can resolve against their own list without touching the machine's real adapters.</summary>
+    public static string ResolveAddressStringForSelection(IReadOnlyList<string>? allowed, IReadOnlyList<LanInterface> adapters)
+    {
+        var address = ResolveAddressForSelection(allowed, adapters);
         return address?.ToString() ?? AnyAddress;
     }
 
-    internal static IPAddress? ResolveAddressForSelection(string? selection, IReadOnlyList<LanInterface> adapters)
+    internal static IPAddress? ResolveAddressForSelection(IReadOnlyList<string>? allowed, IReadOnlyList<LanInterface> adapters)
     {
-        if (string.IsNullOrEmpty(selection) || selection == AnyKey)
+        if (allowed is null || allowed.Count == 0)
+            return null;
+
+        if (allowed.Count == 1)
+            return ResolveAddressForAdapter(allowed[0], adapters);
+
+        // One socket binds one address: with several adapters allowed, binding every adapter is the
+        // only superset that keeps all of them reachable, so the sockets follow the OS route.
+        return null;
+    }
+
+    private static IPAddress? ResolveAddressForAdapter(string? selection, IReadOnlyList<LanInterface> adapters)
+    {
+        if (string.IsNullOrEmpty(selection))
             return null;
 
         if (selection == LoopbackKey)
@@ -148,6 +312,55 @@ public static class ProtocolInterfaces
     }
 
     private const string AnyAddress = "0.0.0.0";
+
+    /// <summary>The stored adapter set of a protocol, without copying — resolve paths call this every
+    /// frame, and the stored lists are never mutated after publication, so the reference is stable.</summary>
+    private static IReadOnlyList<string> GetStoredAllowed(string protocolKey)
+    {
+        lock (_dataLock)
+        {
+            return ProtocolInterfaceSettings.Config.Interfaces.TryGetValue(protocolKey, out var allowed)
+                       ? allowed
+                       : [];
+        }
+    }
+
+    private static void Store(string protocolKey, List<string> allowed)
+    {
+        if (allowed.Count == 0)
+            ProtocolInterfaceSettings.Config.Interfaces.Remove(protocolKey);
+        else
+            ProtocolInterfaceSettings.Config.Interfaces[protocolKey] = allowed;
+    }
+
+    internal static List<string> NormalizeAllowed(IEnumerable<string>? allowed)
+    {
+        var result = new List<string>();
+        if (allowed == null)
+            return result;
+
+        foreach (var name in allowed)
+        {
+            AddAllowedName(result, name);
+        }
+
+        return result;
+    }
+
+    internal static void AddAllowedName(List<string> target, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+            return;
+
+        var trimmed = name.Trim();
+        if (target.Exists(existing => string.Equals(existing, trimmed, StringComparison.OrdinalIgnoreCase)))
+            return;
+
+        target.Add(trimmed);
+    }
+
+    private static bool ContainsAdapter(List<string> allowed, string adapterName)
+        => allowed.Exists(existing => string.Equals(existing, adapterName, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
     /// The usable adapters, refreshed in the background every few seconds. Enumerating the OS adapters

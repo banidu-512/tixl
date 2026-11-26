@@ -10,69 +10,14 @@ using T3.Editor.Show;
 
 namespace T3.Editor.Gui.Windows;
 
+/// <summary>
+/// Shared helpers of the Networking settings page: the cached adapter list, and the peer lists that
+/// the session-matrix rows check against the adapters their service is pinned to. The adapter advice
+/// ("Use ...") moved with the session controls into the Collab window — ticking the suggested adapter
+/// in the matrix row is the fix.
+/// </summary>
 internal sealed partial class SettingsWindow
 {
-    /// <summary>
-    /// The adapters for collaboration, boygrouping and failover are chosen on the Networking page,
-    /// next to the protocol bindings. These panels keep only the advice: when a linked machine sits
-    /// on another adapter's network, say so and offer the fix where the session is being configured.
-    /// </summary>
-    private static void DrawNetworkAdapterHint(string serviceName, ref string adapterField, ref bool changed)
-    {
-        var interfaces = CachedUsableInterfaces();
-        DrawPeerNetworkCheck(interfaces, serviceName, ref adapterField, ref changed);
-
-        FormInputs.SetCursorToParameterEdit();
-        ImGui.TextDisabled($"Network adapter for {serviceName}: chosen in Settings → Networking");
-    }
-
-    /// <summary>
-    /// The adapter is stored per computer and never travels with a project or a deploy, so each machine
-    /// checks itself against the machines it is linked to and offers the adapter that shares their network.
-    /// </summary>
-    private static void DrawPeerNetworkCheck(IReadOnlyList<LanInterface> interfaces, string serviceName, ref string adapterField, ref bool changed)
-    {
-        NetworkPeerCheck.CollectPeers(_networkPeers);
-        if (_networkPeers.Count == 0)
-            return;
-
-        NetworkPeerCheck.FindProblems(adapterField, interfaces, _networkPeers, _networkFindings);
-        if (_networkFindings.Count == 0)
-        {
-            FormInputs.SetCursorToParameterEdit();
-            ImGui.TextDisabled($"{_networkPeers.Count} linked machine(s) can be reached on this network setup.");
-            return;
-        }
-
-        var suggested = _networkFindings[0].Suggested;
-        foreach (var finding in _networkFindings)
-        {
-            var message = finding.Kind switch
-                              {
-                                  NetworkPeerCheck.Kind.WrongAdapter
-                                      => $"{finding.Peer.Source} {finding.Peer.Address} is on the network of {finding.Suggested.Name}, not of the selected {serviceName} adapter.",
-                                  NetworkPeerCheck.Kind.SavedAdapterMissing
-                                      => $"{finding.Peer.Source} {finding.Peer.Address} is on the network of {finding.Suggested.Name}; the saved {serviceName} adapter does not exist on this machine.",
-                                  _ => $"{finding.Peer.Source} {finding.Peer.Address} is on the network of {finding.Suggested.Name}; this machine has several adapters and none is selected for {serviceName}.",
-                              };
-
-            FormInputs.SetCursorToParameterEdit();
-            ImGui.PushStyleColor(ImGuiCol.Text, UiColors.StatusWarning.Rgba);
-            ImGui.TextWrapped(message);
-            ImGui.PopStyleColor();
-        }
-
-        FormInputs.SetCursorToParameterEdit();
-        if (ImGui.Button($"Use {suggested.Name}"))
-        {
-            adapterField = suggested.Name;
-            UserSettings.Save();
-            changed = true;
-        }
-
-        CustomComponents.TooltipForLastItem($"Selects the {serviceName} adapter that shares the network of the linked machine above. Takes effect the next time the service starts.");
-    }
-
     private static readonly List<NetworkPeer> _networkPeers = [];
     private static readonly List<NetworkPeerCheck.Finding> _networkFindings = [];
 
