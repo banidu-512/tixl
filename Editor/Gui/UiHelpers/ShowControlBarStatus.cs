@@ -13,87 +13,79 @@ using T3.Editor.Gui.UiHelpers;
 namespace T3.Editor.Gui;
 
 /// <summary>
-/// The compact show-control indicator drawn centered in the menu bar: one short role word per
-/// active feature (Master, Slave, Host, Joined, Active, Standby). Hovering a segment opens a
-/// detail tooltip — mode, addresses, group/room, peers — in the style of the GPU memory monitor.
-/// Nothing is drawn when no show-control feature is active.
+/// The compact show-control indicator drawn centered in the menu bar: one small LED per active
+/// feature (failover, boygroup, collab, remote management). A plain editor draws nothing.
+/// Hovering an LED opens a detail tooltip — mode, role, addresses, group/room, peers — in the
+/// style of the GPU memory monitor.
 /// </summary>
 internal static class ShowControlBarStatus
 {
-    private readonly record struct Segment(string Label, Color Color, string[] DetailLines);
+    private readonly record struct Segment(string Label, Color Color, string[] DetailLines, bool Breathes = false, bool Blinks = false);
 
     private static readonly List<string> _peerAddresses = [];
 
     /// <summary>
-    /// Draws the show-control status pill centered in the menu bar: the current mode and the
-    /// machine's role in it. Pure status - modes are switched where they belong (Collab in the
-    /// Collab window's Party tabs); hovering shows the live details.
+    /// Draws one small LED per active show-control feature, centered where the mode pill used to
+    /// sit. Nothing is drawn when the editor runs plain: no enabled feature, no session, no remote
+    /// pairing. Hovering an LED shows that feature's live details.
     /// </summary>
     public static void DrawMenuBarIndicator()
     {
-        var mode = ShowControlMode.Current;
-        var role = ShowControlMode.RoleLabel;
-        var label = mode == ShowControlMode.Off
-                        ? "Editor mode"
-                        : role.Length > 0
-                            ? $"{ModeDisplayName(mode)} · {role}"
-                            : ModeDisplayName(mode);
+        var segments = CollectSegments();
+        if (segments.Count == 0)
+            return;
 
-        var (color, detailLines) = DescribeCurrent(mode);
-
-        var pad = new System.Numerics.Vector2(8, 3) * T3Ui.UiScaleFactor;
-        var size = ImGui.CalcTextSize(label) + pad * 2;
-        var totalWidth = size.X;
         ImGui.SameLine(0, 14 * T3Ui.UiScaleFactor);
+
+        // Center the LED cluster where the mode pill used to sit.
+        var ledSize = new System.Numerics.Vector2(9, 9) * T3Ui.UiScaleFactor;
+        var spacing = 7 * T3Ui.UiScaleFactor;
+        var totalWidth = segments.Count * ledSize.X + (segments.Count - 1) * spacing;
         var startX = (ImGui.GetWindowWidth() - totalWidth) * 0.5f;
         if (startX > ImGui.GetCursorPosX())
             ImGui.SetCursorPosX(startX);
 
-        var pos = ImGui.GetCursorScreenPos();
         var drawList = ImGui.GetWindowDrawList();
-
-        // Subtle tinted pill behind the mode word; the word itself in the status color.
-        drawList.AddRectFilled(pos, pos + size,
-                               ImGui.ColorConvertFloat4ToU32(color.Fade(0.18f).Rgba),
-                               4 * T3Ui.UiScaleFactor);
-        drawList.AddText(pos + pad,
-                         ImGui.ColorConvertFloat4ToU32(color.Rgba),
-                         label);
-
-        ImGui.InvisibleButton("##showMode", size);
-        if (ImGui.IsItemHovered() && detailLines.Length > 0)
+        for (var i = 0; i < segments.Count; i++)
         {
-            CustomComponents.BeginTooltip(360);
-            foreach (var line in detailLines)
+            var segment = segments[i];
+            var pos = ImGui.GetCursorScreenPos();
+            var center = pos + ledSize * 0.5f;
+            var radius = ledSize.X * 0.5f;
+
+            // LEDs breathe while establishing a session and blink on attention states (errors,
+            // restart pending, handovers); steady when everything is fine.
+            var phase = segment.Blinks
+                            ? MathF.Pow(0.5f + 0.5f * MathF.Sin((float)ImGui.GetTime() * 7f), 2f)
+                            : MathF.Pow(0.5f + 0.5f * MathF.Sin((float)ImGui.GetTime() * 2.2f), 2f);
+            var color = segment.Blinks
+                            ? segment.Color.Fade(0.25f + 0.75f * phase)
+                            : segment.Color.Fade(0.55f + 0.45f * (segment.Breathes ? phase : 0.35f));
+            var glow = segment.Blinks ? 0.16f + 0.14f * phase : 0.08f + 0.06f * phase;
+            drawList.AddCircleFilled(center, radius * 2.4f, ImGui.ColorConvertFloat4ToU32(color.Fade(glow).Rgba));
+            drawList.AddCircleFilled(center, radius, ImGui.ColorConvertFloat4ToU32(color.Rgba));
+
+            ImGui.InvisibleButton($"##showLed{i}", ledSize);
+            if (ImGui.IsItemHovered() && segment.DetailLines.Length > 0)
             {
-                if (string.IsNullOrEmpty(line))
-                    ImGui.TextUnformatted("");
-                else
-                    ImGui.TextUnformatted(line);
+                CustomComponents.BeginTooltip(360);
+                ImGui.PushStyleColor(ImGuiCol.Text, segment.Color.Rgba);
+                ImGui.TextUnformatted(segment.Label);
+                ImGui.PopStyleColor();
+                foreach (var line in segment.DetailLines)
+                {
+                    if (string.IsNullOrEmpty(line))
+                        ImGui.TextUnformatted("");
+                    else
+                        ImGui.TextUnformatted(line);
+                }
+
+                CustomComponents.EndTooltip();
             }
 
-            CustomComponents.EndTooltip();
+            if (i < segments.Count - 1)
+                ImGui.SameLine(0, spacing);
         }
-    }
-
-    private static string ModeDisplayName(string mode) => mode switch
-                                                             {
-                                                                 ShowControlMode.Boygroup => "Boygroup",
-                                                                 ShowControlMode.Failover => "Failover",
-                                                                 ShowControlMode.Collab   => "Collab",
-                                                                 _                        => "Editor mode",
-                                                             };
-
-    /// <summary>Status color and hover detail for the current mode; falls back to the pill word when nothing runs.</summary>
-    private static (Color Color, string[] Lines) DescribeCurrent(string mode)
-    {
-        var segments = CollectSegments();
-        if (segments.Count > 0)
-            return (segments[0].Color, segments[0].DetailLines);
-
-        return (UiColors.TextMuted, mode == ShowControlMode.Off
-                                         ? []
-                                         : [$"{ModeDisplayName(mode)} is enabled, but no session is running yet."]);
     }
 
     private static List<Segment> CollectSegments()
@@ -109,13 +101,13 @@ internal static class ShowControlBarStatus
             var peerAddress = _peerAddresses.Count > 0 ? _peerAddresses[0] : "—";
 
             // Green = this machine is live; blue = ready and following; magenta = a handover is happening.
-            var (label, color) = role switch
+            var (label, color, breathes, blinks) = role switch
                                       {
-                                          "ACTIVE (streaming)" => ("Active", UiColors.StatusOkay),
-                                          "Standby"            => ("Standby", UiColors.StatusActivated),
-                                          "Handover"           => ("Handover", UiColors.StatusAttention),
-                                          "Probing"            => ("Probing", UiColors.TextMuted),
-                                          _                    => ("Failover", UiColors.TextMuted),
+                                          "ACTIVE (streaming)" => ("Active", UiColors.StatusOkay, false, false),
+                                          "Standby"            => ("Standby", UiColors.StatusActivated, false, false),
+                                          "Handover"           => ("Handover", UiColors.StatusAttention, false, true),
+                                          "Probing"            => ("Probing", UiColors.TextMuted, true, false),
+                                          _                    => ("Failover", UiColors.TextMuted, true, false),
                                       };
 
             var config = UserSettings.Config;
@@ -126,7 +118,8 @@ internal static class ShowControlBarStatus
                                          $"Peer: {peerAddress}",
                                          FailoverArbiter.PeerSummary,
                                          $"Takeovers so far: {FailoverArbiter.TakeoverCount}",
-                                     ]));
+                                     ],
+                                     breathes, blinks));
         }
 
         var boygroup = BoygroupManager.Instance;
@@ -151,7 +144,8 @@ internal static class ShowControlBarStatus
             var masterColor = boygroup.RestartPending
                                   ? UiColors.StatusAttention
                                   : UiColors.StatusActivated;
-            segments.Add(new Segment("Master", masterColor, [.. detail]));
+            segments.Add(new Segment("Master", masterColor, [.. detail],
+                                     Blinks: boygroup.RestartPending));
         }
         else if (boygroup.State == BoygroupManager.BoygroupState.Client)
         {
@@ -173,7 +167,15 @@ internal static class ShowControlBarStatus
                                  : boygroup.DeploySummary.Contains("complete", StringComparison.OrdinalIgnoreCase)
                                      ? UiColors.StatusOkay
                                      : UiColors.TextMuted;
-            segments.Add(new Segment("Slave", slaveColor, [.. detail]));
+            segments.Add(new Segment("Slave", slaveColor, [.. detail],
+                                     Blinks: !string.IsNullOrEmpty(boygroup.ErrorText) || boygroup.RestartPending,
+                                     Breathes: slaveColor == UiColors.TextMuted));
+        }
+        else if (UserSettings.Config.BoygroupEnabled)
+        {
+            segments.Add(new Segment("Boygroup", UiColors.TextMuted,
+                                     ["Boygrouping is enabled, but no session is running yet."],
+                                     Breathes: true));
         }
 
         var collab = CollabManager.Instance;
@@ -194,7 +196,8 @@ internal static class ShowControlBarStatus
                 var hostColor = string.IsNullOrEmpty(collab.ErrorText)
                                     ? UiColors.StatusActivated
                                     : UiColors.StatusAttention;
-                segments.Add(new Segment("Host", hostColor, [.. detail]));
+                segments.Add(new Segment("Host", hostColor, [.. detail],
+                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText)));
             }
             else
             {
@@ -215,8 +218,39 @@ internal static class ShowControlBarStatus
                 var joinedColor = string.IsNullOrEmpty(collab.ErrorText)
                                       ? UiColors.StatusOkay
                                       : UiColors.StatusAttention;
-                segments.Add(new Segment("Joined", joinedColor, [.. detail]));
+                segments.Add(new Segment("Joined", joinedColor, [.. detail],
+                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText)));
             }
+        }
+
+        if (collab.State == CollabManager.SessionState.Connecting)
+        {
+            segments.Add(new Segment("Connecting…", UiColors.StatusActivated,
+                                     [
+                                         "Collaboration — Connecting…",
+                                         $"Relay: {collab.RelayEndpoint}",
+                                     ],
+                                     Breathes: true));
+        }
+        else if (UserSettings.Config.CollabEnabled && !collab.IsSessionActive)
+        {
+            segments.Add(new Segment("Collab", UiColors.TextMuted,
+                                     ["Collaboration is enabled, but no session is running yet."],
+                                     Breathes: true));
+        }
+
+        // Remote management: this installation beats a heartbeat to the backend and can be
+        // reached by its owner from anywhere.
+        if (CollabRemote.IsPaired && UserSettings.Config.CollabRemoteAllow && CollabWebLobby.IsConfigured)
+        {
+            var troubled = CollabRemote.InstallationStatus.Contains("Could not reach", StringComparison.Ordinal)
+                               || CollabRemote.InstallationStatus.Contains("disabled", StringComparison.OrdinalIgnoreCase);
+            segments.Add(new Segment("Remote", troubled ? UiColors.StatusAttention : UiColors.StatusControlled,
+                                     [
+                                         "Remote management — paired",
+                                         CollabRemote.InstallationStatus,
+                                     ],
+                                     Blinks: troubled));
         }
 
         return segments;

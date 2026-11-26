@@ -103,7 +103,7 @@ internal static class AppMenuBar
         ImGui.PopStyleVar(3);
     }
 
-    /// <summary>The centered show-control indicator: one short role word per active feature; details on hover.</summary>
+    /// <summary>The centered show-control LEDs: one per active feature, none in plain editor use; details on hover.</summary>
     private static void DrawShowControlStatus()
     {
         ShowControlBarStatus.DrawMenuBarIndicator();
