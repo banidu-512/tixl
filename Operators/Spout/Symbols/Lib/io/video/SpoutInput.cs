@@ -103,6 +103,22 @@ public class SpoutInput : Instance<SpoutInput>
 
     private bool InitializeSpout(string receiverName, bool useWidthAndHeight, uint width, uint height)
     {
+        // The whole operator is D3D11-native: the renderer's device pointer becomes the ID3D11Device
+        // Spout shares textures through, and received textures are adopted into it. The Vulkan backend
+        // reports a zero device pointer and cannot adopt D3D11 textures, so refuse before anything
+        // native happens — walking the broken-device path crashed the editor.
+        if (ResourceManager.Device.NativePointer == IntPtr.Zero)
+        {
+            if (!_backendRefusalLogged)
+            {
+                Log.Warning("Spout needs the Direct3D 11 backend: start the editor with TIXL_BACKEND=d3d11 "
+                          + "(this editor renders on Vulkan).", this);
+                _backendRefusalLogged = true;
+            }
+
+            return false;
+        }
+
         // TODO: combine OpenGL context creation of Spout input and output
         if (!_initialized)
         {
@@ -225,7 +241,11 @@ public class SpoutInput : Instance<SpoutInput>
              * so we call QueryInterface which performs an AddRef
              *           
              */
-            using var senderTexture = new SharpDX.Direct3D11.Texture2D(_spoutDX.SenderTexture.__Instance);
+            var senderInstance = _spoutDX.SenderTexture?.__Instance ?? IntPtr.Zero;
+            if (senderInstance == IntPtr.Zero)
+                return false;
+
+            using var senderTexture = new SharpDX.Direct3D11.Texture2D(senderInstance);
             var description = senderTexture.Description;
             var adopted = ResourceManager.Device.AdoptTexture(senderTexture.NativePointer,
                                                               new T3.Graphics.Compat.Texture2DDescription
@@ -362,6 +382,7 @@ public class SpoutInput : Instance<SpoutInput>
     private static ID3D11Device _device; // Direct3D11 device
 
     private SpoutDX.SpoutDX _spoutDX; // spout object supporting DirectX
+    private bool _backendRefusalLogged; // the Vulkan refusal warns once per instance
     private static bool _adapterSet; // was adapter set to sender's adapter?
     private string _receiverName; // name of our spout receiver
     private uint _width; // current width of our receiver
