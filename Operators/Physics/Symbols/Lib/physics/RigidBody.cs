@@ -49,7 +49,7 @@ internal sealed class RigidBody : Instance<RigidBody>
         var kind = (PhysicsBodyKind)Kind.GetValue(context);
         var points = Points.GetValue(context) as StructuredList<Point>;
         var hasPoints = points != null && points.NumElements > 0;
-        var geometry = Geometry.GetValue(context);
+        var geometry = MeshGeometryInterop.ToMeshGeometry(Geometry.GetValue(context));
         var hasGeometry = geometry != null && geometry.FaceCount > 0;
 
         var mergeParts = hasPoints || (GeometryPieces)Pieces.GetValue(context) == GeometryPieces.WholeObject;
@@ -331,7 +331,7 @@ internal sealed class RigidBody : Instance<RigidBody>
     public readonly InputSlot<StructuredList> Points = new();
 
     [Input(Guid = "7c155391-9271-4678-95b2-052795115586")]
-    public readonly InputSlot<MeshGeometry> Geometry = new();
+    public readonly InputSlot<Geometry> Geometry = new();
 
     [Input(Guid = "5f6cc54b-9221-42b9-87d7-a0f9669c64b2", MappedType = typeof(PhysicsShapeType))]
     public readonly InputSlot<int> Shape = new((int)PhysicsShapeType.Auto);

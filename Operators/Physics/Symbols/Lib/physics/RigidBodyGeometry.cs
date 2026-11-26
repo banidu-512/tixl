@@ -10,7 +10,7 @@ namespace Lib.physics;
 internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
 {
     [Output(Guid = "27dd76aa-73b8-4a36-97d5-f6a10b334f48", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
-    public readonly Slot<MeshGeometry> Result = new();
+    public readonly Slot<Geometry> Result = new();
 
     [Output(Guid = "d1e9cddf-c53f-4380-afbd-2ac91a0304bc", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<int> Count = new();
@@ -55,7 +55,7 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
         {
             if (worldPoints != null && _bodies.Count > 0)
             {
-                if (_hasStamp && staticStamp == _staticStamp && Result.Value == _output && !PosesChanged())
+                if (_hasStamp && staticStamp == _staticStamp && Result.Value == _convertedOutput && !PosesChanged())
                 {
                     // Nothing that feeds the pose changed since the last build - bodies that are awake
                     // but quiet publish poses that wander in the last float bits. Keeping the built
@@ -89,7 +89,16 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
             _hasLoggedError = true;
         }
 
-        Result.Value = count > 0 ? _output : null;
+        if (count > 0)
+        {
+            _convertedOutput = MeshGeometryInterop.ToGeometry(_output);
+            Result.Value = _convertedOutput;
+        }
+        else
+        {
+            _convertedOutput = null;
+            Result.Value = null;
+        }
         Result.DirtyFlag.Invalidate();
         Count.Value = count;
         Count.DirtyFlag.Invalidate();
@@ -221,6 +230,7 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
         || MathF.Abs(a.Z - b.Z) > PoseTolerance || MathF.Abs(a.W - b.W) > PoseTolerance;
 
     private readonly MeshGeometry _output = new();
+    private Geometry _convertedOutput;
     private readonly List<PhysicsBody> _bodies = new();
     private readonly List<PhysicsGeometry.PosedBody> _scratch = new();
     private bool _hasLoggedError;

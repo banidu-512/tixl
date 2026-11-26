@@ -13,7 +13,7 @@ namespace Lib.geometry;
 internal sealed class MeshToGeometry : Instance<MeshToGeometry>
 {
     [Output(Guid = "8fe1e5eb-c3f4-4d5e-a869-c9e6725ec7fc")]
-    public readonly Slot<MeshGeometry> Result = new();
+    public readonly Slot<Geometry> Result = new();
 
     public MeshToGeometry()
     {
@@ -50,7 +50,7 @@ internal sealed class MeshToGeometry : Instance<MeshToGeometry>
             }
 
             _hasWarned = false;
-            Result.Value = _output;
+            Result.Value = MeshGeometryInterop.ToGeometry(_output);
         }
         catch (Exception e)
         {

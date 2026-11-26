@@ -11,7 +11,7 @@ namespace Lib.geometry;
 internal sealed class SdfPointsToGeometry : Instance<SdfPointsToGeometry>
 {
     [Output(Guid = "85944599-8077-465d-afff-3b38ee7d9b34")]
-    public readonly Slot<MeshGeometry> Result = new();
+    public readonly Slot<Geometry> Result = new();
 
     private enum Sources
     {
@@ -49,7 +49,7 @@ internal sealed class SdfPointsToGeometry : Instance<SdfPointsToGeometry>
         {
             var grid = SdfSamples.ToGrid(points.TypedElements, voxelSize, useF2);
             var geometry = grid == null ? null : T3.Core.DataTypes.Volume.VolumeToMesh.Extract(grid, float.IsFinite(isovalue) ? isovalue : 0f);
-            Result.Value = geometry != null && geometry.FaceCount > 0 ? geometry : null;
+            Result.Value = geometry != null && geometry.FaceCount > 0 ? MeshGeometryInterop.ToGeometry(geometry) : null;
             _lastError = null;
         }
         catch (Exception e)

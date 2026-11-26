@@ -19,7 +19,7 @@ internal sealed class VolumeToMesh : Instance<VolumeToMesh>
     private readonly record struct Key(VdbVolume Volume, float Isovalue);
 
     [Output(Guid = "362c33b2-88c6-537e-ad87-035c85afd29d")]
-    public readonly Slot<MeshGeometry> Geometry = new();
+    public readonly Slot<Geometry> Geometry = new();
 
     public VolumeToMesh()
     {
@@ -44,7 +44,7 @@ internal sealed class VolumeToMesh : Instance<VolumeToMesh>
         switch (_job.Poll(context, key, out var result))
         {
             case BackgroundJobOutcome.Ready:
-                Geometry.Value = result;
+                Geometry.Value = MeshGeometryInterop.ToGeometry(result);
                 break;
             case BackgroundJobOutcome.Failed:
                 Geometry.Value = null;

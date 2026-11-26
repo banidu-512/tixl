@@ -44,7 +44,7 @@ internal sealed class VolumeFromMesh : Instance<VolumeFromMesh>
 
     private void Update(EvaluationContext context)
     {
-        var mesh = Geometry.GetValue(context);
+        var mesh = MeshGeometryInterop.ToMeshGeometry(Geometry.GetValue(context));
         var voxelSize = VoxelSize.GetValue(context);
         var bandWidth = (int)BandWidth.GetValue(context);
         var mode = (VolumeModes)Mode.GetValue(context);
@@ -89,7 +89,7 @@ internal sealed class VolumeFromMesh : Instance<VolumeFromMesh>
     private readonly BackgroundJob<Key, VdbVolume> _job;
 
     [Input(Guid = "e4c8434c-5d4a-57b7-996e-5006785e8cf8")]
-    public readonly InputSlot<MeshGeometry> Geometry = new();
+    public readonly InputSlot<Geometry> Geometry = new();
 
     [Input(Guid = "5dc83de1-24e8-52c8-9ef4-2ad2aafab51f")]
     public readonly InputSlot<float> VoxelSize = new();
