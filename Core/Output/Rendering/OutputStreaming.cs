@@ -70,8 +70,12 @@ public static class OutputStreaming
                 _senders[stream.Id] = slot;
             }
 
-            slot.Sender.Configure(stream.ToSettings());
-            var composite = OutputCompositor.RenderOutput(output.Id);
+            var settings = stream.ToSettings();
+            slot.Sender.Configure(settings);
+
+            // An alpha-carrying stream needs the output's coverage, which the opaque preview composite doesn't
+            // keep. Both are memoised per frame, so the content is pulled once either way.
+            var composite = OutputCompositor.RenderOutput(output.Id, settings.EnableAlpha);
             if (composite == null)
             {
                 _lastOutcome[stream.Id] = $"nothing to send: output \"{output.Name}\" has no composite (no active send op routed to it)";

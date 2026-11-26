@@ -23,6 +23,7 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
     private readonly ConnectionSettings _connectionSettings = new();
     private readonly object _dataLock = new();
     private readonly object _connectionLock = new();
+    private readonly object _senderLock = new();
     private bool _wasSendingLastFrame;
     private string? _lastErrorMessage;
     private IStatusProvider.StatusLevel _lastStatusLevel = IStatusProvider.StatusLevel.Notice;
@@ -121,7 +122,7 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
         else if (!discoverSources && _isDiscovering) StopSacnDiscovery();
 
         var enableSending = SendTrigger.GetValue(context);
-        if (enableSending != _wasSendingLastFrame)
+        if (enableSending != _wasSendingLastFrame || (enableSending && _senderThread is { IsAlive: false }))
         {
             if (enableSending) StartSenderThread();
             else StopSenderThread();
@@ -222,22 +223,32 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
     #region Sender Thread Management and Loop
     private void StartSenderThread()
     {
-        if (_senderThread != null) return;
-        _senderCts = new CancellationTokenSource();
-        _senderThread = new Thread(() => SenderLoop(_senderCts.Token))
+        lock (_senderLock)
         {
-            IsBackground = true, Name = "sACNSender", Priority = ThreadPriority.AboveNormal
-        };
-        _senderThread.Start();
+            if (_senderThread is { IsAlive: true }) return;
+            _senderCts?.Dispose();
+            _senderCts = new CancellationTokenSource();
+            var token = _senderCts.Token;
+            _senderThread = new Thread(() => SenderLoop(token))
+            {
+                IsBackground = true, Name = "sACNSender", Priority = ThreadPriority.AboveNormal
+            };
+            _senderThread.Start();
+        }
     }
 
     private void StopSenderThread()
     {
-        if (_senderThread == null) return;
-        _senderCts?.Cancel();
-        if (_senderThread.Join(500)) _senderCts?.Dispose();
-        _senderCts = null;
-        _senderThread = null;
+        lock (_senderLock)
+        {
+            if (_senderThread == null) return;
+            _senderCts?.Cancel();
+            // Retain ownership after a timeout so a replacement cannot share the packet buffer.
+            if (!_senderThread.Join(500)) return;
+            _senderCts?.Dispose();
+            _senderCts = null;
+            _senderThread = null;
+        }
     }
 
     private void SenderLoop(CancellationToken token)
@@ -266,7 +277,7 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
                 if (optionsCopy.MaxFps > 0)
                 {
                     if (!stopwatch.IsRunning) stopwatch.Start();
-                    while (true)
+                    while (!token.IsCancellationRequested)
                     {
                         long now = stopwatch.ElapsedTicks;
                         if (now >= nextFrameTimeTicks)
@@ -278,6 +289,12 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
                         if (nextFrameTimeTicks - now > Stopwatch.Frequency / 1000) Thread.Sleep(1);
                         else Thread.SpinWait(10);
                     }
+                }
+
+                if (token.IsCancellationRequested)
+                {
+                    _frameDataPool.Add(frameData);
+                    break;
                 }
 
                 Socket? currentSocket;
@@ -341,7 +358,7 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
                 // Return native block memory to pool
                 _frameDataPool.Add(frameData);
 
-                if (optionsCopy.EnableSync) SendSacnSync(currentSocket, optionsCopy.SyncUniverse, syncSequenceNumber++);
+                if (optionsCopy.EnableSync && !token.IsCancellationRequested) SendSacnSync(currentSocket, optionsCopy.SyncUniverse, syncSequenceNumber++);
             }
             catch (ThreadAbortException) { break; }
             catch (Exception)

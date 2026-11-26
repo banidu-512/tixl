@@ -24,6 +24,7 @@ namespace Lib.io.dmx
         private readonly T3.Core.Show.LocalAdapterResolver _adapterResolver = new();
         private readonly object _dataLock = new();
         private readonly object _connectionLock = new();
+        private readonly object _senderLock = new();
         private readonly ConcurrentDictionary<string, string> _discoveredNodes = new();
         private readonly ConcurrentDictionary<int, IPEndPoint> _universeRoutingTable = new();
         private readonly byte[] _packetBuffer = new byte[18 + 512];
@@ -128,7 +129,7 @@ namespace Lib.io.dmx
             else if (!discoverNodes && _isPolling) StopArtPolling();
 
             var enableSending = SendTrigger.GetValue(context);
-            if (enableSending != _wasSendingLastFrame)
+            if (enableSending != _wasSendingLastFrame || (enableSending && _senderThread is { IsAlive: false }))
             {
                 if (enableSending) StartSenderThread();
                 else StopSenderThread();
@@ -161,8 +162,6 @@ namespace Lib.io.dmx
                 }
             }
 
-            SetStatus("Connected and sending.", IStatusProvider.StatusLevel.Success);
-
             var inputValueLists = InputsValues.GetCollectedTypedInputs();
 
             // Evaluate each input once: an Animated upstream output can change length between two evaluations,
@@ -177,7 +176,12 @@ namespace Lib.io.dmx
                 if (buf != null) totalChannels += buf.Count;
             }
 
-            if (totalChannels == 0) return;
+            if (totalChannels == 0)
+            {
+                _complainedOnce = false;
+                SetStatus("Connected and sending.", IStatusProvider.StatusLevel.Success);
+                return;
+            }
 
             var universeChannels = UniverseChannels.GetValue(context);
             int nextUniverse = 1;
@@ -209,15 +213,32 @@ namespace Lib.io.dmx
             var frameData = RentFrameData(totalChannels, inputValueLists.Count);
             frameData.MappingCount = 0;
             int currentOffset = 0;
+            var hasInvalidUniverse = false;
 
             for (int i = 0; i < inputValueLists.Count; i++)
             {
                 var buf = inputBuffers[i];
                 if (buf == null || buf.Count == 0) continue;
+                var startUniverse = universeChannels[i];
+                var lastUniverse = (long)startUniverse + (buf.Count - 1) / 512;
+                if (startUniverse < 0 || lastUniverse > MaxUniverse)
+                {
+                    hasInvalidUniverse = true;
+                    if (!_complainedOnce)
+                    {
+                        Log.Warning($"Art-Net input index {i}: universe range {startUniverse}–{lastUniverse} is outside 0–{MaxUniverse}.", this);
+                        _complainedOnce = true;
+                    }
+                    if (startUniverse < 0 || startUniverse > MaxUniverse)
+                        continue;
+                }
                 buf.CopyTo(frameData.Buffer, currentOffset);
-                frameData.Mappings[frameData.MappingCount++] = new InputMapping { Input = i, Offset = currentOffset, Count = buf.Count, StartUniverse = universeChannels[i] };
+                frameData.Mappings[frameData.MappingCount++] = new InputMapping { Offset = currentOffset, Count = buf.Count, StartUniverse = startUniverse };
                 currentOffset += buf.Count;
             }
+            _complainedOnce = hasInvalidUniverse;
+            SetStatus(hasInvalidUniverse ? "Invalid universe addressing; some data is not sent." : "Connected and sending.",
+                      hasInvalidUniverse ? IStatusProvider.StatusLevel.Warning : IStatusProvider.StatusLevel.Success);
 
             ReportUniverseLayout(frameData);
 
@@ -341,22 +362,29 @@ namespace Lib.io.dmx
         #region Sender Thread
         private void StartSenderThread()
         {
-            if (_senderThread != null) return;
-            // The token is captured here: the thread may start after Stop has already cleared the field.
-            var cts = new CancellationTokenSource();
-            _senderCts = cts;
-            var token = cts.Token;
-            _senderThread = new Thread(() => SenderLoop(token)) { IsBackground = true, Name = "ArtNetSender", Priority = ThreadPriority.AboveNormal };
-            _senderThread.Start();
+            lock (_senderLock)
+            {
+                if (_senderThread is { IsAlive: true }) return;
+                _senderCts?.Dispose();
+                _senderCts = new CancellationTokenSource();
+                var token = _senderCts.Token;
+                _senderThread = new Thread(() => SenderLoop(token)) { IsBackground = true, Name = "ArtNetSender", Priority = ThreadPriority.AboveNormal };
+                _senderThread.Start();
+            }
         }
 
         private void StopSenderThread()
         {
-            if (_senderThread == null) return;
-            _senderCts?.Cancel();
-            if (_senderThread.Join(500)) _senderCts?.Dispose();
-            _senderCts = null;
-            _senderThread = null;
+            lock (_senderLock)
+            {
+                if (_senderThread == null) return;
+                _senderCts?.Cancel();
+                // Retain ownership after a timeout so a replacement cannot share the packet buffer.
+                if (!_senderThread.Join(500)) return;
+                _senderCts?.Dispose();
+                _senderCts = null;
+                _senderThread = null;
+            }
         }
 
         private void SenderLoop(CancellationToken token)
@@ -387,7 +415,7 @@ namespace Lib.io.dmx
                     if (maxFpsCopy > 0)
                     {
                         if (!stopwatch.IsRunning) stopwatch.Start();
-                        while (true)
+                        while (!token.IsCancellationRequested)
                         {
                             long now = stopwatch.ElapsedTicks;
                             if (now >= nextFrameTimeTicks)
@@ -399,6 +427,12 @@ namespace Lib.io.dmx
                             if (nextFrameTimeTicks - now > Stopwatch.Frequency / 1000) Thread.Sleep(1);
                             else Thread.Yield();
                         }
+                    }
+
+                    if (token.IsCancellationRequested)
+                    {
+                        _frameDataPool.Add(frameData);
+                        break;
                     }
 
                     Socket? currentSocket;
@@ -427,6 +461,7 @@ namespace Lib.io.dmx
                         while (remainingChannels > 0)
                         {
                             if (token.IsCancellationRequested) break;
+                            if (currentUniverse > MaxUniverse) break;
 
                             // Art-Net port addresses are 15 bit; anything else cannot be addressed or sequenced.
                             if ((uint)currentUniverse > 0x7FFF) break;
@@ -743,5 +778,6 @@ namespace Lib.io.dmx
         [Input(Guid = "6F5C4B3A-2E1D-4F9C-8A7B-3D2E1F0C9B8A")] public readonly InputSlot<int> MaxFps = new(60);
         [Input(Guid = "D0E1F2A3-B4C5-4678-9012-3456789ABCDE")] public readonly InputSlot<bool> PrintToLog = new();
         #endregion
+        private bool _complainedOnce;
     }
 }

@@ -229,28 +229,6 @@ internal static class TimeClipItem
             }
         }
 
-        // Remap source curves into the ruler — hidden for media clips (too distracting next to their content).
-        if (!isMediaClip && isSelected && timeRemapped && attr.LayerContext.ClipSelection.Count == 1)
-        {
-            var estimatedRulerHeight = 40;
-            var verticalOffset = ImGui.GetWindowPos().Y  + estimatedRulerHeight - position.Y - ClipArea.LayerHeight;
-            var horizontalOffset = attr.LayerContext.TimeCanvas.TransformDirection(new Vector2(timeClip.SourceRange.Start - timeClip.TimeRange.Start, 0)).X;
-            var startPosition = position;
-            attr.DrawList.AddBezierCubic(startPosition,
-                                         startPosition + new Vector2(0, verticalOffset),
-                                         startPosition + new Vector2(horizontalOffset, 0),
-                                         startPosition + new Vector2(horizontalOffset, verticalOffset),
-                                         _timeRemappingColor, 1);
-
-            horizontalOffset = attr.LayerContext.TimeCanvas.TransformDirection(new Vector2(timeClip.SourceRange.End - timeClip.TimeRange.End, 0)).X;
-            var endPosition = position + new Vector2(clipSize.X, 0);
-            attr.DrawList.AddBezierCubic(endPosition,
-                                         endPosition + new Vector2(0, verticalOffset),
-                                         endPosition + new Vector2(horizontalOffset, 0),
-                                         endPosition + new Vector2(horizontalOffset, verticalOffset),
-                                         _timeRemappingColor, 1);
-        }
-
         // Interaction and dragging
         ImGui.SetCursorScreenPos(showSizeHandles ? (position + new Vector2(HandleWidth, 0)) : position);
 
@@ -323,13 +301,6 @@ internal static class TimeClipItem
             FrameStats.AddHoveredId(symbolChildUi.Id);
         }
 
-        var notClickingOrDragging = !ImGui.IsItemActive() && !ImGui.IsMouseDragging(ImGuiMouseButton.Left);
-        if (notClickingOrDragging && attr.MoveClipsCommand != null)
-        {
-            // Store values and nullify command
-            attr.LayerContext.TimeCanvas.CompleteDragCommand();
-        }
-
         if (wasClickedDown)
         {
             FitViewToSelectionHandling.FitViewToSelection();
@@ -382,17 +353,7 @@ internal static class TimeClipItem
         }
 
         if (aHandleClicked)
-        {
             TrimEdgePreview.End(attr.LayerContext.TimeCanvas.Playback);
-            attr.LayerContext.TimeCanvas.CompleteDragCommand();
-
-            if (attr.MoveClipsCommand != null)
-            {
-                attr.MoveClipsCommand.StoreCurrentValues();
-                UndoRedoStack.Add(attr.MoveClipsCommand);
-                attr.MoveClipsCommand = null;
-            }
-        }
 
         ImGui.PopID();
     }
@@ -434,7 +395,15 @@ internal static class TimeClipItem
         }
         if (!isActive && !isDeactivated )
             return;
-        
+
+        // The drag is committed as a single undo step on release, never while the mouse is still held.
+        if (isDeactivated && TimeClipInteractions.IsDraggingClips)
+        {
+            TrimEdgePreview.End(attr.LayerContext.TimeCanvas.Playback);
+            attr.LayerContext.TimeCanvas.CompleteDragCommand();
+            return;
+        }
+
         var wasClickRelease = isDeactivated && ImGui.GetMouseDragDelta().Length() < UserSettings.Config.ClickThreshold;
         if (wasClickRelease)
         {
@@ -464,7 +433,7 @@ internal static class TimeClipItem
         var mousePos = ImGui.GetIO().MousePos;
         var currentDragTime = attr.LayerContext.TimeCanvas.InverseTransformX(mousePos.X);
         
-        if (attr.MoveClipsCommand == null)
+        if (ImGui.IsItemActivated())
         {
             if (!isSelected)
             {
@@ -490,11 +459,14 @@ internal static class TimeClipItem
             _dragStartMouseTime = currentDragTime;
             _originalDraggedClipStart = timeClip.TimeRange.Start;
             _lastAppliedDeltaTime = 0;
-            attr.LayerContext.TimeCanvas.StartDragCommand(attr.CompositionOp.Symbol.Id);
         }
         
         if (!ImGui.IsMouseDragging(0, UserSettings.Config.ClickThreshold))
             return;
+
+        // Started only once the mouse has moved, so a plain click leaves no undo entry.
+        if (!TimeClipInteractions.IsDraggingClips)
+            attr.LayerContext.TimeCanvas.StartDragCommand(attr.CompositionOp.Symbol.Id);
 
         // A drag locked to moving between layers keeps its time, so scrolling would carry the clip out of view.
         if (mode != HandleDragMode.Body || !_isTimeLockedByVerticalDrag)
@@ -822,7 +794,6 @@ internal static class TimeClipItem
     private static double _dragStartMouseTime;
     private static double _originalDraggedClipStart;
     private static double _lastAppliedDeltaTime;
-    private static readonly Color _timeRemappingColor = UiColors.StatusAnimated.Fade(0.25f);
     private static float _posPosYOnDragStart;
     private static float _posXOnDragStart;
     private static bool _isDragAxisDecided;

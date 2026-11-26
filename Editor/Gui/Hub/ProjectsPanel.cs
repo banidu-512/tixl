@@ -386,7 +386,6 @@ internal static class ProjectsPanel
 
         var min = ImGui.GetItemRectMin();
         var max = ImGui.GetItemRectMax();
-        var cursorAfterRow = ImGui.GetCursorScreenPos();
         dl.AddRectFilled(min, max, backgroundColor, 6);
 
         var padding = 3f * T3Ui.UiScaleFactor;

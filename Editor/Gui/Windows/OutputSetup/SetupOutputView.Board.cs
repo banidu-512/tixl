@@ -233,8 +233,7 @@ internal sealed partial class SetupOutputView
             Texture2D? composite = null;
             var isLaser = output.Kind == OutputDefinition.Kinds.Laser;
             if (!isLaser)
-                composite = OutputCompositor.RenderPreview(output.Id);
-
+                composite = OutputCompositor.RenderPreview(output.Id, Plugs.StreamsAlpha(machineConfig, output.Id));
             var srv = composite is { IsDisposed: false } ? SrvManager.GetSrvForTexture(composite) : null;
             DrawBoardCard(setup, selection, dl, SetupEntityKinds.Output, output.Id, min, max,
                           SetupLabels.OutputLabel(output), BoardMeta(output.Id), srv, true);

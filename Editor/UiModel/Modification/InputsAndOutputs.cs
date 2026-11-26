@@ -11,11 +11,12 @@ using GraphUtils = T3.Editor.UiModel.Helpers.GraphUtils;
 
 namespace T3.Editor.UiModel.Modification;
 
-internal static class InputsAndOutputs
+internal static partial class InputsAndOutputs
 {
-    public static bool RemoveInputsAndOutputsFromSymbol(Guid[] inputIdsToRemove, Guid[] outputIdsToRemove, Symbol symbol)
+    /// <param name="nestedEnumToRemove">An enum copied into the class by <see cref="AddInputToSymbol(Guid,string,bool,Type,Symbol,Type?,out string?)"/>.</param>
+    public static bool RemoveInputsAndOutputsFromSymbol(Guid[] inputIdsToRemove, Guid[] outputIdsToRemove, Symbol symbol, string? nestedEnumToRemove = null)
     {
-        if (inputIdsToRemove.Length == 0 && outputIdsToRemove.Length == 0)
+        if (inputIdsToRemove.Length == 0 && outputIdsToRemove.Length == 0 && nestedEnumToRemove == null)
             return true;
         
         var syntaxTree = GraphUtils.GetSyntaxTree(symbol);
@@ -38,6 +39,9 @@ internal static class InputsAndOutputs
             if (!TryRemoveNodesByIdFromTree(outputIdsToRemove, root, out root))
                 return false;
         }
+
+        if (nestedEnumToRemove != null)
+            root = RemoveNestedEnum(root, symbol.Name, nestedEnumToRemove);
 
         var newSource = root.GetText().ToString();
         Log.Debug(newSource);
@@ -176,6 +180,21 @@ internal static class InputsAndOutputs
 
     public static bool AddInputToSymbol(Guid inputId, string inputName, bool multiInput, Type inputType, Symbol symbol)
     {
+        return AddInputToSymbol(inputId, inputName, multiInput, inputType, symbol, null, out _);
+    }
+
+    /// <summary>
+    /// Adds an input to the symbol's source and recompiles it.
+    /// </summary>
+    /// <param name="mappedEnumType">
+    /// Shows an int input as an enum dropdown. The attribute references the enum if the symbol's source can reach it,
+    /// otherwise a copy is added to the class. If that doesn't compile, the input is added without it.
+    /// </param>
+    /// <param name="copiedEnumName">The enum added to the class, so undo can remove it again.</param>
+    public static bool AddInputToSymbol(Guid inputId, string inputName, bool multiInput, Type inputType, Symbol symbol,
+                                        Type? mappedEnumType, out string? copiedEnumName)
+    {
+        copiedEnumName = null;
         var syntaxTree = GraphUtils.GetSyntaxTree(symbol);
         if (syntaxTree == null)
         {
@@ -184,7 +203,31 @@ internal static class InputsAndOutputs
         }
 
         var root = syntaxTree.GetRoot();
+        if (!TryBuildSourceWithInput(root, inputId, inputName, multiInput, inputType, symbol, null, null, out var plainSource))
+            return false;
 
+        if (mappedEnumType is { IsEnum: true } && inputType == typeof(int) && !multiInput
+            && TryGetMappedTypeReference(mappedEnumType, symbol, inputName, root.ToFullString(), out var typeReference, out var enumCopy)
+            && TryBuildSourceWithInput(root, inputId, inputName, multiInput, inputType, symbol, typeReference, enumCopy, out var mappedSource)
+            && !HasSyntaxErrors(mappedSource))
+        {
+            if (EditableSymbolProject.RecompileSymbol(symbol, mappedSource, false, out var reason, showFailureDialog: false))
+            {
+                copiedEnumName = enumCopy != null ? typeReference : null;
+                return true;
+            }
+
+            Log.Warning($"Adding '{inputName}' without enum {mappedEnumType.Name}, because the source didn't compile: {reason}");
+        }
+
+        return EditableSymbolProject.RecompileSymbol(symbol, plainSource, false, out _);
+    }
+
+    private static bool TryBuildSourceWithInput(SyntaxNode root, Guid inputId, string inputName, bool multiInput, Type inputType, Symbol symbol,
+                                                string? mappedTypeReference, MemberDeclarationSyntax? enumCopy,
+                                                [NotNullWhen(true)] out string? newSource)
+    {
+        newSource = null;
         var inputNodeFinder = new InputNodeByTypeFinder();
         root = inputNodeFinder.Visit(root);
 
@@ -204,7 +247,8 @@ internal static class InputsAndOutputs
             @namespace = String.Empty;
         else
             @namespace += ".";
-        var attributeString = "\n        [Input(Guid = \"" + inputId + "\")]\n";
+        var mappedTypeArgument = mappedTypeReference == null ? string.Empty : $", MappedType = typeof({mappedTypeReference})";
+        var attributeString = "\n        [Input(Guid = \"" + inputId + "\"" + mappedTypeArgument + ")]\n";
         var typeName = TypeNameRegistry.Entries[inputType];
         var slotString = (multiInput ? "MultiInputSlot<" : "InputSlot<") + @namespace + typeName + ">";
         var inputString = "        public readonly " + slotString + " " + inputName + " = new " + slotString + "();\n";
@@ -234,10 +278,20 @@ internal static class InputsAndOutputs
             return false;
         }
 
-        var newSource = root.GetText().ToString();
-        Log.Debug(newSource);
+        if (enumCopy != null)
+        {
+            var classFinder = new ClassDeclarationFinder(symbol.Name);
+            classFinder.Visit(root);
+            if (classFinder.ClassDeclarationNode == null)
+                return false;
 
-        return EditableSymbolProject.RecompileSymbol(symbol, newSource, false, out _);
+            var classNode = classFinder.ClassDeclarationNode;
+            root = root.ReplaceNode(classNode, classNode.WithMembers(classNode.Members.Insert(0, enumCopy)));
+        }
+
+        newSource = root.GetText().ToString();
+        Log.Debug(newSource);
+        return true;
     }
 
     // todo - factor out common code between AddInputToSymbol and AddOutputToSymbol
