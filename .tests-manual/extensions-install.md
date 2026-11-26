@@ -66,6 +66,25 @@ Click **Install from File...** and pick a `.nupkg` of an extension, then **Resta
 - Before the restart the row shows *Will be installed on restart*.
 - Picking a Windows-only extension on Linux or macOS shows *... is built for win-x64, not for linux-x64* instead.
 
+## Step: Package feeds
+
+**Setup:**
+A folder with one or more `.nupkg` from `Installer/pack-extensions.py`. For remote feeds the
+`tixl-<major.minor>` compatibility tag is required (folder feeds trust their folder); build the packs with the
+updated packer so the tag is present.
+
+**Action:**
+In Settings → Extensions, under **Package feeds**, type the folder path into the input and click **Add feed**, or
+start TiXL with `TIXL_NUGET_FEEDS=<folder>`; restart TiXL, open Settings → Extensions.
+
+**Expected:**
+- The page lists the pack with the folder name as source label, e.g. `ext · MIT · v4.4.0.11`, and a checkbox.
+- Installing it works like a release-index extension: download (folder copy), staging, restart, *Installed*.
+- A remote feed address that is not reachable shows a muted per-source error line (`<host>: ...`) and the rest of
+  the page works.
+- Removing the feed removes its entries on the next reload; already-installed ones stay listed (file-installed
+  style) so they can be uninstalled.
+
 ## Step: No extensions published
 
 **Action:**

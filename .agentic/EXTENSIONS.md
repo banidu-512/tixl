@@ -18,6 +18,20 @@ version is `.help/docs/contributing/WritingExtensions.md`. Read `AGENT_INSTRUCTI
 - References: `Operators/AbletonLink/` (smallest, native library + GPL), `Operators/Ndi/` (NuGet + native runtime),
   `Operators/Mediapipe/` (models, NuGet with natives).
 
+## Package feeds
+
+Besides the release index, Settings → Extensions reads NuGet v3 feeds: nuget.org is built in, users add their own
+feeds (service index URL or local folder) in Settings, and `TIXL_NUGET_FEEDS` adds more for a session
+(`;`-separated). The listing contract for feed packages:
+
+- `packageType` `TixlOperatorPackage` (the installer validates it again at staging).
+- A `tixl-{major}.{minor}` tag matching the running editor (`tixl-4.4` for 4.4.x); the packer writes it from the
+  TixlVersion automatically. The tag is per-package (latest version), so when a package updates for a new editor
+  minor it disappears from older editors' feeds — the release index remains the canonical source for them.
+- Latest stable version wins; prereleases are skipped. Remote feeds need a search resource (nuget.org-style);
+  folder feeds are enumerated from their .nupkg files. Authenticated feeds are not supported (401/403 show a
+  per-source notice).
+
 ## Procedure for splitting a large contribution
 
 Work in this order and **stop for the user's confirmation after steps 1 and 2.**

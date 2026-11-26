@@ -11,6 +11,7 @@
 
     <ItemGroup>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.8.1" />
+        <PackageReference Include="NuGet.Protocol" Version="7.6.0" />
         <PackageReference Include="xunit" Version="2.9.3" />
         <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
           <PrivateAssets>all</PrivateAssets>
@@ -42,6 +43,15 @@
         <Compile Include="..\Operators\Lib\Utils\LaserProjection.cs" Link="LaserProjection.cs" />
         <!-- Self-contained laser vectorizer: compiled in so its CPU pipeline is tested without loading the operator package. -->
         <Compile Include="..\Operators\Lib\Utils\LaserVectorize.cs" Link="LaserVectorize.cs" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <!-- The extension catalog and its NuGet feed access have no ImGui dependency, so their pure logic is tested
+             as linked source: merge precedence, compatibility tags, version selection, feed JSON parsing. -->
+        <Compile Include="..\Editor\ExtensionPackages\ExtensionCatalog.cs" Link="ExtensionPackages/ExtensionCatalog.cs" />
+        <Compile Include="..\Editor\ExtensionPackages\InstalledExtensions.cs" Link="ExtensionPackages/InstalledExtensions.cs" />
+        <Compile Include="..\Editor\ExtensionPackages\FeedSettings.cs" Link="ExtensionPackages/FeedSettings.cs" />
+        <Compile Include="..\Editor\ExtensionPackages\NuGetFeedCatalog.cs" Link="ExtensionPackages/NuGetFeedCatalog.cs" />
     </ItemGroup>
 
     <ItemGroup>

@@ -49,7 +49,7 @@ def main() -> int:
         package_id = f"TiXL.{name}"
         file_name = f"{package_id}.{arguments.version}.nupkg"
         path = os.path.join(arguments.output, file_name)
-        write_package(path, package_id, arguments.version, properties, build_output)
+        write_package(path, package_id, arguments.version, properties, build_output, compat_tag(arguments.version))
         with open(path, "rb") as file:
             sha256 = hashlib.sha256(file.read()).hexdigest()
 
@@ -72,7 +72,14 @@ def main() -> int:
     return 0
 
 
-def write_package(path, package_id, version, properties, build_output):
+def compat_tag(version):
+    """The feed-discovery tag for the editor version (tixl-4.4 for 4.4.0.11), per the Settings -> Extensions
+    feed contract: nuget feeds list packages declaring packageType TixlOperatorPackage and this tag."""
+    match = re.match(r"(\d+)\.(\d+)", version)
+    return f"tixl-{match.group(1)}.{match.group(2)}" if match else ""
+
+
+def write_package(path, package_id, version, properties, build_output, compat_tag=""):
     files = []
     for directory, _, file_names in os.walk(build_output):
         for file_name in file_names:
@@ -98,7 +105,7 @@ def write_package(path, package_id, version, properties, build_output):
     <description>{escape(properties.get("Description", package_id))}</description>
     {licence_element}
     <projectUrl>https://github.com/tixl3d/tixl</projectUrl>
-    <tags>tixl {escape(properties.get("TixlPlatforms", "").replace(";", " "))}</tags>
+    <tags>tixl {escape(compat_tag)} {escape(properties.get("TixlPlatforms", "").replace(";", " "))}</tags>
     <packageTypes>
       <packageType name="{PACKAGE_TYPE}" />
     </packageTypes>

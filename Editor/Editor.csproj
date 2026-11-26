@@ -74,6 +74,7 @@
         <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" Version="5.6.0" />
         <PackageReference Include="Microsoft.CodeAnalysis.Workspaces.Common" Version="5.6.0" />
         <PackageReference Include="MSDF-Sharp" Version="1.0.2" />
+        <PackageReference Include="NuGet.Protocol" Version="7.6.0" />
         <PackageReference Include="Rug.Osc" Version="1.2.5">
             <NoWarn>NU1701</NoWarn>
         </PackageReference>

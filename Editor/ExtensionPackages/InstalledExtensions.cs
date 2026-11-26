@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using T3.Core.Compilation;
+using T3.Core.Logging;
 using T3.Core.Settings;
 
 namespace T3.Editor.ExtensionPackages;
