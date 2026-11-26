@@ -51,6 +51,7 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
         var showColliders = ShowColliders.GetValue(context);
         var staticStamp = StaticStamp(showColliders);
         var count = 0;
+        var rebuilt = false;
         try
         {
             if (worldPoints != null && _bodies.Count > 0)
@@ -70,6 +71,7 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
                     _lastCount = count;
                     _staticStamp = staticStamp;
                     _hasStamp = true;
+                    rebuilt = true;
                 }
             }
             else
@@ -91,8 +93,15 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
 
         if (count > 0)
         {
-            _convertedOutput = MeshGeometryInterop.ToGeometry(_output);
-            Result.Value = _convertedOutput;
+            if (rebuilt)
+            {
+                // Refill in place instead of minting a wrapper per frame: a fresh Geometry identity told
+                // every downstream consumer "new mesh" and recompiled megabytes on each moving frame.
+                // Quiet frames keep the wrapper untouched, so its Version stays the cache key downstream.
+                MeshGeometryInterop.FillGeometry(_output, _outputGeometry);
+                _convertedOutput = _outputGeometry;
+            }
+            Result.Value = _outputGeometry;
         }
         else
         {
@@ -230,6 +239,10 @@ internal sealed class RigidBodyGeometry : Instance<RigidBodyGeometry>
         || MathF.Abs(a.Z - b.Z) > PoseTolerance || MathF.Abs(a.W - b.W) > PoseTolerance;
 
     private readonly MeshGeometry _output = new();
+
+    /** The stable wrapper around <see cref="_output"/>; refilled in place per frame so downstream
+        caches keyed on the geometry's identity survive across frames. */
+    private readonly Geometry _outputGeometry = new();
     private Geometry _convertedOutput;
     private readonly List<PhysicsBody> _bodies = new();
     private readonly List<PhysicsGeometry.PosedBody> _scratch = new();

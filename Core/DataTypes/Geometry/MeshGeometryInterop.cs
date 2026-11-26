@@ -49,6 +49,56 @@ public static class MeshGeometryInterop
     }
 
     /// <summary>
+    /// In-place variant of <see cref="ToGeometry"/> for per-frame publishers: refills an existing
+    /// <see cref="Geometry"/> so its identity stays stable and downstream mesh compilers and GPU uploads
+    /// keep caching instead of rebuilding megabytes every frame. Arrays are reused when lengths match —
+    /// the constant per-face arrays are only refilled when the face count changed — and the attribute set
+    /// is replaced with the source's attribute objects, carried by reference as in <see cref="ToGeometry"/>.
+    /// </summary>
+    public static void FillGeometry(MeshGeometry mesh, Geometry target)
+    {
+        if (mesh == null)
+            return;
+
+        var faceCount = mesh.FaceCount;
+        target.Positions = mesh.Positions;
+        target.PrimitiveVertexOffsets = mesh.FaceCornerOffsets;
+        target.VertexPoints = mesh.CornerPointIndices;
+
+        // Mesh faces are always closed polygons; the constant per-face arrays are refilled only on a
+        // topology change, so a steady mesh costs nothing per frame.
+        if (target.PrimitiveKind.Length != faceCount)
+        {
+            var kinds = new PrimitiveKinds[faceCount];
+            Array.Fill(kinds, PrimitiveKinds.Polygon);
+            target.PrimitiveKind = kinds;
+        }
+
+        if (target.PrimitiveClosed.Length != faceCount)
+        {
+            var closed = new bool[faceCount];
+            Array.Fill(closed, true);
+            target.PrimitiveClosed = closed;
+        }
+
+        var parts = mesh.Parts;
+        if (target.Parts.Length != parts.Length)
+            target.Parts = new PrimitivePart[parts.Length];
+
+        for (var partIndex = 0; partIndex < parts.Length; partIndex++)
+        {
+            var part = parts[partIndex];
+            target.Parts[partIndex] = new PrimitivePart(part.FaceStart, part.FaceCount, part.Pivot, part.Id, part.SeedIndex);
+        }
+
+        target.Attributes.Clear();
+        foreach (var attribute in mesh.Attributes)
+            target.Attributes.Add(attribute);
+
+        target.InvalidateTopologyCaches();
+    }
+
+    /// <summary>
     /// The reverse mapping for graphs where upstream operators feed fork pipelines: polygon primitives become faces.
     /// Curve primitives are skipped (the fork's collision and volume pipelines are polygon-based); when no polygon
     /// remains, null is returned so callers can fall back gracefully.
