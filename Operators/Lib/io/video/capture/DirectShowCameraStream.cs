@@ -1,5 +1,6 @@
 #nullable enable
 using DirectShowLib;
+using System.Threading;
 using T3.SystemUi;
 
 namespace Lib.io.video;
@@ -7,27 +8,108 @@ namespace Lib.io.video;
 /// <summary>
 /// Captures a camera through a DirectShow graph (source → sample grabber → null renderer). Used only for
 /// devices SDL cannot see because they exist only as DirectShow filters: OBS Virtual Camera, Blackmagic
-/// DeckLink, NDI Webcam Input and many older capture cards. The grabber asks for RGB32, so Windows inserts
-/// whatever decoder the device needs (MJPEG, YUY2, NV12...).
+/// DeckLink, NDI Webcam Input and many older capture cards.
+/// <para>
+/// The grabber first asks for RGB32, so Windows inserts whatever decoder the device needs (MJPEG, YUY2,
+/// NV12...). Virtual camera filters agree to that connection but starve it — their frames only flow in
+/// their native format. When no RGB32 frame arrives within a short grace window, the graph is rebuilt
+/// in native mode and the callback converts NV12, YUY2, I420 or RGB24 into RGBA itself, so a virtual
+/// camera costs one grace delay per open instead of a permanently silent stream.
+/// </para>
+/// <para>
+/// Both graphs run without a reference clock: virtual cameras stamp their samples with timestamps a
+/// clocked renderer would schedule seconds apart, and a capture graph with a null renderer has nothing
+/// to present in sync anyway.
+/// </para>
 /// <para>Create and dispose on one thread; frames arrive on DirectShow's streaming thread.</para>
 /// </summary>
 internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
 {
+    private enum PixelFormat
+    {
+        Rgb32,
+        Rgb24,
+        Nv12,
+        Yuy2,
+        I420,
+    }
+
+    // The biCompression FourCCs a media type can carry. 'NV12' 0x3231564E, 'YUY2' 0x32595559, 'I420' 0x30323449.
+    private const int FourCcNv12 = 0x3231564E;
+    private const int FourCcYuy2 = 0x32595559;
+    private const int FourCcI420 = 0x30323449;
+
     public static DirectShowCameraStream? TryOpen(DsDevice device, CameraMode requestedMode, out string? error)
     {
+        error = null;
+
+        // TiXL's RGB32 graph first: hardware cameras deliver on it with zero conversion cost.
         var stream = new DirectShowCameraStream();
+        var rgb32Connected = stream.TryBuildAndRun(device, requestedMode, demandRgb32: true, out var rgb32Error);
+        if (rgb32Connected && WaitForFirstFrame(stream))
+            return stream;
+
+        // No frame within the grace window: a starving RGB32 connection (OBS Virtual Camera and other
+        // virtual cameras) or a failed connect. Rebuild in native mode — the callback converts.
+        stream.Dispose();
+
+        stream = new DirectShowCameraStream();
+        string? nativeError = null;
+        if (!stream.TryBuildAndRun(device, requestedMode, demandRgb32: false, out nativeError))
+        {
+            // The native rebuild failed — devices that only negotiate MJPG have no decoder here, and
+            // virtual devices can refuse a second graph outright. Give the RGB32 connection one last
+            // chance: a camera that starts delivering late beats one that never opens.
+            stream.Dispose();
+
+            stream = new DirectShowCameraStream();
+            if (stream.TryBuildAndRun(device, requestedMode, demandRgb32: true, out _))
+            {
+                Log.Debug($"DirectShow capture: '{device.Name}' kept on its slow RGB32 connection after the native fallback failed ({nativeError}).");
+                WaitForFirstFrame(stream);
+                return stream;
+            }
+
+            stream.Dispose();
+            error = rgb32Connected
+                ? $"the device accepted an RGB32 connection but never delivered a frame, and the native fallback failed ({nativeError})"
+                : nativeError ?? rgb32Error;
+            return null;
+        }
+
+        return stream;
+    }
+
+    /** Polled during the grace window; reads the flag the streaming thread sets under the lock. */
+    private static bool WaitForFirstFrame(DirectShowCameraStream stream)
+    {
+        var startMs = Environment.TickCount64;
+        while (Environment.TickCount64 - startMs < FirstFrameGraceMs)
+        {
+            lock (stream._frameLock)
+            {
+                if (stream._hasNewFrame)
+                    return true;
+            }
+
+            Thread.Sleep(10);
+        }
+
+        return false;
+    }
+
+    private bool TryBuildAndRun(DsDevice device, CameraMode requestedMode, bool demandRgb32, out string? error)
+    {
+        error = null;
         try
         {
-            if (stream.Build(device, requestedMode, out error))
-                return stream;
+            return Build(device, requestedMode, demandRgb32, out error);
         }
         catch (Exception e)
         {
             error = $"DirectShow could not open '{device.Name}': {e.Message}";
+            return false;
         }
-
-        stream.Dispose();
-        return null;
     }
 
     public CameraStreamState State
@@ -124,7 +206,7 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
         return modes;
     }
 
-    private bool Build(DsDevice device, CameraMode requestedMode, out string? error)
+    private bool Build(DsDevice device, CameraMode requestedMode, bool demandRgb32, out string? error)
     {
         error = null;
         _graph = (IFilterGraph2)new FilterGraph();
@@ -138,14 +220,17 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
             TrySelectFormat(requestedMode);
 
         _grabber = (ISampleGrabber)new SampleGrabber();
-        var wantedType = new AMMediaType
-                             {
-                                 majorType = MediaType.Video,
-                                 subType = MediaSubType.RGB32,
-                                 formatType = FormatType.VideoInfo,
-                             };
-        Check(_grabber.SetMediaType(wantedType), "request RGB32 frames");
-        DsUtils.FreeAMMediaType(wantedType);
+        if (demandRgb32)
+        {
+            var wantedType = new AMMediaType
+                                 {
+                                     majorType = MediaType.Video,
+                                     subType = MediaSubType.RGB32,
+                                     formatType = FormatType.VideoInfo,
+                                 };
+            Check(_grabber.SetMediaType(wantedType), "request RGB32 frames");
+            DsUtils.FreeAMMediaType(wantedType);
+        }
         Check(_graph.AddFilter((IBaseFilter)_grabber, "Sample Grabber"), "add the sample grabber");
 
         _nullRenderer = (IBaseFilter)new NullRenderer();
@@ -157,16 +242,26 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
             hr = _builder.RenderStream(PinCategory.Preview, MediaType.Video, _source, (IBaseFilter)_grabber, _nullRenderer);
         if (hr < 0)
             hr = _builder.RenderStream(null, MediaType.Video, _source, (IBaseFilter)_grabber, _nullRenderer);
-        Check(hr, "connect the camera to an RGB32 output");
+        Check(hr, "connect the camera output");
 
         var connectedType = new AMMediaType();
         Check(_grabber.GetConnectedMediaType(connectedType), "read the negotiated format");
         try
         {
-            var header = Marshal.PtrToStructure<VideoInfoHeader>(connectedType.formatPtr)!;
-            _width = header.BmiHeader.Width;
-            _height = Math.Abs(header.BmiHeader.Height);
-            _isBottomUp = header.BmiHeader.Height > 0;
+            if (!TryReadBmiHeader(connectedType, out var width, out var height, out var bottomUp, out var compression))
+            {
+                error = $"'{device.Name}' connected with a format TiXL cannot read.";
+                return false;
+            }
+
+            _width = width;
+            _height = height;
+            _isBottomUp = bottomUp;
+            if (!TryMapPixelFormat(connectedType, out _pixelFormat))
+            {
+                error = $"'{device.Name}' delivers 0x{compression:X8} video, which TiXL cannot decode.";
+                return false;
+            }
         }
         finally
         {
@@ -186,8 +281,84 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
 
         _mediaEvent = (IMediaEventEx)_graph;
         _mediaControl = (IMediaControl)_graph;
+
+        // Virtual cameras stamp their samples with timestamps the reference clock cannot honor, so a
+        // clocked graph schedules deliveries seconds apart (the OBS camera measured 2 frames in 3 s).
+        // A grabber + null-renderer capture graph presents nothing, so run it without a clock: samples
+        // are handed over the moment they arrive (measured 91 frames in 3 s, the camera's full 30 fps).
+        Check(((IMediaFilter)_graph).SetSyncSource(null), "run the graph without a clock");
         Check(_mediaControl.Run(), "start the capture");
         _state = CameraStreamState.Open;
+        return true;
+    }
+
+    /** Maps the connected media type onto a pixel layout the callback can convert. */
+    private static bool TryMapPixelFormat(AMMediaType mediaType, out PixelFormat format)
+    {
+        format = PixelFormat.Rgb32;
+        if (mediaType.subType == MediaSubType.RGB32)
+        {
+            format = PixelFormat.Rgb32;
+            return true;
+        }
+
+        if (mediaType.subType == MediaSubType.RGB24)
+        {
+            format = PixelFormat.Rgb24;
+            return true;
+        }
+
+        // Software sources deliver planar/packed YUV; biCompression carries the FourCC.
+        if (TryReadBmiHeader(mediaType, out _, out _, out _, out var compression))
+        {
+            switch (compression)
+            {
+                case FourCcNv12:
+                    format = PixelFormat.Nv12;
+                    return true;
+                case FourCcYuy2:
+                    format = PixelFormat.Yuy2;
+                    return true;
+                case FourCcI420:
+                    format = PixelFormat.I420;
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** The BITMAPINFOHEADER of the negotiated format. VideoInfo2 pads the format block with five extra
+        DWORDs (interlace, copy protection, aspect) before the bitmap header, so reading those connections
+        as the plain header yields garbage dimensions and compression. */
+    private static bool TryReadBmiHeader(AMMediaType mediaType, out int width, out int height, out bool bottomUp, out int compression)
+    {
+        width = height = compression = 0;
+        bottomUp = false;
+        if (mediaType.formatPtr == IntPtr.Zero)
+            return false;
+
+        if (mediaType.formatType == FormatType.VideoInfo2)
+        {
+            var header2 = Marshal.PtrToStructure<VideoInfoHeader2>(mediaType.formatPtr);
+            if (header2 == null)
+                return false;
+
+            width = header2.BmiHeader.Width;
+            height = Math.Abs(header2.BmiHeader.Height);
+            bottomUp = header2.BmiHeader.Height > 0;
+            compression = header2.BmiHeader.Compression;
+            return true;
+        }
+
+        var header = Marshal.PtrToStructure<VideoInfoHeader>(mediaType.formatPtr);
+        if (header == null)
+            return false;
+
+        width = header.BmiHeader.Width;
+        height = Math.Abs(header.BmiHeader.Height);
+        bottomUp = header.BmiHeader.Height > 0;
+        compression = header.BmiHeader.Compression;
         return true;
     }
 
@@ -299,11 +470,10 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
         }
     }
 
-    /** DirectShow's streaming thread. Converts bottom-up BGRA into top-down RGBA with opaque alpha. */
+    /** DirectShow's streaming thread: converts the connected format into top-down RGBA with opaque alpha. */
     int ISampleGrabberCB.BufferCB(double sampleTime, IntPtr buffer, int bufferLength)
     {
-        var rowBytes = _width * 4;
-        if (buffer == IntPtr.Zero || bufferLength < rowBytes * _height)
+        if (buffer == IntPtr.Zero)
             return 0;
 
         lock (_frameLock)
@@ -312,30 +482,183 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
             if (_isDisposed)
                 return 0;
 
+            var converted = false;
             unsafe
             {
                 var source = (byte*)buffer;
                 fixed (byte* target = _latestFrame)
                 {
-                    for (var row = 0; row < _height; row++)
+                    switch (_pixelFormat)
                     {
-                        var sourceRow = source + (long)(_isBottomUp ? _height - 1 - row : row) * rowBytes;
-                        var targetRow = target + (long)row * rowBytes;
-                        for (var x = 0; x < rowBytes; x += 4)
-                        {
-                            targetRow[x] = sourceRow[x + 2];
-                            targetRow[x + 1] = sourceRow[x + 1];
-                            targetRow[x + 2] = sourceRow[x];
-                            targetRow[x + 3] = 255;
-                        }
+                        case PixelFormat.Rgb32:
+                            converted = ConvertRgb32(source, bufferLength, target);
+                            break;
+                        case PixelFormat.Rgb24:
+                            converted = ConvertRgb24(source, bufferLength, target);
+                            break;
+                        case PixelFormat.Nv12:
+                            converted = ConvertNv12(source, bufferLength, target);
+                            break;
+                        case PixelFormat.Yuy2:
+                            converted = ConvertYuy2(source, bufferLength, target);
+                            break;
+                        case PixelFormat.I420:
+                            converted = ConvertI420(source, bufferLength, target);
+                            break;
                     }
                 }
             }
 
-            _hasNewFrame = true;
+            if (converted)
+                _hasNewFrame = true;
         }
 
         return 0;
+    }
+
+    private unsafe bool ConvertRgb32(byte* source, int bufferLength, byte* target)
+    {
+        var rowBytes = _width * 4;
+        if (bufferLength < rowBytes * _height)
+            return false;
+
+        for (var row = 0; row < _height; row++)
+        {
+            var sourceRow = source + (long)(_isBottomUp ? _height - 1 - row : row) * rowBytes;
+            var targetRow = target + (long)row * rowBytes;
+            for (var x = 0; x < rowBytes; x += 4)
+            {
+                targetRow[x] = sourceRow[x + 2];
+                targetRow[x + 1] = sourceRow[x + 1];
+                targetRow[x + 2] = sourceRow[x];
+                targetRow[x + 3] = 255;
+            }
+        }
+
+        return true;
+    }
+
+    private unsafe bool ConvertRgb24(byte* source, int bufferLength, byte* target)
+    {
+        // DIB scanlines pad to 4-byte boundaries; a width not divisible by 4 shears every row that
+        // ignores the padding.
+        var sourceStride = (_width * 3 + 3) & ~3;
+        var targetRowBytes = _width * 4;
+        if (bufferLength < sourceStride * _height)
+            return false;
+
+        for (var row = 0; row < _height; row++)
+        {
+            var sourceRow = source + (long)(_isBottomUp ? _height - 1 - row : row) * sourceStride;
+            var targetRow = target + (long)row * targetRowBytes;
+            var sourceIndex = 0;
+            for (var x = 0; x < _width; x++, sourceIndex += 3)
+            {
+                targetRow[x * 4] = sourceRow[sourceIndex + 2];
+                targetRow[x * 4 + 1] = sourceRow[sourceIndex + 1];
+                targetRow[x * 4 + 2] = sourceRow[sourceIndex];
+                targetRow[x * 4 + 3] = 255;
+            }
+        }
+
+        return true;
+    }
+
+    // BT.601 studio-swing YUV→RGB, the conversion DirectShow's own color converters use:
+    // R = 1.164(Y-16) + 1.596(V-128), G = 1.164(Y-16) − 0.391(U-128) − 0.813(V-128), B = 1.164(Y-16) + 2.018(U-128).
+    private unsafe bool ConvertNv12(byte* source, int bufferLength, byte* target)
+    {
+        var width = _width;
+        var height = _height;
+        var lumaBytes = width * height;
+        if (bufferLength < lumaBytes * 3 / 2)
+            return false;
+
+        var uvPlane = source + (long)lumaBytes;
+        for (var row = 0; row < height; row++)
+        {
+            var yRow = source + (long)row * width;
+            var uvRow = uvPlane + (long)(row >> 1) * width;
+            var targetRow = target + (long)row * width * 4;
+            for (var x = 0; x < width; x++)
+            {
+                var uvIndex = x & ~1;
+                WriteYuv(targetRow, x, yRow[x], uvRow[uvIndex], uvRow[uvIndex + 1]);
+            }
+        }
+
+        return true;
+    }
+
+    private unsafe bool ConvertI420(byte* source, int bufferLength, byte* target)
+    {
+        var width = _width;
+        var height = _height;
+        var lumaBytes = width * height;
+        var chromaWidth = width / 2;
+        var chromaHeight = height / 2;
+        if (bufferLength < lumaBytes + 2 * chromaWidth * chromaHeight)
+            return false;
+
+        var uPlane = source + (long)lumaBytes;
+        var vPlane = uPlane + (long)chromaWidth * chromaHeight;
+        for (var row = 0; row < height; row++)
+        {
+            var yRow = source + (long)row * width;
+            var uRow = uPlane + (long)(row >> 1) * chromaWidth;
+            var vRow = vPlane + (long)(row >> 1) * chromaWidth;
+            var targetRow = target + (long)row * width * 4;
+            for (var x = 0; x < width; x++)
+            {
+                WriteYuv(targetRow, x, yRow[x], uRow[x >> 1], vRow[x >> 1]);
+            }
+        }
+
+        return true;
+    }
+
+    private unsafe bool ConvertYuy2(byte* source, int bufferLength, byte* target)
+    {
+        var width = _width;
+        var height = _height;
+        if (bufferLength < width * height * 2)
+            return false;
+
+        for (var row = 0; row < height; row++)
+        {
+            var sourceRow = source + (long)row * width * 2;
+            var targetRow = target + (long)row * width * 4;
+            for (var x = 0; x < width; x += 2)
+            {
+                var y0 = sourceRow[x * 2];
+                var u = sourceRow[x * 2 + 1];
+                var y1 = sourceRow[x * 2 + 2];
+                var v = sourceRow[x * 2 + 3];
+                WriteYuv(targetRow, x, y0, u, v);
+                WriteYuv(targetRow, x + 1, y1, u, v);
+            }
+        }
+
+        return true;
+    }
+
+    private static unsafe void WriteYuv(byte* row, int x, int y, int u, int v)
+    {
+        var luma = y - 16;
+        var chromaU = u - 128;
+        var chromaV = v - 128;
+        var r = (298 * luma + 409 * chromaV + 128) >> 8;
+        var g = (298 * luma - 100 * chromaU - 208 * chromaV + 128) >> 8;
+        var b = (298 * luma + 516 * chromaU + 128) >> 8;
+        row[x * 4] = ClampToByte(r);
+        row[x * 4 + 1] = ClampToByte(g);
+        row[x * 4 + 2] = ClampToByte(b);
+        row[x * 4 + 3] = 255;
+    }
+
+    private static byte ClampToByte(int value)
+    {
+        return value < 0 ? (byte)0 : (value > 255 ? (byte)255 : (byte)value);
     }
 
     int ISampleGrabberCB.SampleCB(double sampleTime, IMediaSample sample) => 0;
@@ -390,11 +713,16 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
     }
 
     private readonly object _frameLock = new();
+
+    /** How long the RGB32 graph may run before its first frame must arrive; past it the stream is
+        rebuilt in native mode (virtual cameras starve RGB32 connections). */
+    private const int FirstFrameGraceMs = 600;
     private byte[] _latestFrame = [];
     private bool _hasNewFrame;
     private int _width;
     private int _height;
     private bool _isBottomUp;
+    private PixelFormat _pixelFormat;
     private volatile CameraStreamState _state = CameraStreamState.Disconnected;
     private volatile bool _isDisposed;
 
