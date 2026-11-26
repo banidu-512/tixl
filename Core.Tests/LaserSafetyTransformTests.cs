@@ -880,9 +880,9 @@ public class LaserSafetyTransformTests
         read.Safety.MasksChanged();
         config = read.Safety.ToConfig();
         Assert.Equal(1, config.MaskCount);
-        Assert.Equal(-0.5f * LaserSafetyTransforms.FieldMax, config.MaskCorners[0]);
+        Assert.Equal(-0.5f * LaserSafetyTransforms.FieldMax, config.MaskCorners![0]);
         Assert.Equal(-0.5f * LaserSafetyTransforms.FieldMax, config.MaskCorners[7]);
-        Assert.True(config.MaskAllowOnlyInside[0]);
+        Assert.True(config.MaskAllowOnlyInside![0]);
     }
 
     [Fact]

@@ -55,7 +55,7 @@ public class LocalAdapterResolverTests
         resolver.Update("203.0.113.77", null, 0);
 
         Assert.NotEqual("203.0.113.77", resolver.EffectiveIp);
-        Assert.True(OwnAddresses().Any(a => a.ToString() == resolver.EffectiveIp));
+        Assert.Contains(OwnAddresses(), a => a.ToString() == resolver.EffectiveIp);
         Assert.NotNull(resolver.SubnetMask);
     }
 

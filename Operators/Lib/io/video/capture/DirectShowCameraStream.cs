@@ -108,7 +108,7 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
             if (pin is IAMStreamConfig config)
                 ForEachCapability(config, (_, width, height, fps) => modes.Add(new CameraMode(width, height, fps)));
 
-            if (pin != null)
+            if (pin != null && OperatingSystem.IsWindows())
                 Marshal.ReleaseComObject(pin);
         }
         catch (Exception e)
@@ -117,7 +117,7 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
         }
         finally
         {
-            if (sourceObject != null)
+            if (sourceObject != null && OperatingSystem.IsWindows())
                 Marshal.ReleaseComObject(sourceObject);
         }
 
@@ -370,7 +370,7 @@ internal sealed class DirectShowCameraStream : ICameraStream, ISampleGrabberCB
 
     private static void Release<T>(ref T? comObject) where T : class
     {
-        if (comObject != null && Marshal.IsComObject(comObject))
+        if (comObject != null && Marshal.IsComObject(comObject) && OperatingSystem.IsWindows())
         {
             try
             {

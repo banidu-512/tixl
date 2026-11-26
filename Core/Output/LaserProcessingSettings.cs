@@ -488,11 +488,19 @@ public sealed class LaserProcessingSettings
                 return;
             }
 
-            if (_maskCorners == null || _maskCorners.Length != enabled * 8)
+            var maskCorners = _maskCorners;
+            var maskAllowOnly = _maskAllowOnly;
+            var maskLevels = _maskLevels;
+            if (maskCorners == null || maskCorners.Length != enabled * 8
+                || maskAllowOnly == null || maskAllowOnly.Length != enabled
+                || maskLevels == null || maskLevels.Length != enabled)
             {
-                _maskCorners = new float[enabled * 8];
-                _maskAllowOnly = new bool[enabled];
-                _maskLevels = new float[enabled];
+                maskCorners = new float[enabled * 8];
+                _maskCorners = maskCorners;
+                maskAllowOnly = new bool[enabled];
+                _maskAllowOnly = maskAllowOnly;
+                maskLevels = new float[enabled];
+                _maskLevels = maskLevels;
             }
 
             var n = 0;
@@ -503,16 +511,16 @@ public sealed class LaserProcessingSettings
                     continue;
 
                 var offset = n * 8;
-                _maskCorners[offset] = Math.Clamp(mask.X1, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 1] = Math.Clamp(mask.Y1, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 2] = Math.Clamp(mask.X2, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 3] = Math.Clamp(mask.Y2, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 4] = Math.Clamp(mask.X3, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 5] = Math.Clamp(mask.Y3, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 6] = Math.Clamp(mask.X4, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskCorners[offset + 7] = Math.Clamp(mask.Y4, -1f, 1f) * LaserSafetyTransforms.FieldMax;
-                _maskAllowOnly[n] = mask.AllowOnlyInside;
-                _maskLevels[n] = Math.Clamp(mask.Level, 0f, 1f);
+                maskCorners[offset] = Math.Clamp(mask.X1, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 1] = Math.Clamp(mask.Y1, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 2] = Math.Clamp(mask.X2, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 3] = Math.Clamp(mask.Y2, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 4] = Math.Clamp(mask.X3, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 5] = Math.Clamp(mask.Y3, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 6] = Math.Clamp(mask.X4, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskCorners[offset + 7] = Math.Clamp(mask.Y4, -1f, 1f) * LaserSafetyTransforms.FieldMax;
+                maskAllowOnly[n] = mask.AllowOnlyInside;
+                maskLevels[n] = Math.Clamp(mask.Level, 0f, 1f);
                 n++;
             }
 

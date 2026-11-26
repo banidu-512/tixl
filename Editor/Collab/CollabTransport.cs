@@ -74,7 +74,7 @@ internal sealed class CollabPeerConnection
     private readonly Action? _onDetach;
 
     public volatile bool SessionClosed;
-    public volatile bool IsAuthenticated;
+    public volatile bool IsAuthenticated = false;
 
     public Guid UserId { get; set; }
     public string Name { get; set; } = "";
@@ -95,7 +95,7 @@ internal sealed class CollabPeerConnection
     public byte PresencePeerId => (byte)AssignedId;
 
     /// <summary>Latest presence. Swapped atomically by reference; never mutated in place.</summary>
-    public PresencePacket? LatestPresence;
+    public PresencePacket? LatestPresence = null;
 
     /// <summary>UDP endpoint the peer sends presence from; the reply path for host-to-peer presence. Null for relayed peers.</summary>
     public volatile IPEndPoint? UdpEndpoint;
@@ -127,7 +127,7 @@ internal sealed class CollabPeerConnection
     /// Set while a peer has a lower-latency path than its relay stream. Cleared when that path dies,
     /// so the peer silently falls back to the relay instead of losing the session.
     /// </summary>
-    public volatile FrameSender? PreferredSender;
+    public volatile FrameSender? PreferredSender = null;
 
     public bool TrySendPreferred(CollabProtocol.FrameType type, ReadOnlySpan<byte> payload)
     {

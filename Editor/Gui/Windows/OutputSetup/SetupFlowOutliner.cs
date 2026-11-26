@@ -21,7 +21,6 @@ using T3.Editor.UiModel.InputsAndTypes;
 using T3.Editor.UiModel.Modification;
 using T3.Editor.UiModel.ProjectHandling;
 using T3.Editor.UiModel.Selection;
-using T3.Editor.Show;
 
 namespace T3.Editor.Gui.Windows.OutputSetup;
 

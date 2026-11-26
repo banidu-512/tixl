@@ -645,7 +645,7 @@ internal sealed class CollabDataChannelStream : Stream
     public override void SetLength(long value) => throw new NotSupportedException();
 
     /// <summary>Wakes a reader parked in <see cref="Read(Span{byte})"/> without disposing the queue under it.</summary>
-    public void Close() => CloseStream();
+    public new void Close() => CloseStream();
 
     protected override void Dispose(bool disposing)
     {

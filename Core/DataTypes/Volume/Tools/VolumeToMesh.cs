@@ -30,7 +30,7 @@ public static class VolumeToMesh
         // Leaves are marched in parallel, each against a copy of its neighbourhood, so a cell reads its corners
         // from an array instead of walking the tree eight times. Vertices on edges between leaves are computed by
         // both leaves from the same values and merged below, so the mesh stays watertight.
-        var parts = new LeafPart[leaves.Count];
+        var parts = new LeafPart?[leaves.Count];
         if (leaves.Count > 0)
         {
             System.Threading.Tasks.Parallel.For(0, leaves.Count, VolumeParallelism.Options,

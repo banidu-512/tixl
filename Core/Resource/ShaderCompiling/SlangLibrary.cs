@@ -41,7 +41,11 @@ internal static unsafe class SlangLibrary
             // folder keeps the in-process compiler working when slangc and the library live outside the
             // application directory, as in the pinned ~/.local/opt install and the release's slang/bin.
             if (OperatingSystem.IsWindows())
-                _ = SetDllDirectory(GetBinFolder(compiler));
+            {
+                var binFolder = GetBinFolder(compiler);
+                if (binFolder != null)
+                    _ = SetDllDirectory(binFolder);
+            }
 
             // The in-process compiler runs the SPIR-V optimizer from spirv-opt in the compiler's own
             // bin folder; when that file is missing the failure surfaces per shader as "failed to

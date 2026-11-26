@@ -958,7 +958,6 @@ namespace Lib.io.ptz
         private Mat _sharedBgraMat;
         private readonly object _lockObject = new();
         private bool _printToLog;
-        private double _lastNetworkRefreshTime;
         private string _ptzServiceUrl;
         private string _profileToken;
         private bool _wasMoving;

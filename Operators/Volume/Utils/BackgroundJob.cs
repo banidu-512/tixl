@@ -173,7 +173,7 @@ internal sealed class BackgroundJob<TKey, TResult> where TKey : IEquatable<TKey>
         if (jobResult.Error != null)
         {
             if (_lastError != jobResult.Error)
-                Log.Warning($"{_name} failed: {jobResult.Error}", _owner);
+                Log.Warning($"{_name} failed: {jobResult.Error}", _owner!);
 
             _lastError = jobResult.Error;
             _failedKey = key;

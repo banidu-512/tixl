@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using T3.Core.DataTypes;
 using T3.Core.Logging;
@@ -68,7 +69,7 @@ internal sealed class ImageToLaserPoints : Instance<ImageToLaserPoints>, ILaserC
         LaserContentRegistry.Register(this);
     }
 
-    StructuredList ILaserContentSupplier.GetLaserPoints(EvaluationContext context) => LaserPoints.GetValue(context);
+    StructuredList ILaserContentSupplier.GetLaserPoints(EvaluationContext context) => LaserPoints.GetValue(context)!;
 
     bool ILaserContentSupplier.GetUpdateEnabled(EvaluationContext context) => Update.GetValue(context);
 
@@ -88,7 +89,7 @@ internal sealed class ImageToLaserPoints : Instance<ImageToLaserPoints>, ILaserC
         if (parent == null || !parent.Symbol.Children.TryGetValue(SymbolChildId, out var child))
             return false;
 
-        return child.Inputs.TryGetValue(inputId, out input);
+        return child.Inputs.TryGetValue(inputId, out input!);
     }
 
     /// <summary>The OutputRef input's id as declared in this symbol's definition.</summary>
@@ -327,7 +328,15 @@ internal sealed class ImageToLaserPoints : Instance<ImageToLaserPoints>, ILaserC
                     _stagingBytes = new byte[Math.Max(totalBytes, _stagingBytes.Length * 2)];
 
                 sourceStream.Position = 0;
-                sourceStream.Read(_stagingBytes, 0, totalBytes);
+                var readTotal = 0;
+                while (readTotal < totalBytes)
+                {
+                    var readNow = sourceStream.Read(_stagingBytes, readTotal, totalBytes - readTotal);
+                    if (readNow <= 0)
+                        break;
+
+                    readTotal += readNow;
+                }
 
                 if (!Session.BeginCopy(desc.Width, desc.Height, _maxResValues[_lastMaxRes]))
                 {

@@ -15,6 +15,9 @@ namespace Mediapipe;
 /// </summary>
 internal static class MediapipeNativeLibrary
 {
+    // CA2255 is accepted here on purpose: the assembly is a plugin, not an application, but the
+    // native tasks must be registered before the first mediapipe_c P/Invoke resolves anywhere in it.
+#pragma warning disable CA2255
     [ModuleInitializer]
     internal static void Initialize()
     {
@@ -37,6 +40,7 @@ internal static class MediapipeNativeLibrary
         if (File.Exists(stub))
             NativeLibrary.TryLoad(stub, out _);
     }
+    #pragma warning restore CA2255
 
     /// <summary>
     /// Operator-package types must register themselves with Core's input-value registries for their

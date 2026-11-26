@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 using Xunit;
 
@@ -17,7 +18,7 @@ public class FeedbackBlendTests : IDisposable
 
     /** The blend reads only plain fields; an uninitialized instance carries exactly a fresh op's
      *  history state (null frame, zero size) without needing the editor's construction context. */
-    private readonly object _op = FormatterServices.GetUninitializedObject(typeof(Lib.io.ai.StreamDiffusion));
+    private readonly object _op = RuntimeHelpers.GetUninitializedObject(typeof(Lib.io.ai.StreamDiffusion));
 
     public void Dispose()
     {

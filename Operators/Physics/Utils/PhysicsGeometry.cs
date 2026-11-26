@@ -348,9 +348,9 @@ internal static class PhysicsGeometry
         public bool[] MovedPoints;
 
         /** The poses of the last build, kept by <see cref="Lib.physics.RigidBodyGeometry"/> to skip rebuilds of an unchanged pose. */
-        public Point[] LastPoses;
+        public Point[] LastPoses = [];
 
-        public Vector3[] LastScales;
+        public Vector3[] LastScales = [];
 
         public int LastPoseStart = -1;
 

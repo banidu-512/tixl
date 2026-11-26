@@ -344,12 +344,12 @@ public static class WebcamScan
                         }
                     }
 
-                    Marshal.ReleaseComObject(pins[0]);
-                }
+                    if (OperatingSystem.IsWindows())
+                        Marshal.ReleaseComObject(pins[0]);                }
 
-                Marshal.ReleaseComObject(enumPins);
-                Marshal.ReleaseComObject(captureFilter);
-            }
+                if (OperatingSystem.IsWindows())
+                    Marshal.ReleaseComObject(enumPins);                if (OperatingSystem.IsWindows())
+                    Marshal.ReleaseComObject(captureFilter);            }
             catch (Exception e)
             {
                 Log.Debug($"Failed to get capabilities for {device.Name}: {e.Message}");

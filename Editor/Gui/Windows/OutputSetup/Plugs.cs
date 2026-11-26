@@ -6,7 +6,6 @@ using T3.Core.Output.Streaming;
 using T3.Core.Utils;
 using T3.Editor.Show;
 using T3.Editor.UiModel.ProjectHandling;
-using T3.Editor.Show;
 
 namespace T3.Editor.Gui.Windows.OutputSetup;
 

@@ -989,7 +989,7 @@ public sealed class NanoVdbBuffer
     /// </summary>
     public bool TryValidate(out string error)
     {
-        error = null;
+        error = string.Empty;
 
         // A buffer from a Double/Int32/Int64 grid passes every offset check and would be decoded as
         // floats by the shaders; validation must reject what this loader cannot read correctly.

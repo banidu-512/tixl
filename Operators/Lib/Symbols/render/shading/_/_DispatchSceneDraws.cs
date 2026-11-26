@@ -1,3 +1,4 @@
+#nullable enable
 using T3.Core.Rendering;
 using T3.Core.Rendering.Material;
 using T3.Graphics.Compat;
@@ -98,7 +99,7 @@ internal sealed class _DispatchSceneDraws : Instance<_DispatchSceneDraws>
             _cachedMeshBuffers = firstMeshBuffers;
         }
 
-        PbrMaterial lastMaterial = null;
+        PbrMaterial? lastMaterial = null;
         foreach (var dispatch in sceneSetup.Dispatches)
         {
             // Resources changing with each draw call
@@ -210,7 +211,7 @@ internal sealed class _DispatchSceneDraws : Instance<_DispatchSceneDraws>
         return buffer == null;
     }
 
-    private  bool TestAndSet(ShaderResourceView srv, int index)
+    private  bool TestAndSet(ShaderResourceView? srv, int index)
     {
         _shaderResourceViews[index] = srv;
         return srv == null;
@@ -233,8 +234,8 @@ internal sealed class _DispatchSceneDraws : Instance<_DispatchSceneDraws>
     private const int PbrParameterBufferIndex = 4; // Coming from PbrMaterial
     private const int ConstantBufferIndexCount = 5; 
 
-    private readonly ShaderResourceView[] _shaderResourceViews = new ShaderResourceView[SrvIndexCount];
-    private readonly Buffer[] _constantBuffers = new Buffer[ConstantBufferIndexCount];
+    private readonly ShaderResourceView?[] _shaderResourceViews = new ShaderResourceView[SrvIndexCount];
+    private readonly Buffer?[] _constantBuffers = new Buffer[ConstantBufferIndexCount];
     private readonly Dictionary<(Buffer Buffer, int FirstElement, int ElementCount), ShaderResourceView> _indexViews = new();
     private SamplerState[] _samplerStates = Array.Empty<SamplerState>();
     private MeshBuffers? _cachedMeshBuffers;

@@ -133,6 +133,6 @@ public class LaserOutputSetupParityTests
 
     private static LaserProcessingSettings? WriteThenRead(LaserProcessingSettings settings)
     {
-        return LaserProcessingSettings.ReadFromJson(JsonConvert.DeserializeObject<Newtonsoft.Json.Linq.JObject>(WriteJson(settings)));
+        return LaserProcessingSettings.ReadFromJson(JsonConvert.DeserializeObject<Newtonsoft.Json.Linq.JObject>(WriteJson(settings))!);
     }
 }

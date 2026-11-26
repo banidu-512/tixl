@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using System.Diagnostics.CodeAnalysis;
 using T3.Editor.SystemUi;
 using ImGuiNET;
 using T3.Core.DataTypes;
@@ -3410,7 +3411,7 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>Finds an instance input slot by its definition name (the parameter-panel name).</summary>
-    private static bool TryGetInstanceInput(Instance instance, string inputName, out IInputSlot slot)
+    private static bool TryGetInstanceInput(Instance instance, string inputName, [NotNullWhen(true)] out IInputSlot? slot)
     {
         foreach (var def in instance.Symbol.InputDefinitions)
         {

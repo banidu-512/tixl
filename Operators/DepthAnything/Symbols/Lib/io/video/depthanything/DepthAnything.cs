@@ -347,12 +347,12 @@ public class DepthAnything : Instance<DepthAnything>, ICustomDropdownHolder, ICa
 
         if (_hasPendingInput && !_requestInFlight && !_preprocessor.IsPending && _inputQueue.IsEmpty)
         {
-            BeginCapture(inputTexture, modelInfo, modelSize);
+            BeginCapture(inputTexture!, modelInfo, modelSize);
         }
 
         if (_preprocessor.IsPending)
         {
-            CompleteCapture(inputTexture);
+            CompleteCapture(inputTexture!);
         }
 
         var generation = Volatile.Read(ref _workerGeneration);

@@ -10,7 +10,6 @@ using T3.Editor.Show;
 using T3.Editor.SystemUi;
 using T3.SystemUi;
 using Vector2 = System.Numerics.Vector2;
-using T3.Editor.Show;
 
 namespace T3.Editor.Gui.Windows.OutputSetup;
 

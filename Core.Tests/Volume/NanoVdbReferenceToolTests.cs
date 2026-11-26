@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -164,10 +165,10 @@ public class NanoVdbReferenceToolTests(ITestOutputHelper output)
     private static VdbGrid<float> LoadFirstFloatGrid(string path)
     {
         var volume = VdbFile.Load(path);
-        return volume.GetFloatGrid();
+        return volume.GetFloatGrid()!;
     }
 
-    private bool TryPrepare(out string sample, out string tools)
+    private bool TryPrepare([NotNullWhen(true)] out string? sample, [NotNullWhen(true)] out string? tools)
     {
         sample = null;
         tools = null;

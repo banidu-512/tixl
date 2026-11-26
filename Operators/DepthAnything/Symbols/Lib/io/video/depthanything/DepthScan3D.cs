@@ -184,14 +184,14 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
 
         GetOrCreateStaging(desc.Width, desc.Height);
         var deviceContext = ResourceManager.Device.ImmediateContext;
-        deviceContext.CopyResource(depthTexture, _depthStaging);
+        deviceContext.CopyResource(depthTexture!, _depthStaging!);
         _depthPending = true;
         _confPending = false;
         _colorPending = false;
 
         if (useConfidence)
         {
-            deviceContext.CopyResource(confidence, _confStaging);
+            deviceContext.CopyResource(confidence!, _confStaging!);
             _confPending = true;
         }
 
@@ -199,7 +199,7 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
         {
             GetOrCreateColorStaging(colorTexture!.Description.Width, colorTexture.Description.Height, colorFormat);
             _pendingColorIsBgra = colorIsBgra;
-            deviceContext.CopyResource(colorTexture, _colorStaging);
+            deviceContext.CopyResource(colorTexture!, _colorStaging!);
             _colorPending = true;
         }
 
@@ -282,8 +282,8 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
         var skippedFull = 0;
 
         var mapping = _mappedDepth!.Value;
-        MappedMemory mappedConf = hasConfidence ? _mappedConf.Value : default;
-        MappedMemory mappedColor = hasColor ? _mappedColor.Value : default;
+        MappedMemory mappedConf = _mappedConf is { SizeInBytes: > 0 } mappedConfMemory ? mappedConfMemory : default;
+        MappedMemory mappedColor = _mappedColor is { SizeInBytes: > 0 } mappedColorMemory ? mappedColorMemory : default;
 
         // Relative depth models wobble their scale from capture to capture; on a rotation-only scan that
         // stacks repeated copies of the same surface at slightly increasing range. Pull each capture back
@@ -902,7 +902,6 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
         _points.Clear();
         _voxelIndex.Clear();
         _captures = 0;
-        _pointsAdded = 0;
         _bufferFullLogged = false;
         _anchorScale = 1f;
         Points.Value = null;
@@ -2435,7 +2434,6 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
     private Dictionary<long, int> _voxelIndex = [];
     private readonly System.Diagnostics.Stopwatch _scanClock = System.Diagnostics.Stopwatch.StartNew();
     private int _captures;
-    private int _pointsAdded;
     private bool _bufferFullLogged;
     private BufferWithViews? _pointBuffer;
 

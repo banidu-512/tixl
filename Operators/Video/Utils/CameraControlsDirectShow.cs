@@ -1,4 +1,5 @@
 #nullable enable
+using System.Runtime.Versioning;
 using DirectShowLib;
 
 namespace Lib.io.video;
@@ -375,7 +376,8 @@ internal sealed class DirectShowCameraControls : ICameraControlBackend
 
         try
         {
-            Marshal.ReleaseComObject(filter);
+            if (OperatingSystem.IsWindows())
+                Marshal.ReleaseComObject(filter);
         }
         catch (Exception e)
         {
@@ -389,7 +391,11 @@ internal sealed class DirectShowCameraControls : ICameraControlBackend
     /// delegates — DirectShow-specific work starts at the first <see cref="CameraControlBackendRegistry.Create"/>
     /// inside a Windows process (the whole file compiles on every platform; it only ever executes on Windows).
     /// </summary>
+    // CA2255 accepted: the backend must register before the first camera query in this plugin assembly.
+#pragma warning disable CA2255
     [ModuleInitializer]
+    [SupportedOSPlatform("windows")]
     internal static void RegisterBackend()
         => CameraControlBackendRegistry.Register(OperatingSystem.IsWindows, () => new DirectShowCameraControls());
+        #pragma warning restore CA2255
 }

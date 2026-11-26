@@ -28,13 +28,13 @@ internal static class LaserProjectorPresets
         /** Guaranteed output after optics. */
         public int TotalPowerMw;
 
-        public int PowerRedMw;
-        public int PowerGreenMw;
-        public int PowerBlueMw;
+        public int PowerRedMw = 0;
+        public int PowerGreenMw = 0;
+        public int PowerBlueMw = 0;
 
-        public int WavelengthRedNm;
-        public int WavelengthGreenNm;
-        public int WavelengthBlueNm;
+        public int WavelengthRedNm = 0;
+        public int WavelengthGreenNm = 0;
+        public int WavelengthBlueNm = 0;
 
         public string ScannerModel = string.Empty;
 
@@ -52,10 +52,10 @@ internal static class LaserProjectorPresets
         /** "Analog" or "TTL": how the diodes react to level changes. */
         public string ModulationType = string.Empty;
 
-        public int ModulationBandwidthHz;
+        public int ModulationBandwidthHz = 0;
 
         public string BeamDiameterMm = string.Empty;
-        public float BeamDivergenceMradFull;
+        public float BeamDivergenceMradFull = 0f;
 
         public List<string> Interfaces = [];
 
@@ -63,8 +63,8 @@ internal static class LaserProjectorPresets
         public string LaserClass = string.Empty;
         public string Compliance = string.Empty;
         public string InputVoltage = string.Empty;
-        public int PowerConsumptionW;
-        public float WeightKg;
+        public int PowerConsumptionW = 0;
+        public float WeightKg = 0f;
         public string DimensionsMm = string.Empty;
         public string IpRating = string.Empty;
 

@@ -306,7 +306,6 @@ public sealed class LaserVectorizeSession
         Stats = default;
         _outCount = 0;
         _shapes = 0;
-        _overBudget = false;
         if (_workW <= 0 || _workH <= 0)
             return;
 
@@ -612,37 +611,29 @@ public sealed class LaserVectorizeSession
                     continue;
 
                 float topX = 0, topY = 0, rightX = 0, rightY = 0, bottomX = 0, bottomY = 0, leftX = 0, leftY = 0;
-                var hasTop = false;
-                var hasRight = false;
-                var hasBottom = false;
-                var hasLeft = false;
 
                 if ((gTL >= iso) != (gTR >= iso))
                 {
                     topX = x + (iso - gTL) / (gTR - gTL);
                     topY = y;
-                    hasTop = true;
                 }
 
                 if ((gTR >= iso) != (gBR >= iso))
                 {
                     rightX = x + 1;
                     rightY = y + (iso - gTR) / (gBR - gTR);
-                    hasRight = true;
                 }
 
                 if ((gBL >= iso) != (gBR >= iso))
                 {
                     bottomX = x + (iso - gBL) / (gBR - gBL);
                     bottomY = y + 1;
-                    hasBottom = true;
                 }
 
                 if ((gTL >= iso) != (gBL >= iso))
                 {
                     leftX = x;
                     leftY = y + (iso - gTL) / (gBL - gTL);
-                    hasLeft = true;
                 }
 
                 switch (caseId)
@@ -683,12 +674,18 @@ public sealed class LaserVectorizeSession
             GrowSegments();
 
         var s = _segCount;
-        _segK1[s] = keyA;
-        _segK2[s] = keyB;
-        _segAx[s] = ax;
-        _segAy[s] = ay;
-        _segBx[s] = bx;
-        _segBy[s] = by;
+        var segK1 = _segK1!;
+        var segK2 = _segK2!;
+        var segAx = _segAx!;
+        var segAy = _segAy!;
+        var segBx = _segBx!;
+        var segBy = _segBy!;
+        segK1[s] = keyA;
+        segK2[s] = keyB;
+        segAx[s] = ax;
+        segAy[s] = ay;
+        segBx[s] = bx;
+        segBy[s] = by;
         _segCount++;
     }
 
@@ -1281,7 +1278,6 @@ public sealed class LaserVectorizeSession
     private LaserPoint[] _out = [];
     private int _outCount;
     private int _shapes;
-    private bool _overBudget;
 
     private readonly List<int> _toDelete = [];
     private List<float> _pathFloats = [];

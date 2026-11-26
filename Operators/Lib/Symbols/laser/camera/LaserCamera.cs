@@ -1,4 +1,6 @@
+#nullable enable
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using T3.Graphics.Compat;
@@ -81,7 +83,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// </summary>
     StructuredList ILaserContentSupplier.GetLaserPoints(EvaluationContext context)
     {
-        return LaserPoints.GetValue(context);
+        return LaserPoints.GetValue(context)!;
     }
 
     bool ILaserContentSupplier.GetUpdateEnabled(EvaluationContext context) => Update.GetValue(context);
@@ -102,7 +104,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         if (parent == null || !parent.Symbol.Children.TryGetValue(SymbolChildId, out var child))
             return false;
 
-        return child.Inputs.TryGetValue(inputId, out input);
+        return child.Inputs.TryGetValue(inputId, out input!);
     }
 
     /// <summary>The OutputRef input's id as declared in this symbol's definition.</summary>
@@ -262,7 +264,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     {
         Instance? source = null;
         if (Scene.TryGetFirstConnection(out var connected))
-            source = connected.Parent;
+            source = connected!.Parent;
 
         var now = Stopwatch.GetTimestamp();
         var tick = DirtyFlag.GlobalTicks;
@@ -1330,7 +1332,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// would refresh an animated source camera - the same reason the scene is invalidated in
     /// <see cref="EvaluateSceneWithCapture"/>.
     /// </summary>
-    private bool TryGetReferenceCamera(EvaluationContext context, out ICameraPropertiesProvider camera)
+    private bool TryGetReferenceCamera(EvaluationContext context, [NotNullWhen(true)] out ICameraPropertiesProvider? camera)
     {
         camera = null;
         if (!CameraReference.HasInputConnections)
@@ -1510,16 +1512,16 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     // implements ICameraViewGizmo, also draws and drags the aim target. With Use Rotation on, the
     // target drag writes the Rotation angles instead of the (ignored) Target vector. A connected
     // CameraReference owns the aim, so both handles disappear instead of editing dead inputs.
-    IInputSlot ITransformable.TranslationInput => _hasCameraReference ? null : Position;
+    IInputSlot ITransformable.TranslationInput => _hasCameraReference ? null! : Position;
 
-    IInputSlot ITransformable.RotationInput => null;
+    IInputSlot ITransformable.RotationInput => null!;
 
-    IInputSlot ITransformable.ScaleInput => null;
+    IInputSlot ITransformable.ScaleInput => null!;
 
-    public Action<Instance, EvaluationContext> TransformCallback { get; set; }
+    public Action<Instance, EvaluationContext>? TransformCallback { get; set; }
 
     IInputSlot ICameraViewGizmo.TargetInput => _hasCameraReference
-                                                   ? null
+                                                   ? null!
                                                    : UseRotation.Value
                                                        ? Rotation
                                                        : Target;
@@ -1559,7 +1561,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// for real here even though the capture pass just evaluated it; data ops upstream stay
     /// frozen by the dirty flags.
     /// </summary>
-    private void RunSceneRenderPass(EvaluationContext context, RenderTargetView rtv, DepthStencilView dsv, RenderTargetView[] rtvs, int width, int height, Vector4 clearColor)
+    private void RunSceneRenderPass(EvaluationContext context, RenderTargetView? rtv, DepthStencilView? dsv, RenderTargetView?[] rtvs, int width, int height, Vector4 clearColor)
     {
         var deviceContext = ResourceManager.Device.ImmediateContext;
         deviceContext.PushState(StateGroups.Rasterizer | StateGroups.OutputMerger);
@@ -1567,8 +1569,8 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         {
             deviceContext.Rasterizer.SetViewport(new T3.Graphics.Viewport(0, 0, width, height, 0f, 1f));
             deviceContext.OutputMerger.SetTargets(dsv, rtvs);
-            deviceContext.ClearRenderTargetView(rtv, clearColor);
-            deviceContext.ClearDepthStencilView(dsv, DepthStencilClearFlags.Depth, 1f, 0);
+            deviceContext.ClearRenderTargetView(rtv!, clearColor);
+            deviceContext.ClearDepthStencilView(dsv!, DepthStencilClearFlags.Depth, 1f, 0);
 
             // Rasterize, don't register: the vertex capture already ran, and the draws must draw
             // for real into OUR targets. GeometryCapture stays off so Draw ops do not double-
@@ -1633,7 +1635,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                 return false;
 
             var deviceContext = ResourceManager.Device.ImmediateContext;
-            deviceContext.CopyResource(source, _staging[_writeIndex]);
+            deviceContext.CopyResource(source, _staging![_writeIndex]);
 
             // First use reads the fresh copy (waits once); afterwards the previous one.
             var slot = _hasPrevious ? 1 - _writeIndex : _writeIndex;
@@ -1714,7 +1716,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             _hasPrevious = false;
         }
 
-        private Texture2D[] _staging;
+        private Texture2D[]? _staging;
         private int _writeIndex;
         private bool _hasPrevious;
     }
@@ -1788,7 +1790,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         if (_depthLiftDepth == null || _depthLiftDepth.IsDisposed)
             return;
 
-        var width = _depthLiftColor.Description.Width;
+        var width = _depthLiftColor!.Description.Width;
         var height = _depthLiftColor.Description.Height;
         var stride = DepthLiftStride.GetValue(context).Clamp(1, 16);
         if (!_depthLiftDepthStaging.TryRead(_depthLiftDepth, width, height, _depthLiftDepthScratch))
@@ -1899,10 +1901,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         }
 
         RunSceneRenderPass(context, _vectorizeRtv, _vectorizeDsv, _vectorizeRtvs, resolution, resolution, LaserClearColor);
-        if (!_vectorizeColorStaging.TryReadBytes(_vectorizeColor, resolution, resolution, _vectorizeColorScratch))
+        if (!_vectorizeColorStaging.TryReadBytes(_vectorizeColor!, resolution, resolution, _vectorizeColorScratch))
             return;
 
-        var width = _vectorizeColor.Description.Width;
+        var width = _vectorizeColor!.Description.Width;
         var height = _vectorizeColor.Description.Height;
 
         var cap = LaserContentRegistry.PointBudget;
@@ -2048,7 +2050,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             {
                 Ensure(sourceBytes, stride);
 
-                ResourceManager.Device.ImmediateContext.CopyResource(source, _buffers[_writeIndex]);
+                ResourceManager.Device.ImmediateContext.CopyResource(source, _buffers![_writeIndex]);
                 _copyStamp[_writeIndex] = Stopwatch.GetTimestamp();
 
                 // The slice belongs to the copy, not to the read: mapping last frame's copy with this
@@ -2157,15 +2159,15 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             var elementCount = _copyElementCount[index];
             var offsetElements = _copyOffsetElements[index];
             var context = ResourceManager.Device.ImmediateContext;
-            DataStream stream = null;
+            DataStream? stream = null;
             var mapped = false;
             try
             {
                 if (wait)
                 {
-                    context.MapSubresource(_buffers[index], 0, MapMode.Read, MapFlags.None, out stream);
+                    context.MapSubresource(_buffers![index], 0, MapMode.Read, MapFlags.None, out stream);
                 }
-                else if (!context.TryMapSubresourceForRead(_buffers[index], 0, out stream))
+                else if (!context.TryMapSubresourceForRead(_buffers![index], 0, out stream))
                 {
                     return false;
                 }
@@ -2197,14 +2199,14 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             {
                 stream?.Dispose();
                 if (mapped)
-                    context.UnmapSubresource(_buffers[index], 0);
+                    context.UnmapSubresource(_buffers![index], 0);
             }
         }
 
         /** Above this a reusable array is replaced once its content has shrunk to a quarter. */
         private const int ShrinkAboveElements = 1 << 16;
 
-        private Buffer[] _buffers;
+        private Buffer[]? _buffers;
         private readonly long[] _copyStamp = new long[2];
 private readonly int[] _copyElementCount = new int[2];
 private readonly int[] _copyOffsetElements = new int[2];
@@ -2213,7 +2215,7 @@ private readonly int[] _copyOffsetElements = new int[2];
         private bool _failureLogged;
 
         /** Last successfully mapped frame - served while the GPU copy of the current one is still in flight. */
-        private Array _data;
+        private Array? _data;
         private int _dataCount;
     }
 
@@ -2260,7 +2262,7 @@ private readonly int[] _copyOffsetElements = new int[2];
     private readonly CapturedScene _scene = new();
 
     /** Two staging pairs per captured draw slot (vertices and indices). */
-    private readonly StagingPair[] _captureStaging = new StagingPair[GeometryCapture.MaxEntries * 2];
+    private readonly StagingPair?[] _captureStaging = new StagingPair[GeometryCapture.MaxEntries * 2];
 
     private double _lastEvalMs;
     private double _lastReadMs;
@@ -2281,11 +2283,11 @@ private readonly int[] _copyOffsetElements = new int[2];
     private int _scratchSlackFrames;
 
     // Depth-lift capture: offscreen targets, pipelined staging and the world-space dot cache.
-    private Texture2D _depthLiftColor;
-    private Texture2D _depthLiftDepth;
-    private RenderTargetView _depthLiftRtv;
-    private DepthStencilView _depthLiftDsv;
-    private readonly RenderTargetView[] _depthLiftRtvs = new RenderTargetView[1];
+    private Texture2D? _depthLiftColor;
+    private Texture2D? _depthLiftDepth;
+    private RenderTargetView? _depthLiftRtv;
+    private DepthStencilView? _depthLiftDsv;
+    private readonly RenderTargetView?[] _depthLiftRtvs = new RenderTargetView[1];
     private readonly StagingTexture _depthLiftDepthStaging = new();
     private readonly StagingTexture _depthLiftColorStaging = new();
     private float[] _depthLiftDepthScratch = [];
@@ -2296,15 +2298,15 @@ private readonly int[] _copyOffsetElements = new int[2];
     private Matrix4x4 _depthLiftViewClip;
 
     // Vectorize capture: offscreen targets, pipelined color readback and the vectorize session.
-    private Texture2D _vectorizeColor;
-    private Texture2D _vectorizeDepth;
-    private RenderTargetView _vectorizeRtv;
-    private DepthStencilView _vectorizeDsv;
-    private readonly RenderTargetView[] _vectorizeRtvs = new RenderTargetView[1];
+    private Texture2D? _vectorizeColor;
+    private Texture2D? _vectorizeDepth;
+    private RenderTargetView? _vectorizeRtv;
+    private DepthStencilView? _vectorizeDsv;
+    private readonly RenderTargetView?[] _vectorizeRtvs = new RenderTargetView[1];
     private readonly StagingTexture _vectorizeColorStaging = new();
     private byte[] _vectorizeColorScratch = [];
     private readonly LaserVectorizeSession _vectorizeSession = new();
-    private LaserPoint[] _vectorizeBuffer;
+    private LaserPoint[]? _vectorizeBuffer;
     private int _vectorizeCount;
     private int _lastVectorizeMode;
 

@@ -188,7 +188,7 @@ internal sealed class ImageRotationTracker : IDisposable
             _sinceLoopCheck = 0;
             if (FindInGlobal(points, descriptors, fx, fy, cx, cy, out var loopKey, out var loopDelta, out _))
             {
-                var corrected = Quaternion.Normalize(loopKey.World * loopDelta);
+                var corrected = Quaternion.Normalize(loopKey!.World * loopDelta);
                 if (AngleBetween(corrected, Rotation) > 0.5f)
                 {
                     Rotation = corrected;

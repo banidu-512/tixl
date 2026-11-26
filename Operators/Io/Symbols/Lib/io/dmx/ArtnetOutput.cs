@@ -37,7 +37,6 @@ namespace Lib.io.dmx
 
         private struct InputMapping
         {
-            public int Input;
             public int Offset;
             public int Count;
             public int StartUniverse;

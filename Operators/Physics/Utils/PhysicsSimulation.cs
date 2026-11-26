@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
@@ -1286,7 +1287,7 @@ internal sealed class PhysicsSimulation : IDisposable
         return body.IsInstanced ? Math.Min(body.InstanceCount, body.Instances.Length) : 1;
     }
 
-    private bool TryGetInstance(PhysicsBody body, int index, out BodyEntry entry)
+    private bool TryGetInstance(PhysicsBody body, int index, [MaybeNullWhen(false)] out BodyEntry entry)
     {
         var id = ResolveId(body);
         return _bodies.TryGetValue(body.IsInstanced ? DeriveId(id, index) : id, out entry);

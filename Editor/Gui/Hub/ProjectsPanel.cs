@@ -13,7 +13,6 @@ using T3.Editor.Gui.Windows.Layouts;
 using T3.Editor.Compilation;
 using T3.Editor.Gui.Help;
 using T3.Editor.Gui.Window;
-using T3.Editor.Gui.Windows.Layouts;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.Styling;
 using T3.Editor.Gui.UiHelpers;
@@ -152,7 +151,7 @@ internal static class ProjectsPanel
                                                      : $"{session.Address}:{session.Port}";
             var clicked = DrawSessionRow(title,
                                          subtitle,
-                                         session.Project is { Length: > 0 } p ? p : null,
+                                         session.Project is { Length: > 0 } p ? p : string.Empty,
                                          null,
                                          null,
                                          isActive: false,

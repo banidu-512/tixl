@@ -227,7 +227,7 @@ internal sealed class DepthPoseTracker
 
     private static long PackCells(int ix, int iy, int iz)
     {
-        return ((long)(ix & 0x1FFFFF) << 42) | ((long)(iy & 0x1FFFFF) << 21) | (iz & 0x1FFFFF);
+        return ((long)(ix & 0x1FFFFF) << 42) | ((long)(iy & 0x1FFFFF) << 21) | (long)(iz & 0x1FFFFF);
     }
 
     // ---------------- ICP ----------------

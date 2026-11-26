@@ -840,7 +840,7 @@ internal sealed class CollabWindow : Window
             if (CustomComponents.DrawCtaButton("Start Server", Icon.None, UiColors.ForegroundFull, UiColors.StatusActivated, Color.Transparent))
             {
                 ShowControlMode.Activate(ShowControlMode.Boygroup);
-                boygroup.StartServer(config.BoygroupPort, config.CollabPassword, _boygroupJoinGroup);
+                boygroup.StartServer(config.BoygroupPort, config.CollabPassword, _boygroupJoinGroup ?? "Main");
             }
 
             CustomComponents.TooltipForLastItem("This machine becomes the boygroup server: it deploys files and live state to clients and drives playback. Uses the group entered below.");
@@ -1290,10 +1290,10 @@ internal sealed class CollabWindow : Window
         var avatarSize = 26 * uiScale;
         var dl = ImGui.GetWindowDrawList();
 
-        var name = peerId.HasValue ? collab.Roster[peerId.Value] : collab.LocalIdentity.DisplayName;
+        var name = peerId.HasValue ? collab.Roster[peerId!.Value] : collab.LocalIdentity.DisplayName;
         var isSelf = !peerId.HasValue;
-        var isFollowing = peerId.HasValue && CollabSpectator.IsSpectatingPeer(peerId.Value);
-        var isSpectated = peerId.HasValue && (collab.GetPresence(peerId.Value)?.IsAddingOperator ?? false);
+        var isFollowing = peerId.HasValue && CollabSpectator.IsSpectatingPeer(peerId!.Value);
+        var isSpectated = peerId.HasValue && (collab.GetPresence(peerId!.Value)?.IsAddingOperator ?? false);
 
         ImGui.PushID(peerId ?? -1);
 
@@ -1309,14 +1309,14 @@ internal sealed class CollabWindow : Window
         // has no peer id, and Follow/Kick/Make Host make no sense against yourself.
         if (peerId.HasValue)
         {
-            _menuPeerId = peerId.Value;
+            _menuPeerId = peerId!.Value;
             CustomComponents.ContextMenuForItem(DrawPeerMenu, name, "##peerMenu");
         }
 
         var cursor = rowMin + new Vector2(4 * uiScale, 4 * uiScale);
 
         // Avatar: the Discord logo, or a rounded tile with the initial while it loads.
-        var avatarUrl = isSelf ? collab.LocalAvatarUrl : collab.GetPeerAvatarUrl(peerId.Value);
+        var avatarUrl = isSelf ? collab.LocalAvatarUrl : collab.GetPeerAvatarUrl(peerId!.Value);
         var avatarTexture = CollabAvatars.GetTexture(avatarUrl);
         var avatarMin = cursor;
         var avatarMax = avatarMin + new Vector2(avatarSize);
@@ -1349,7 +1349,7 @@ internal sealed class CollabWindow : Window
                      : isFollowing ? "following"
                      : isSpectated ? "adding operator"
                      : "";
-        var location = isSelf ? CollabUserIdentity.FormatLang(collab.LocalIdentity.Lang) : CollabUserIdentity.FormatLang(collab.GetPeerLang(peerId.Value));
+        var location = isSelf ? CollabUserIdentity.FormatLang(collab.LocalIdentity.Lang) : CollabUserIdentity.FormatLang(collab.GetPeerLang(peerId!.Value));
         string secondLine;
         if (roleNote.Length > 0 && location.Length > 0)
         {
@@ -1371,7 +1371,7 @@ internal sealed class CollabWindow : Window
         // Ping on the right, then the row buttons.
         ImGui.SameLine();
         var rightEdge = rowMin + new Vector2(rowWidth, rowHeight);
-        var ping = isSelf ? 0 : collab.GetPeerPingMs(peerId.Value);
+        var ping = isSelf ? 0 : collab.GetPeerPingMs(peerId!.Value);
         if (ping > 0)
         {
             var pingLabel = $"{ping} ms";
@@ -1387,7 +1387,7 @@ internal sealed class CollabWindow : Window
         {
             if (ImGui.SmallButton("Pin"))
             {
-                if (!collab.PinPeerWork(peerId.Value))
+                if (!collab.PinPeerWork(peerId!.Value))
                     collab.AppendChat(null, $"{name}'s work is not synced here yet");
             }
 
@@ -1397,7 +1397,7 @@ internal sealed class CollabWindow : Window
             {
                 ImGui.SameLine();
                 if (ImGui.SmallButton("Kick"))
-                    _pendingKickPeerId = peerId.Value;
+                    _pendingKickPeerId = peerId!.Value;
             }
         }
         else if (isHost)

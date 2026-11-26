@@ -255,7 +255,7 @@ public class LaserMotionSettingsTests
         settings.Motion.TransitionUs = 400f;
 
         var restored = LaserProcessingSettings.ReadFromJson(
-            JsonConvert.DeserializeObject<Newtonsoft.Json.Linq.JObject>(WriteJson(settings)))!;
+            JsonConvert.DeserializeObject<Newtonsoft.Json.Linq.JObject>(WriteJson(settings))!);
 
         Assert.Equal(7.5f, restored.Motion.DrawingSpeedUs);
         Assert.Equal(200f, restored.Motion.MotionResponseUs);

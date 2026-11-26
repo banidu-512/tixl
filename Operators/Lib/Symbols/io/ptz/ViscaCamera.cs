@@ -363,7 +363,6 @@ namespace Lib.io.ptz
         private bool _isConnected;
         private uint _sequenceNumber;
         private DateTime _lastSendTime;
-        private double _lastNetworkRefreshTime;
         private double _lastRetryTime;
         private double _lastPtzPollTime;
         private CancellationTokenSource _cancellationTokenSource;

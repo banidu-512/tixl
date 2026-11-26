@@ -251,7 +251,7 @@ internal static class CollabRelayWire
                               ["name"] = fromName ?? "",
                               ["text"] = text ?? "",
                           };
-        if (fromName.Length > 0)
+        if (!string.IsNullOrEmpty(fromName))
             request["lang"] = lang ?? "";
         if (reply)
         {

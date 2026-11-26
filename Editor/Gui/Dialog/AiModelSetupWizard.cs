@@ -306,14 +306,16 @@ internal sealed class AiModelSetupWizard : ModalDialog
 
         FormInputs.SetIndentToParameters();
         var previous = AiModelSettings.Config.ModelsDirectory;
+        var storeFolder = previous;
         if (FormInputs.AddFilePicker("Store folder",
-                                     ref AiModelSettings.Config.ModelsDirectory,
+                                     ref storeFolder,
                                      $"(default: {AiModelSettings.ModelsRoot})",
                                      null,
                                      "Pick a drive with room to spare: the full set of models is several gigabytes.",
                                      FileOperations.FilePickerTypes.Folder)
-            && !string.Equals(previous, AiModelSettings.Config.ModelsDirectory, StringComparison.Ordinal))
+            && !string.Equals(previous, storeFolder, StringComparison.Ordinal))
         {
+            AiModelSettings.Config.ModelsDirectory = storeFolder ?? string.Empty;
             AiModelSettings.Save();
             RefreshFreeSpace();
         }

@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Runtime.Versioning;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -65,6 +66,7 @@ internal static class AiEngineAdvisor
         return [];
     }
 
+    [SupportedOSPlatform("windows")]
     private static string[] QueryGpuNamesWindows()
     {
         var names = new List<string>();

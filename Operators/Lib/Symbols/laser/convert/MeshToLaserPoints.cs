@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Numerics;
 using T3.Graphics.Compat;
@@ -302,7 +303,7 @@ internal sealed class MeshToLaserPoints : Instance<MeshToLaserPoints>
     /// never CreateBuffer-with-initial-data, whose native copy has crashed the process
     /// with an uncatchable access violation.
     /// </summary>
-    private static T[] ReadBuffer<T>(Buffer source, int sourceBytes, int stride, ref BufferWithViews cpuAccess, int elementCount) where T : struct
+    private static T[]? ReadBuffer<T>(Buffer source, int sourceBytes, int stride, ref BufferWithViews cpuAccess, int elementCount) where T : struct
     {
         try
         {
@@ -328,7 +329,7 @@ internal sealed class MeshToLaserPoints : Instance<MeshToLaserPoints>
                 cpuAccess.Buffer = new Buffer(ResourceManager.Device, desc);
             }
 
-            DataStream stream = null;
+            DataStream? stream = null;
             var mapped = false;
             try
             {

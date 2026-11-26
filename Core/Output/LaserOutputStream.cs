@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Net;
+using System.Diagnostics.CodeAnalysis;
 using System.Net.Sockets;
 using System.Reflection;
 using System.Text;
@@ -2420,7 +2421,7 @@ private void HandleConnectionStateChanged(bool isConnected)
         /// request's response cipher. Stale replies (a reconnect's leftovers) cannot match the
         /// fresh sequence id and are discarded until the deadline.
         /// </summary>
-        private static bool TryReceiveResponse(Socket socket, int seq, bool scrambled, bool crypted, out byte[] rx, out int rxLength)
+        private static bool TryReceiveResponse(Socket socket, int seq, bool scrambled, bool crypted, [NotNullWhen(true)] out byte[]? rx, out int rxLength)
         {
             var buffer = new byte[1600];
             EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
@@ -2559,7 +2560,7 @@ private void HandleConnectionStateChanged(bool isConnected)
                     if (_status.Level != IStatusProvider.StatusLevel.Success && !_watchdogBlanked)
                         SetStatus("Streaming", IStatusProvider.StatusLevel.Success);
                 }
-                catch (Exception e) when (!token.IsCancellationRequested)
+                catch (Exception) when (!token.IsCancellationRequested)
                 {
                     consecutiveErrors++;
                     if (consecutiveErrors >= MaxConsecutiveSendErrors)
@@ -3028,7 +3029,7 @@ private void HandleConnectionStateChanged(bool isConnected)
                 {
                     return;
                 }
-                catch (Exception e) when (!token.IsCancellationRequested)
+                catch (Exception) when (!token.IsCancellationRequested)
                 {
                     consecutiveErrors++;
                     if (consecutiveErrors >= MaxConsecutiveSendErrors)
@@ -3441,7 +3442,7 @@ private void HandleConnectionStateChanged(bool isConnected)
                     if (_status.Level != IStatusProvider.StatusLevel.Success && !_watchdogBlanked)
                         SetStatus("Streaming", IStatusProvider.StatusLevel.Success);
                 }
-                catch (Exception e) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
+                catch (Exception) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
                 {
                     consecutiveErrors++;
                     if (consecutiveErrors >= MaxConsecutiveSendErrors)
@@ -4007,7 +4008,6 @@ private void HandleConnectionStateChanged(bool isConnected)
             var lastRepeatTicks = 0L;
             var exitX = 0;
             var exitY = 0;
-            var masterOffReported = false;
             var remoteData = new IPEndPoint(IPAddress.Parse(address), LaserCubeProtocol.DataPort);
             var remoteCommand = new IPEndPoint(IPAddress.Parse(address), LaserCubeProtocol.CommandPort);
 
@@ -4129,7 +4129,7 @@ private void HandleConnectionStateChanged(bool isConnected)
                 {
                     return;
                 }
-                catch (Exception e) when (!token.IsCancellationRequested)
+                catch (Exception) when (!token.IsCancellationRequested)
                 {
                     consecutiveErrors++;
                     if (consecutiveErrors >= MaxConsecutiveSendErrors)

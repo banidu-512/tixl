@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -180,7 +181,7 @@ public static class LaserSafetyTransforms
     /// steady-state pump never allocates: when subdivision runs, <paramref name="subdivisionScratch"/>
     /// is cleared and filled and returned instead of a fresh list. May be null (allocates then).
     /// </summary>
-    public static List<LaserPoint> Apply(List<LaserPoint> points, List<LaserPoint> subdivisionScratch, in Config config, ref Stats stats)
+    public static List<LaserPoint> Apply(List<LaserPoint> points, List<LaserPoint>? subdivisionScratch, in Config config, ref Stats stats)
     {
         // Stats describe THIS call ("counters from the last Apply"). Reset up front so a
         // long-lived stream that reuses its Stats does not accumulate a show-long history
@@ -369,7 +370,7 @@ public static class LaserSafetyTransforms
                 var insideAnyAllow = false;
                 for (var m = 0; m < maskCount && !insideAnyAllow; m++)
                 {
-                    if (allowOnly[m] && InsideQuad(p.X, p.Y, corners, m))
+                    if (allowOnly != null && allowOnly[m] && InsideQuad(p.X, p.Y, corners, m))
                         insideAnyAllow = true;
                 }
 
@@ -439,7 +440,7 @@ public static class LaserSafetyTransforms
         return LimitJumpDistance(points, null, in config, ref stats);
     }
 
-    private static List<LaserPoint> LimitJumpDistance(List<LaserPoint> points, List<LaserPoint> subdivisionScratch, in Config config, ref Stats stats)
+    private static List<LaserPoint> LimitJumpDistance(List<LaserPoint> points, List<LaserPoint>? subdivisionScratch, in Config config, ref Stats stats)
     {
         var maxStep = MathF.Max(1f, Sanitize(in config).MaxStepPerPoint);
 

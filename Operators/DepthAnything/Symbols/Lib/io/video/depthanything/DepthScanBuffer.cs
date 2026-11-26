@@ -191,19 +191,19 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
 
         GetOrCreateStaging(desc.Width, desc.Height);
         var deviceContext = ResourceManager.Device.ImmediateContext;
-        deviceContext.CopyResource(depthTexture, _depthStaging);
+        deviceContext.CopyResource(depthTexture!, _depthStaging!);
         _depthPending = true;
         _confPending = false;
 
         if (useConfidence)
         {
-            deviceContext.CopyResource(confidence, _confStaging);
+            deviceContext.CopyResource(confidence!, _confStaging!);
             _confPending = true;
         }
 
         if (useColor)
         {
-            deviceContext.CopyResource(colorTexture, _colorStaging);
+            deviceContext.CopyResource(colorTexture!, _colorStaging!);
             _colorPending = true;
         }
 
@@ -303,10 +303,12 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
         var mask = _heldMask;
         var colorSums = _heldColorSum;
         var display = _heldColorDisplay;
+        if (held == null || count == null || mask == null || colorSums == null || display == null)
+            return; // nothing has been captured yet - the arrays are allocated together on the first scan
 
         var now = (float)_scanClock.Elapsed.TotalSeconds;
-        MappedMemory mappedConf = hasConfidence ? _mappedConf.Value : default;
-        MappedMemory mappedColor = hasColor ? _mappedColor.Value : default;
+        MappedMemory mappedConf = _mappedConf is { SizeInBytes: > 0 } mappedConfMemory ? mappedConfMemory : default;
+        MappedMemory mappedColor = _mappedColor is { SizeInBytes: > 0 } mappedColorMemory ? mappedColorMemory : default;
 
         var total = width * height;
         long validPixels = 0;
@@ -600,11 +602,11 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
         if (_width == 0)
             return;
 
-        Array.Clear(_heldDepth);
-        Array.Clear(_heldCount);
-        Array.Clear(_heldMask);
-        Array.Clear(_heldColorSum);
-        Array.Clear(_heldColorDisplay);
+        Array.Clear(_heldDepth!);
+        Array.Clear(_heldCount!);
+        Array.Clear(_heldMask!);
+        Array.Clear(_heldColorSum!);
+        Array.Clear(_heldColorDisplay!);
         _captures = 0;
         _coverage = 0f;
         _heldMin = 0f;
@@ -790,6 +792,8 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
         var height = _height;
         var depth = _heldDepth;
         var count = _heldCount;
+        if (depth == null || count == null)
+            return; // nothing has been captured yet
 
         var raw = new byte[(width * 2 + 1) * height];
         var rowStart = 0;
@@ -899,6 +903,8 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
                 writer.Write(_heldMax);
                 var held = _heldDepth;
                 var count = _heldCount;
+                if (held == null || count == null)
+                    return; // nothing has been captured yet
                 for (var i = 0; i < width * height; i++)
                     writer.Write(count[i] > 0 ? held[i] : 0f);
             }
@@ -908,6 +914,9 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
     private long CountValidPixels()
     {
         var count = _heldCount;
+        if (count == null)
+            return 0L; // nothing has been captured yet
+
         var total = 0L;
         for (var i = 0; i < count.Length; i++)
         {
@@ -976,6 +985,8 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
         var points = new Point[pointCount];
         var held = _heldDepth;
         var count = _heldCount;
+        if (held == null || count == null)
+            return; // nothing has been captured yet
         var stability = _uiStability;
         var blend = stability > 0f;
         var layout = HashCode.Combine(_width, _height, stride, hex, gridWidth, gridHeight, yStep, _pendingCamIsPose);
@@ -1034,7 +1045,7 @@ public sealed class DepthScanBuffer : Instance<DepthScanBuffer>, IStatusProvider
                     write[idx] = position;
                 var colorIdx = i * 4;
                 p.Color = new System.Numerics.Vector4(
-                    _heldColorDisplay[colorIdx] / 255f,
+                    _heldColorDisplay![colorIdx] / 255f,
                     _heldColorDisplay[colorIdx + 1] / 255f,
                     _heldColorDisplay[colorIdx + 2] / 255f, 1f);
                 points[idx] = p;

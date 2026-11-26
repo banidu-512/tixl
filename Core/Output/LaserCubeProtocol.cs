@@ -200,8 +200,8 @@ public static class LaserCubeProtocol
                 {
                     try
                     {
-                        socket.SendTo(alive, new IPEndPoint(endpoint.Address, AlivePort));
-                        socket.SendTo(fullInfo, new IPEndPoint(endpoint.Address, CommandPort));
+                        socket.SendTo(alive, new IPEndPoint(endpoint, AlivePort));
+                        socket.SendTo(fullInfo, new IPEndPoint(endpoint, CommandPort));
                     }
                     catch (SocketException)
                     {
