@@ -398,6 +398,14 @@ public sealed class OutputDefinition
     public LaserProcessingSettings? LaserProcessing;
 
     /// <summary>
+    /// <summary>
+    /// The physical laser projector this output is aimed at, from the shipped model database ("Kvant ATOM XR 30 2.0").
+    /// The same thinking as the projector side's <see cref="ProjectorCamera.ModelName"/>: picking a model names the
+    /// hardware and fills the bound laser plugs' device settings from its spec (scan rate, TTL), and the safety
+    /// section measures the safe zone against its scan angles. Empty for an output nobody has identified yet.
+    /// </summary>
+    public string LaserModelName = string.Empty;
+
     /// How the incoming laser frame lands in the aimed zone (the setup rect): <see cref="LaserFrameMappingMode.Fit"/>
     /// rescales the frame's actual extent into the rect with its aspect preserved, <see cref="LaserFrameMappingMode.Stretch"/>
     /// fills both axes (may distort), Off streams the frame as the scanner field itself.
@@ -477,6 +485,8 @@ public sealed class OutputDefinition
         writer.WriteValue("Send", IsSending);
         if (Kind == Kinds.Laser)
             writer.WriteValue("FrameMapping", (int)FrameMapping);
+            if (!string.IsNullOrEmpty(LaserModelName))
+                writer.WriteString("LaserModel", LaserModelName);
 
         if (!string.IsNullOrEmpty(MachineName))
             writer.WriteString("Machine", MachineName);
@@ -538,6 +548,7 @@ public sealed class OutputDefinition
                              CanvasResolution = ClampResolution(OutputJson.ReadInt2(token["CanvasResolution"], new Int2(1920, 1080))),
                              IsSending = token.ReadValueSafe("Send", true),
                              FrameMapping = (LaserFrameMappingMode)Math.Clamp(token.ReadValueSafe("FrameMapping", (int)LaserFrameMappingMode.Fit), 0, 3),
+                             LaserModelName = token.ReadValueSafe("LaserModel", string.Empty) ?? string.Empty,
                              MachineName = token.ReadValueSafe("Machine", string.Empty) ?? string.Empty,
                              Patches = token.ReadListSafe("Patches", Patch.ReadFromJson),
                              ReferenceImageId = OutputJson.ReadGuid(token["ReferenceImage"]),

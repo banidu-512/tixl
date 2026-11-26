@@ -9,31 +9,53 @@ using T3.Editor.Gui.UiHelpers;
 namespace T3.Editor.Gui.Windows.OutputSetup;
 
 /// <summary>
-/// Saves a laser plug's device values as a model preset, under a manufacturer and a model name. The same dialog
-/// the projector models use: a rig often meets a projector nobody has catalogued, and typing its spec once makes
-/// it a model for every later show.
+/// Saves a laser output's model values as a preset, under a manufacturer and a model name. The same dialog the
+/// projector models use: a rig often meets a projector nobody has catalogued, and typing its spec once makes it a
+/// model for every later show.
 /// </summary>
 internal sealed class SaveLaserPresetDialog : ModalDialog
 {
-    /// <summary>Opens the dialog next frame, prefilled from the plug's current device settings.</summary>
-    public void Show(LaserPlug plug)
+    /// <summary>Opens the dialog next frame, prefilled from the output's model and its bound plugs' rate.</summary>
+    public void Show(Setup setup, OutputDefinition output)
     {
-        var rate = LaserDriver.ResolvePlugScanRate(plug);
+        var machine = ActiveSetup.Machine;
+        var rate = 0;
+        if (machine != null)
+        {
+            foreach (var binding in machine.FindLaserBindings(output.Id))
+            {
+                if (machine.FindLaserPlug(binding.PlugId) is { } plug)
+                {
+                    rate = LaserDriver.ResolvePlugScanRate(plug);
+                    break;
+                }
+            }
+        }
+
+        // A picked model's last name segment as the starting Model ("Kvant ATOM XR 30 2.0" -> "ATOM XR 30 2.0"),
+        // else the output's own name.
+        var currentModel = output.LaserModelName;
+        var modelSeed = string.IsNullOrEmpty(currentModel)
+                            ? output.Name
+                            : currentModel.Split(' ')[^1] == currentModel.Split(' ')[0]
+                                ? currentModel
+                                : currentModel.Substring(currentModel.IndexOf(' ') + 1);
+
         _preset = new LaserProjectorPresets.Preset
                       {
                           Manufacturer = string.Empty,
-                          Model = plug.Name,
+                          Model = modelSeed,
                           SuggestedPps = rate,
                           ScanSpeedPps = rate,
                       };
-        _plug = plug;
+        _outputId = output.Id;
         _isFocusPending = true;
         ShowNextFrame();
     }
 
-    public void Draw(LaserPlug plug)
+    public void Draw(Setup setup, OutputDefinition output)
     {
-        if (_plug != plug)
+        if (_outputId != output.Id)
             return;
 
         if (BeginDialog("Save Laser Projector Preset"))
@@ -66,10 +88,8 @@ internal sealed class SaveLaserPresetDialog : ModalDialog
                 LaserProjectorPresets.All.Add(_preset);
                 LaserProjectorPresets.Save();
 
-                // Name the plug after it, the way picking a shipped model does.
-                plug.ModelName = _preset.Title;
-                LaserProjectorPresets.SetScanRate(plug, _preset.EffectivePps);
-                OutputSetupHandling.SaveActive();
+                // Name the output after it and fill the bound plugs, the way picking a shipped model does.
+                LaserProjectorPresets.ApplyToOutput(setup, output, _preset);
                 ImGui.CloseCurrentPopup();
             }
 
@@ -80,6 +100,6 @@ internal sealed class SaveLaserPresetDialog : ModalDialog
     }
 
     private LaserProjectorPresets.Preset _preset = new();
-    private LaserPlug? _plug;
+    private Guid _outputId;
     private bool _isFocusPending;
 }

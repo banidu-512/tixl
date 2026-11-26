@@ -265,6 +265,32 @@ public void LaserPlug_ModelNameRoundTripsThroughJson()
 }
 
 [Fact]
+public void OutputDefinition_LaserModelNameRoundTripsThroughJson()
+{
+    var output = new OutputDefinition { Name = "L1", Kind = OutputDefinition.Kinds.Laser, LaserModelName = "Kvant ATOM XR 30 2.0" };
+    var stringWriter = new StringWriter();
+    using (var writer = new Newtonsoft.Json.JsonTextWriter(stringWriter))
+    {
+        output.WriteToJson(writer);
+    }
+
+    Assert.Contains("LaserModel", stringWriter.ToString());
+    var restored = OutputDefinition.ReadFromJson(JObject.Parse(stringWriter.ToString()));
+    Assert.Equal("Kvant ATOM XR 30 2.0", restored.LaserModelName);
+
+    // An output without a model writes no key and reads back empty.
+    var anonymous = new OutputDefinition { Name = "L2", Kind = OutputDefinition.Kinds.Laser };
+    var stringWriter2 = new StringWriter();
+    using (var writer = new Newtonsoft.Json.JsonTextWriter(stringWriter2))
+    {
+        anonymous.WriteToJson(writer);
+    }
+
+    var restored2 = OutputDefinition.ReadFromJson(JObject.Parse(stringWriter2.ToString()));
+    Assert.Equal(string.Empty, restored2.LaserModelName);
+}
+
+[Fact]
 public void SafeZoneFit_SuggestedOverMaxScalesTheZoneAroundItsCenter()
 {
     var settings = new LaserProcessingSettings();

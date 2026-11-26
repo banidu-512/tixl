@@ -175,18 +175,22 @@ internal static class LaserProjectorPresets
         return null;
     }
 
-    /// <summary>The model dropdown of a laser plug's device section. Call every frame the card is shown.</summary>
-    public static void DrawSelector(LaserPlug plug, OutputDefinition? boundOutput)
+    /// <summary>
+    /// The model dropdown of a laser OUTPUT's Projection section — the same thinking as the projector card's
+    /// Model row: the hardware's spec fills the device values of every bound plug. Call every frame the card is shown.
+    /// </summary>
+    public static void DrawOutputSelector(Setup setup, OutputDefinition output)
     {
-        _saveDialog.Draw(plug);
+        _saveDialog.Draw(setup, output);
 
-        var current = string.IsNullOrEmpty(plug.ModelName) ? "Unknown" : plug.ModelName;
+        var modelName = output.LaserModelName;
+        var current = string.IsNullOrEmpty(modelName) ? "Unknown" : modelName;
         ImGui.SetNextItemWidth(ImGui.GetContentRegionAvail().X - 30 * T3Ui.UiScaleFactor);
-        if (!ImGui.BeginCombo("##laserModel", current, ImGuiComboFlags.HeightLargest))
+        if (!ImGui.BeginCombo("##laserModelOutput", current, ImGuiComboFlags.HeightLargest))
             return;
 
         if (CustomComponents.DrawMenuItem(SavePresetId, "Save as Preset...", reserveIconColumn: false))
-            _saveDialog.Show(plug);
+            _saveDialog.Show(setup, output);
 
         if (All.Count > 0 || BuiltIn.Count > 0)
             CustomComponents.SeparatorLine();
@@ -195,9 +199,9 @@ internal static class LaserProjectorPresets
         {
             var preset = All[index];
             ImGui.PushID(index);
-            if (CustomComponents.DrawMenuItem(index, preset.Title, preset.SpecLabel, isChecked: preset.Title == plug.ModelName,
+            if (CustomComponents.DrawMenuItem(index, preset.Title, preset.SpecLabel, isChecked: preset.Title == modelName,
                                               reserveIconColumn: false))
-                Apply(plug, boundOutput, preset);
+                ApplyToOutput(setup, output, preset);
 
             CustomComponents.ContextMenuForItem(() =>
                                                 {
@@ -211,12 +215,12 @@ internal static class LaserProjectorPresets
             ImGui.PopID();
         }
 
-        DrawBuiltInMenus(plug, boundOutput);
+        DrawBuiltInMenus(setup, output);
         ImGui.EndCombo();
     }
 
     /** One submenu per manufacturer for the shipped presets, each model with its source in a tooltip. */
-    private static void DrawBuiltInMenus(LaserPlug plug, OutputDefinition? boundOutput)
+    private static void DrawBuiltInMenus(Setup setup, OutputDefinition output)
     {
         if (BuiltIn.Count == 0)
             return;
@@ -236,8 +240,8 @@ internal static class LaserProjectorPresets
 
                 var preset = BuiltIn[index];
                 if (CustomComponents.DrawMenuItem(BuiltInMenuId + 1000 + index, preset.Model, preset.SpecLabel,
-                                                  isChecked: preset.Title == plug.ModelName, reserveIconColumn: false))
-                    Apply(plug, boundOutput, preset);
+                                                  isChecked: preset.Title == output.LaserModelName, reserveIconColumn: false))
+                    ApplyToOutput(setup, output, preset);
 
                 if (ImGui.IsItemHovered() && (preset.Note.Length > 0 || preset.Source.Length > 0))
                     CustomComponents.TooltipForLastItem(preset.Note.Length > 0 ? preset.Note : preset.Title, preset.Source);
@@ -256,24 +260,39 @@ internal static class LaserProjectorPresets
     }
 
     /// <summary>
-    /// Applies a model to the plug: the name, the streaming rate and — when the output is known — the modulation
-    /// type the hardware has. The safe zone follows the scan angles, which the output's safety section offers as
-    /// one click against the model's numbers (the spec knows the suggested deflection, not where the venue is).
+    /// Applies a model to the OUTPUT — the projector-side thinking: the name lands on the output and travels with
+    /// the setup, the bound laser plugs' device settings fill from the spec (streaming rate, TTL mode, each plug's
+    /// own model name), and the safe zone can follow the scan angles from the Projection section. One undo step
+    /// for the setup side; the machine-side plug edits save separately.
     /// </summary>
-    public static void Apply(LaserPlug plug, OutputDefinition? boundOutput, Preset preset)
+    public static void ApplyToOutput(Setup setup, OutputDefinition output, Preset preset)
     {
-        plug.ModelName = preset.Title;
+        SetupUndo.RunUndoable($"Use laser model {preset.Title}", setup, () =>
+                                                                {
+                                                                    output.LaserModelName = preset.Title;
+                                                                    if (output.LaserProcessing is { } processing && !string.IsNullOrWhiteSpace(preset.ModulationType))
+                                                                        processing.Safety.TtlMode = preset.IsTtl;
+                                                                });
 
-        var rate = Math.Clamp(preset.EffectivePps, 0, 100000);
-        if (rate > 0)
-            SetScanRate(plug, rate);
+        var machine = ActiveSetup.Machine;
+        if (machine != null)
+        {
+            var rate = Math.Clamp(preset.EffectivePps, 0, 100000);
+            foreach (var binding in machine.FindLaserBindings(output.Id))
+            {
+                if (machine.FindLaserPlug(binding.PlugId) is not { } plug)
+                    continue;
 
-        if (boundOutput?.LaserProcessing is { } processing && !string.IsNullOrWhiteSpace(preset.ModulationType))
-            processing.Safety.TtlMode = preset.IsTtl;
+                plug.ModelName = preset.Title;
+                if (rate > 0)
+                    SetScanRate(plug, rate);
+            }
 
-        OutputSetupHandling.SaveActive();
-        Log.Debug($"Laser model '{preset.Title}' applied to plug '{plug.Name}'"
-                  + (rate > 0 ? $" - streaming at {rate} kpps" : string.Empty)
+            OutputSetupHandling.SaveActive();
+        }
+
+        Log.Debug($"Laser model '{preset.Title}' applied to output '{output.Name}'"
+                  + (preset.EffectivePps > 0 ? $" - plugs stream at {preset.EffectivePps} pps" : string.Empty)
                   + (preset.SuggestedScanAngleDeg > 0 && preset.MaxScanAngleDeg > 0
                          ? $", suggested {preset.SuggestedScanAngleDeg:0.#}° of {preset.MaxScanAngleDeg:0.#}°"
                          : string.Empty));

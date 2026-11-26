@@ -947,6 +947,35 @@ internal static partial class SetupParameterView
     /// </summary>
     private static void DrawLaserOutputCard(Setup setup, OutputDefinition output)
     {
+        // The projector card's Projection section, laser edition: the model from the shipped database fills the
+        // bound plugs' device settings, and the spec's scan angles measure the safe zone.
+        PanelLayout.BeginSection("Projection", "The physical projector this output is aimed at, from the shipped model database. Picking one fills the bound laser plugs' device settings (streaming rate, modulation) from the spec.");
+        FormInputs.DrawInputLabel("Model");
+        LaserProjectorPresets.DrawOutputSelector(setup, output);
+        DrawLaserModelSpec(output.LaserModelName);
+
+        // The projector's spec knows its usable deflection; the venue knows where the picture may go. Offering
+        // the fit keeps the two apart: the model places the limit, the rectangle stays the show's decision.
+        var spec = LaserProjectorPresets.Find(output.LaserModelName);
+        if (spec is { SuggestedScanAngleDeg: > 0, MaxScanAngleDeg: > 0 })
+        {
+            var fitScale = Math.Clamp(spec.SuggestedScanAngleDeg / spec.MaxScanAngleDeg, 0.01f, 1f);
+            var safetyState = output.LaserProcessing?.Safety;
+            var zoneIsFit = safetyState != null
+                            && MathF.Abs(safetyState.SafeZoneWidth - 65534f * fitScale) < 1f
+                            && MathF.Abs(safetyState.SafeZoneHeight - 65534f * fitScale) < 1f;
+            FormInputs.AddHintSingleLine($"{spec.SuggestedScanAngleDeg:0.#}° of {spec.MaxScanAngleDeg:0.#}° = {fitScale * 100:0}% of the scanner field"
+                                         + (zoneIsFit ? " - the safe zone is fitted to it." : "."));
+
+            if (!zoneIsFit && ImGui.Button("Fit safe zone to model angle"))
+            {
+                EditSafety(setup, $"Fit safe zone to {spec.Title}", output,
+                           s => s.FitSafeZoneToScanAngle(spec.SuggestedScanAngleDeg, spec.MaxScanAngleDeg));
+            }
+        }
+
+        PanelLayout.EndSection();
+
         DrawLaserProcessing(setup, output);
 
         // The projector card's venue map, same rows: an image to place the safe zone, masks and
@@ -1564,7 +1593,7 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        DrawLaserDeviceSettings(machineConfig, plug, boundOutput);
+        DrawLaserDeviceSettings(machineConfig, plug);
     }
 
     /// <summary>The plug's protocol, what it streams for, and the live status of the driver behind it.</summary>
@@ -1727,14 +1756,12 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>Device settings of the plug — machine state, saved on change like the address.</summary>
-    private static void DrawLaserDeviceSettings(MachineConfig machineConfig, LaserPlug plug, OutputDefinition? boundOutput)
+    private static void DrawLaserDeviceSettings(MachineConfig machineConfig, LaserPlug plug)
     {
-        // The physical projector behind the plug. The same thinking as the projector card's lens presets: the
-        // hardware's own spec fills the device values, and the model's numbers (scan angles, modulation) are what
-        // the safe zone and the color mode below are measured against.
-        FormInputs.DrawInputLabel("Model");
-        LaserProjectorPresets.DrawSelector(plug, boundOutput);
-        DrawLaserModelSpec(plug);
+        // The model is picked on the bound OUTPUT's Projection section (the projector-side thinking); the plug
+        // carries the device values the model filled and shows its name read-only.
+        if (!string.IsNullOrEmpty(plug.ModelName))
+            FormInputs.AddHintSingleLine($"Model {plug.ModelName} - picked on the bound output's Projection section.");
 
         PanelLayout.BeginSection("Device");
 
@@ -1869,20 +1896,15 @@ internal static partial class SetupParameterView
     /// The spec sheet of the model the plug names, under the Model row: power, wavelengths, scanner, angles and the
     /// interfaces the box offers. Static per model, so the card does not reflow while the show runs.
     /// </summary>
-    private static void DrawLaserModelSpec(LaserPlug plug)
+    private static void DrawLaserModelSpec(string modelName)
     {
-        var model = LaserProjectorPresets.Find(plug.ModelName);
+        var model = LaserProjectorPresets.Find(modelName);
         if (model == null)
         {
-            if (string.IsNullOrEmpty(plug.ModelName))
-            {
-                CustomComponents.TooltipForLastItem("The physical projector behind this plug, from the shipped model database (Kvant, X-Laser, Laserworld, tarm) or your own saved models.",
-                                                    "Picking a model fills the streaming rate from its spec and gives the safe zone the projector's scan angle to measure against.");
-            }
-            else
-            {
-                CustomComponents.StylizedText($"'{plug.ModelName}' is not in the model database any more.", Fonts.FontSmall, UiColors.TextMuted);
-            }
+            if (string.IsNullOrEmpty(modelName))
+                return;
+
+            CustomComponents.StylizedText($"'{modelName}' is not in the model database any more.", Fonts.FontSmall, UiColors.TextMuted);
 
             return;
         }
@@ -1892,22 +1914,6 @@ internal static partial class SetupParameterView
             DrawWrappedSmallText(line, UiColors.TextMuted);
 
         PanelLayout.Space(PanelLayout.SpaceXS);
-    }
-
-    /// <summary>The laser plug this output streams to (the first binding with a plug), or null.</summary>
-    private static LaserPlug? FindLaserPlugOfOutput(OutputDefinition output)
-    {
-        var machine = ActiveSetup.Machine;
-        if (machine == null)
-            return null;
-
-        foreach (var binding in machine.FindLaserBindings(output.Id))
-        {
-            if (machine.FindLaserPlug(binding.PlugId) is { } plug)
-                return plug;
-        }
-
-        return null;
     }
 
     /// <summary>Scan rate in points per second; 30000 is the reset value of every protocol that has one.</summary>
@@ -2200,25 +2206,6 @@ internal static partial class SetupParameterView
                                               s.SafeZoneWidth = 65534f;
                                               s.SafeZoneHeight = 65534f;
                                           }), null);
-
-        // The projector's spec knows its usable deflection; the venue knows where the picture may go. Offering
-        // the fit keeps the two apart: the model places the limit, the rectangle stays the show's decision.
-        var plug = FindLaserPlugOfOutput(output);
-        var model = plug == null ? null : LaserProjectorPresets.Find(plug.ModelName);
-        if (model is { SuggestedScanAngleDeg: > 0, MaxScanAngleDeg: > 0 } spec)
-        {
-            var fitScale = Math.Clamp(spec.SuggestedScanAngleDeg / spec.MaxScanAngleDeg, 0.01f, 1f);
-            var zoneIsFit = MathF.Abs(safety.SafeZoneWidth - 65534f * fitScale) < 1f
-                            && MathF.Abs(safety.SafeZoneHeight - 65534f * fitScale) < 1f;
-            FormInputs.AddHintSingleLine($"{spec.Title}: {spec.SuggestedScanAngleDeg:0.#}° of {spec.MaxScanAngleDeg:0.#}° = {fitScale * 100:0}% of the field"
-                                         + (zoneIsFit ? " - the safe zone is fitted to it." : "."));
-
-            if (!zoneIsFit && ImGui.Button("Fit safe zone to model angle"))
-            {
-                EditSafety(setup, $"Fit safe zone to {spec.Title}", output,
-                           s => s.FitSafeZoneToScanAngle(spec.SuggestedScanAngleDeg, spec.MaxScanAngleDeg));
-            }
-        }
 
         Span<float> limits =
         [
