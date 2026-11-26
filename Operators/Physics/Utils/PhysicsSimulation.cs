@@ -313,22 +313,25 @@ internal sealed class PhysicsSimulation : IDisposable
         _multithreaded = multithreaded;
         _deterministic = deterministic;
 
-        if (multithreaded && _dispatcher == null)
-            _dispatcher = new ThreadDispatcher(Math.Max(1, Environment.ProcessorCount - 1));
-        else if (!multithreaded && _dispatcher != null)
+        // The worker pool is sized once per world build from the scene it will simulate: example-scale
+        // worlds step inline (DispatcherWorkerCount reports 0), huge ones get a matched pool.
+        var workerCount = multithreaded ? DispatcherWorkerCount() : 0;
+        if (_dispatcher != null && _dispatcher.ThreadCount != workerCount)
         {
-            // Single-threaded mode never passes the dispatcher to Timestep, so keeping its worker
-            // threads alive would leak them for as long as the operator exists.
             _dispatcher.Dispose();
             _dispatcher = null;
         }
+
+        if (workerCount > 0 && _dispatcher == null)
+            _dispatcher = new ThreadDispatcher(workerCount);
 
         _pool = new BufferPool();
         _materials.Clear();
 
         // Bepu reports worker indices below the dispatcher's thread count, or 0 without a dispatcher.
-        _bounceRequests = new List<BounceRequest>[multithreaded ? _dispatcher.ThreadCount : 1];
-        _contactRequests = new List<PhysicsContact>[_bounceRequests.Length];
+        var requestSlots = _dispatcher?.ThreadCount ?? 1;
+        _bounceRequests = new List<BounceRequest>[requestSlots];
+        _contactRequests = new List<PhysicsContact>[requestSlots];
         for (var index = 0; index < _bounceRequests.Length; index++)
         {
             _bounceRequests[index] = new List<BounceRequest>();
@@ -348,6 +351,41 @@ internal sealed class PhysicsSimulation : IDisposable
                                        new DefaultTimestepper());
         _simulation.Deterministic = deterministic;
     }
+
+    /// <summary>
+    /// Worker count for the solver's thread pool, or 0 to step inline on the evaluation thread. Bepu's
+    /// dispatch/sync barrier costs about a millisecond per step regardless of worker count (measured on
+    /// a 20-thread laptop), so example-scale scenes are fastest inline and the pool only pays past
+    /// ~15k bodies where the parallel sections are long enough to split. The count stays under the
+    /// logical core count so the render thread keeps its cores. TIXL_PHYSICS_WORKERS overrides the
+    /// estimate for benchmarking.
+    /// </summary>
+    public int DispatcherWorkerCount()
+    {
+        var overrideText = Environment.GetEnvironmentVariable("TIXL_PHYSICS_WORKERS");
+        if (int.TryParse(overrideText, out var overridden))
+            return Math.Max(0, Math.Min(overridden, Math.Max(1, Environment.ProcessorCount - 1)));
+
+        var estimatedBodies = 0;
+        foreach (var body in _frameBodies)
+            estimatedBodies += body.IsInstanced ? Math.Max(1, body.InstanceCount) : 1;
+
+        if (estimatedBodies < DispatcherThresholdBodies)
+            return 0;
+
+        var byWorkload = (estimatedBodies + WorkersPerBodies - 1) / WorkersPerBodies;
+        var byCores = Math.Max(1, Environment.ProcessorCount / 2);
+        return Math.Clamp(byWorkload, 1, Math.Min(MaxDispatcherWorkers, byCores));
+    }
+
+    /// <summary>Bodies below which stepping inline beats any worker fan-out.</summary>
+    private const int DispatcherThresholdBodies = 15_000;
+
+    /// <summary>Bodies per solver worker around which parallel sections pay for their sync.</summary>
+    private const int WorkersPerBodies = 2500;
+
+    /// <summary>Hard ceiling on solver workers; hyperthread pairs share a core and contend.</summary>
+    private const int MaxDispatcherWorkers = 8;
 
     private void ReleaseSimulation()
     {
@@ -1664,7 +1702,7 @@ internal sealed class PhysicsSimulation : IDisposable
 
         ApplyDampingAndGravityScale(dt);
         ApplyForces(dt);
-        _simulation.Timestep(dt, _multithreaded ? _dispatcher : null);
+        _simulation.Timestep(dt, _dispatcher);
         ApplyBounce();
         CollectContacts();
 
