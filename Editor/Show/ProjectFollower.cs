@@ -49,21 +49,10 @@ internal static class ProjectFollower
         return project != null && TrySwitchTo(project);
     }
 
-    /// <summary>
-    /// Pins a project as the one to open after a restart. Covers both restart paths: the
-    /// reopen-last-session loader and the startup-project loader.
-    /// </summary>
+    /// <summary>Pins a project as the one the reopen-last-project loader opens after a restart.</summary>
     public static void PinForRestart(string folder)
     {
-        var config = UserSettings.Config;
-        config.LastOpenProjectFolder = folder;
-        config.StartupProjectFolder = folder;
-
-        // The reopen path is skipped when the operator disabled it; only the startup-project path
-        // is left then, and that one is gated by its own master switch.
-        if (!config.ReopenLastProjectOnStartup)
-            config.StartupEnabled = true;
-
+        UserSettings.Config.LastOpenProjectFolder = folder;
         UserSettings.Save();
     }
 

@@ -256,7 +256,7 @@ public static partial class T3Ui
 
         // An OS-autostarted launch is a show machine booting — don't pop the welcome over the
         // startup project; just record the version as seen.
-        if (!Program.StartedByOsAutostart && (UserSettings.Config.ShowWelcomeOnStartup || isNewVersion))
+        if (UserSettings.Config.ShowWelcomeOnStartup || isNewVersion)
             WindowManager.WelcomeWindow.Open();
         else
             VersionMarker.MarkCurrentVersionSeen();

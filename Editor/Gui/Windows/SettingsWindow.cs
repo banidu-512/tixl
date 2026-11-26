@@ -1,5 +1,6 @@
 using System.IO;
 using ImGuiNET;
+using T3.Editor.App.Startup;
 using T3.Core.DataTypes.Vector;
 using T3.IoServices;
 using T3.Core.IO;
@@ -36,7 +37,6 @@ internal sealed partial class SettingsWindow : Window
         Theme,
         Networking,
         Projects,
-        Startup,
         AiModels,
         Rendering,
         Audio,
@@ -371,11 +371,6 @@ internal sealed partial class SettingsWindow : Window
                     DrawNetworkingPanel(ref changed);
                     break;
 
-                case Categories.Startup:
-                    FormInputs.AddVerticalSpace();
-                    DrawStartupPanel(ref changed);
-                    break;
-
                 case Categories.AiModels:
                     DrawAiModelsPanel(ref changed);
                     break;
@@ -473,6 +468,23 @@ internal sealed partial class SettingsWindow : Window
                                                       """,
                                                       UserSettings.Defaults.ReopenLastProjectOnStartup
                                                      );
+
+                    FormInputs.AddSectionSubHeader("Crash Protection");
+
+                    changed |= FormInputs.AddCheckBox("Restart automatically after a crash",
+                                                      ref UserSettings.Config.CrashAutoRestart,
+                                                      """
+                                                      A small supervisor process relaunches the editor when it crashes, and the last project reopens on the next start. Normal quits and explicit kills (task manager, kill) are not restarted, and a project that crashes the editor at startup gives up after several attempts.
+                                                      """,
+                                                      false);
+
+                    FormInputs.DrawInputLabel("Watchdog");
+                    FormInputs.SetCursorToParameterEdit();
+                    ImGui.TextDisabled(CrashWatchdog.IsChildProcess
+                                           ? "Active: this instance is supervised."
+                                           : "Becomes active on the next start.");
+
+                    FormInputs.AddVerticalSpace();
 
                     FormInputs.AddSectionSubHeader("Performance");
 
@@ -943,7 +955,6 @@ internal sealed partial class SettingsWindow : Window
                                                                         Categories.Theme      => "Color Theme",
                                                                         Categories.Networking => "Networking",
                                                                         Categories.Projects   => "Project specific settings",
-                                                                        Categories.Startup    => "Startup and Recovery",
                                                                         Categories.AiModels   => "AI Models",
                                                                                                                                                                                                                                                                                                 Categories.Rendering  => "Rendering and frame rate",
                                                                         Categories.Audio      => "Audio System",

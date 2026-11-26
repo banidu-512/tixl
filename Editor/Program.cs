@@ -273,11 +273,6 @@ internal static class Program
             UserSettings.Config.ProjectDirectories.Add(FileLocations.DefaultProjectFolder);
         }
 
-        // Keep the login autostart entry pointing at this build while it is enabled — the path
-        // moves with every checkout/update otherwise.
-        if (UserSettings.Config.AutostartWithSystem && !App.Startup.OsAutostart.TrySetEnabled(true, out var autostartError))
-            Log.Warning($"Could not update the autostart entry: {autostartError}");
-
         // Run after UserSettings is initialized — the crash-recovery dialog needs
         // ProjectDirectories to locate per-project backups under .temp/Backup/.
         StartUp.FlagBeginStartupSequence();
@@ -431,13 +426,9 @@ internal static class Program
     /// <summary>Set via <c>--project=&lt;folder&gt;</c> — opens this project folder instead of the last session.</summary>
     internal static string? ProjectFolderArgument { get; private set; }
 
-    /// <summary>Set via <c>--autostart</c>: this launch came from the OS login entry, not a manual start.</summary>
-    internal static bool StartedByOsAutostart { get; private set; }
-
     /// <summary>
     /// Honors <c>--window=&lt;w&gt;x&lt;h&gt;</c> (or <c>--window &lt;w&gt;x&lt;h&gt;</c>) for a predictable
-    /// non-maximized window, <c>--no-splash</c>, <c>--no-reopen</c> and <c>--autostart</c>.
-    /// </summary>
+    /// non-maximized window, <c>--no-splash</c> and <c>--no-reopen</c>.
     /// </summary>
     private static void ApplyWindowArgs(string[] args)
     {
@@ -449,12 +440,6 @@ internal static class Program
             if (arg.Equals("--no-splash", StringComparison.OrdinalIgnoreCase))
             {
                 SkipSplash = true;
-                continue;
-            }
-
-            if (arg.Equals(App.Startup.OsAutostart.ArgMarker, StringComparison.OrdinalIgnoreCase))
-            {
-                StartedByOsAutostart = true;
                 continue;
             }
 
@@ -473,12 +458,6 @@ internal static class Program
             if (arg.Equals("--no-reopen", StringComparison.OrdinalIgnoreCase))
             {
                 SkipProjectReopen = true;
-                continue;
-            }
-
-            if (arg.Equals(App.Startup.OsAutostart.ArgMarker, StringComparison.OrdinalIgnoreCase))
-            {
-                StartedByOsAutostart = true;
                 continue;
             }
 

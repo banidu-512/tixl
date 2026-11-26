@@ -173,18 +173,7 @@ public sealed class UserSettings : Settings<UserSettings.ConfigData>
 
         public readonly ToastSettings Toasts = new();
 
-        // Startup & recovery
-        /// <summary>Project folder that opens automatically on the next launch. Empty starts with the Hub.</summary>
-        public string StartupProjectFolder = "";
-
-        /// <summary>Installs a per-user OS login entry (Windows Run key, Linux XDG autostart, macOS LaunchAgent).</summary>
-        /// <summary>Master switch for the Startup panel: project autoload, login autostart and
-        /// crash restart only act while this is on. Disabled by default: an editor is a plain
-        /// editor until startup automation is switched on.</summary>
-        public bool StartupEnabled = false;
-
-        public bool AutostartWithSystem = false;
-
+        // Crash protection
         /// <summary>Relaunch the editor automatically after a crash via a supervisor process.</summary>
         public bool CrashAutoRestart = false;
 

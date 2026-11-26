@@ -10,8 +10,9 @@ using T3.Editor.UiModel.ProjectHandling;
 namespace T3.Editor.App.Startup;
 
 /// <summary>
-/// Opens the project selected in Settings → Startup ("Project at startup") once after launch,
-/// with the same behavior as clicking it in the Hub's project list.
+/// Opens the project passed with the --project command line argument once after launch, with the
+/// same behavior as clicking it in the Hub's project list. Also hosts the in-place project switch
+/// used by boygroup deploy bootstrapping.
 /// </summary>
 internal static class StartupProjectLoader
 {
@@ -44,36 +45,7 @@ internal static class StartupProjectLoader
             return;
         }
 
-        if (!UserSettings.Config.StartupEnabled)
-        {
-            _checked = true;
-            return;
-        }
-
-        var folder = UserSettings.Config.StartupProjectFolder;
-        if (string.IsNullOrWhiteSpace(folder))
-        {
-            _checked = true;
-            return;
-        }
-
-        var graphWindow = GetGraphWindow();
-        if (graphWindow == null && ImGui.GetFrameCount() <= MaxFramesToAwaitGraphWindow)
-            return;
-
         _checked = true;
-
-        var project = FindProject(folder);
-        if (project == null)
-        {
-            Log.Warning($"The startup project '{folder}' no longer exists — starting with the Hub.");
-            return;
-        }
-
-        if (!TryOpen(project, graphWindow))
-            return;
-
-        Log.Info($"Startup project '{project.DisplayName}' loaded.");
     }
 
     /// <summary>

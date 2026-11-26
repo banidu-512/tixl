@@ -4614,11 +4614,10 @@ internal sealed class CollabManager
                 Log.Info($"Collab: project '{name}' downloaded; restarting to load it (session will rejoin automatically)");
 
                 // The restart must land IN the downloaded project. Without pinning it, the editor
-                // reopened whatever the startup project was (the host's other project), rejoined,
-                // saw the mismatch and downloaded again - an endless restart cycle.
+                // reopened whatever project was open before, rejoined, saw the mismatch and
+                // downloaded again - an endless restart cycle.
                 if (_projectDownloadFolder.Length > 0)
                 {
-                    UserSettings.Config.StartupProjectFolder = _projectDownloadFolder;
                     UserSettings.Config.LastOpenProjectFolder = _projectDownloadFolder;
                     NetworkProjectRegistry.Register(NetworkProjectRegistry.CollabKind, _projectDownloadFolder);
                     UserSettings.Save();
