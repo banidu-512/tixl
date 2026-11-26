@@ -974,6 +974,11 @@ internal static partial class SetupParameterView
             }
         }
 
+        // The projector card's throw diagram, in scanner angles: max aperture, suggested show
+        // angle, and the output's own zone when it sits apart. Display only - both spec angles
+        // come from the model database, and the fit button above moves the real safe zone.
+        LaserSideView.Draw(output, spec);
+
         PanelLayout.EndSection();
 
         DrawLaserProcessing(setup, output);
