@@ -136,6 +136,10 @@ internal static unsafe class ProgramWindows
         }
         catch (Exception e)
         {
+            // The dialog can be unrenderable on machines where the graphics stack is already
+            // broken (legacy GPU shims), so the failure must reach the log first.
+            Log.Error($"Graphics device initialization failed: {e.Message}");
+
             if (e.Message.Contains("DXGI_ERROR_SDK_COMPONENT_MISSING"))
             {
                 var result =
