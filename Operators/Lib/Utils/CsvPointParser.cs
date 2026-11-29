@@ -189,6 +189,49 @@ internal static class CsvPointParser
     }
 
     /// <summary>
+    /// Builds a rotation from Euler angles or raw quaternion components with the invert switches
+    /// applied: in euler mode the angle of each switched axis is negated; in quaternion mode any
+    /// switched axis conjugates the quaternion, which is the inverse rotation.
+    /// </summary>
+    public static Quaternion BuildOrientation(float w, float x, float y, float z, bool isQuaternion,
+                                              bool invertX, bool invertY, bool invertZ)
+    {
+        if (isQuaternion)
+        {
+            var orientation = BuildOrientation(w, x, y, z, isQuaternion: true);
+            return invertX || invertY || invertZ ? Quaternion.Conjugate(orientation) : orientation;
+        }
+
+        return BuildOrientation(w, invertX ? -x : x, invertY ? -y : y, invertZ ? -z : z, isQuaternion: false);
+    }
+
+    /// <summary>
+    /// Rotates the orientation by an offset given as yaw/pitch/roll in degrees. The offset is applied
+    /// in world space, i.e. before the orientation itself.
+    /// </summary>
+    public static Quaternion ApplyRotationOffset(Quaternion orientation, Vector3 offsetEulerDegrees)
+    {
+        if (offsetEulerDegrees == Vector3.Zero)
+            return orientation;
+
+        var offset = Quaternion.CreateFromYawPitchRoll(offsetEulerDegrees.Y * (MathF.PI / 180f),
+                                                      offsetEulerDegrees.X * (MathF.PI / 180f),
+                                                      offsetEulerDegrees.Z * (MathF.PI / 180f));
+        return offset * orientation;
+    }
+
+    /// <summary>
+    /// Applies the per-axis invert switches to a mapped position and then adds the world-space offset.
+    /// </summary>
+    public static Vector3 ApplyPosition(Vector3 position, bool invertX, bool invertY, bool invertZ, Vector3 offset)
+    {
+        return new Vector3(invertX ? -position.X : position.X,
+                           invertY ? -position.Y : position.Y,
+                           invertZ ? -position.Z : position.Z)
+               + offset;
+    }
+
+    /// <summary>
     /// Appends a finished row. Returns <c>false</c> when the row budget is exhausted, which makes
     /// the caller abandon the rest of the file.
     /// </summary>

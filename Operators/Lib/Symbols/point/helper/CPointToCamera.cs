@@ -24,19 +24,7 @@ internal sealed class CPointToCamera : Instance<CPointToCamera>
         if (points is not StructuredList<Point> pointList || pointList.NumElements == 0)
             return;
 
-        var p = pointList.TypedElements[0];        
-
-        // var f = SamplePos.GetValue(context).Clamp(0,points.NumElements-1);
-        // var i0 = (int)f.ClampMin(0);
-        // var i1 = (i0+1).ClampMax(points.NumElements-1);
-        // var a = pointList.TypedElements[i0];
-        // var b = pointList.TypedElements[i1];
-        // var t = f - i0;
-        // var p = new Point
-        //             {
-        //                 Position = Vector3.Lerp(a.Position, b.Position,t),
-        //                 Orientation = Quaternion.Slerp(a.Orientation, b.Orientation,t),
-        //             };
+        var p = SamplePoint(pointList, SamplePos.GetValue(context));
         
         var aspectRatio = AspectRatio.GetValue(context);
         if (aspectRatio < 0.0001f)
@@ -78,6 +66,39 @@ internal sealed class CPointToCamera : Instance<CPointToCamera>
         CamReference.Value =  this;
     }
     
+    /// <summary>
+    /// Resolves the point to look from: <see cref="SamplePos"/> indexes into the point list and is
+    /// interpolated between its neighbours, so 0 is the first point, 1.5 is halfway between the
+    /// second and third, and the last index clamps to the last point. This matches how
+    /// <c>SampleCPoints</c> treats its sample position.
+    /// </summary>
+    private static Point SamplePoint(StructuredList<Point> pointList, float samplePosition)
+    {
+        if (!samplePosition._IsFinite())
+            samplePosition = 0;
+
+        var lastIndex = pointList.NumElements - 1;
+        var f = samplePosition.Clamp(0, lastIndex);
+        var i0 = (int)f.ClampMin(0);
+        var i1 = (i0 + 1).ClampMax(lastIndex);
+        var t = f - i0;
+        if (t <= 0f || i0 == i1)
+            return pointList.TypedElements[i0];
+
+        var a = pointList.TypedElements[i0];
+        var b = pointList.TypedElements[i1];
+        return new Point
+                   {
+                       Position = Vector3.Lerp(a.Position, b.Position, t),
+                       Orientation = Quaternion.Normalize(Quaternion.Slerp(Quaternion.Normalize(a.Orientation),
+                                                                          Quaternion.Normalize(b.Orientation), t)),
+                       Scale = Vector3.Lerp(a.Scale, b.Scale, t),
+                       Color = Vector4.Lerp(a.Color, b.Color, t),
+                       F1 = MathUtils.Lerp(a.F1, b.F1, t),
+                       F2 = MathUtils.Lerp(a.F2, b.F2, t),
+                   };
+    }
+
     [Input(Guid = "B8DCE7D9-8316-493F-B7FB-3BDCF08C9FF8")]
     public readonly InputSlot<StructuredList> CamPointBuffer = new();
 

@@ -144,4 +144,89 @@ public class CsvPointParserTests
         var scaled = CsvPointParser.BuildOrientation(0, 0, 0, 2, true);
         Assert.Equal(1f, scaled.Length(), 4);
     }
+
+    [Fact]
+    public void ApplyPosition_NegatesSwitchedAxesThenAddsOffset()
+    {
+        var position = new Vector3(1, 2, 3);
+        var offset = new Vector3(10, 20, 30);
+
+        Assert.Equal(new Vector3(1, 2, 3) + offset, CsvPointParser.ApplyPosition(position, false, false, false, offset));
+        Assert.Equal(new Vector3(-1, 2, -3) + offset, CsvPointParser.ApplyPosition(position, true, false, true, offset));
+        Assert.Equal(new Vector3(-1, -2, -3), CsvPointParser.ApplyPosition(position, true, true, true, Vector3.Zero));
+    }
+
+    [Fact]
+    public void ApplyPosition_OffsetDoesNotScaleOrRotate()
+    {
+        // The offset is a pure translation: two different input positions stay that far apart.
+        var a = CsvPointParser.ApplyPosition(new Vector3(1, 0, 0), false, false, false, new Vector3(5, 7, 9));
+        var b = CsvPointParser.ApplyPosition(new Vector3(3, 0, 0), false, false, false, new Vector3(5, 7, 9));
+        Assert.Equal(2f, (b - a).X);
+        Assert.Equal(0f, (b - a).Y);
+    }
+
+    [Fact]
+    public void BuildOrientationWithInverts_NegatesEulerAnglesPerAxis()
+    {
+        var plain = CsvPointParser.BuildOrientation(1, 0, 0, 90, false, false, false, false);
+        var invertedZ = CsvPointParser.BuildOrientation(1, 0, 0, 90, false, false, false, true);
+
+        // A 90 degree rotation inverted about Z becomes -90 degrees, so the product is identity.
+        AssertCloseToIdentity(plain * invertedZ);
+
+        var invertedX = CsvPointParser.BuildOrientation(1, 90, 0, 0, false, true, false, false);
+        var plainX = CsvPointParser.BuildOrientation(1, 90, 0, 0, false, false, false, false);
+        AssertCloseToIdentity(plainX * invertedX);
+    }
+
+    private static void AssertCloseToIdentity(Quaternion value)
+    {
+        Assert.Equal(0f, value.X, 5);
+        Assert.Equal(0f, value.Y, 5);
+        Assert.Equal(0f, value.Z, 5);
+        Assert.Equal(1f, MathF.Abs(value.W), 5);
+    }
+
+    [Fact]
+    public void BuildOrientationWithInverts_ConjugatesQuaternionOnce()
+    {
+        var quaternion = Quaternion.CreateFromAxisAngle(Vector3.UnitX, 0.7f);
+        var w = quaternion.W;
+        var x = quaternion.X;
+        var plain = CsvPointParser.BuildOrientation(w, x, 0, 0, true, false, false, false);
+        var inverted = CsvPointParser.BuildOrientation(w, x, 0, 0, true, true, false, false);
+
+        Assert.Equal(Quaternion.Conjugate(plain), inverted);
+        Assert.Equal(Quaternion.Identity, plain * inverted);
+
+        // Any single switched axis conjugates; the switches do not stack.
+        var allSwitched = CsvPointParser.BuildOrientation(w, x, 0, 0, true, true, true, true);
+        Assert.Equal(inverted, allSwitched);
+    }
+
+    [Fact]
+    public void ApplyRotationOffset_RotatesInWorldSpace()
+    {
+        var plain = CsvPointParser.BuildOrientation(1, 0, 0, 0, false, false, false, false);
+        Assert.Equal(plain, CsvPointParser.ApplyRotationOffset(plain, Vector3.Zero));
+
+        // Yawing the identity by 90 degrees must equal a plain 90 degree yaw.
+        var yawed = CsvPointParser.ApplyRotationOffset(Quaternion.Identity, new Vector3(0, 90, 0));
+        var expected = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2f);
+        Assert.Equal(expected.W, yawed.W, 4);
+        Assert.Equal(expected.Y, yawed.Y, 4);
+    }
+
+    [Fact]
+    public void ApplyRotationOffset_PitchAndRollUseXAndZAxes()
+    {
+        var pitch = CsvPointParser.ApplyRotationOffset(Quaternion.Identity, new Vector3(90, 0, 0));
+        var pitchExpected = Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI / 2f);
+        Assert.Equal(pitchExpected.X, pitch.X, 4);
+
+        var roll = CsvPointParser.ApplyRotationOffset(Quaternion.Identity, new Vector3(0, 0, 90));
+        var rollExpected = Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.PI / 2f);
+        Assert.Equal(rollExpected.Z, roll.Z, 4);
+    }
 }

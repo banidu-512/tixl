@@ -3,6 +3,10 @@
   "Id": "3e2b155e-52cd-4a58-9b7c-602d7a36e19c"/*CsvToPoints*/,
   "Inputs": [
     {
+      "Id": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
+      "DefaultValue": false
+    },
+    {
       "Id": "074a03c5-08a8-4edc-9906-edef98dbb754"/*RotationZ*/,
       "DefaultValue": "Rotation Z"
     },
@@ -23,6 +27,10 @@
       "DefaultValue": 0
     },
     {
+      "Id": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
+      "DefaultValue": false
+    },
+    {
       "Id": "2d59cb93-d544-42c9-ade4-2f871110ca0d"/*F2*/,
       "DefaultValue": "F2"
     },
@@ -31,8 +39,16 @@
       "DefaultValue": "Color B"
     },
     {
+      "Id": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
+      "DefaultValue": false
+    },
+    {
       "Id": "537605b3-5d85-4989-bf95-3324107b34c7"/*FilePath*/,
       "DefaultValue": ""
+    },
+    {
+      "Id": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "DefaultValue": false
     },
     {
       "Id": "723a2460-2db4-485d-9763-42f00c987350"/*ColorG*/,
@@ -59,6 +75,10 @@
       "DefaultValue": "Scale X"
     },
     {
+      "Id": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
+      "DefaultValue": false
+    },
+    {
       "Id": "c2d008e4-5553-465c-a9fc-b8c7d41f2296"/*ColorIs0To255*/,
       "DefaultValue": false
     },
@@ -83,28 +103,24 @@
       "DefaultValue": "F1"
     },
     {
-      "Id": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
-      "DefaultValue": false
-    },
-    {
-      "Id": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
-      "DefaultValue": false
-    },
-    {
-      "Id": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
-      "DefaultValue": false
-    },
-    {
       "Id": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
       "DefaultValue": false
     },
     {
-      "Id": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
-      "DefaultValue": false
+      "Id": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
     },
     {
-      "Id": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
-      "DefaultValue": false
+      "Id": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
     }
   ],
   "Children": [],

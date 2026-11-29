@@ -1,49 +1,40 @@
-# CSV files as assets (ReadCsv)
+# CSV files as assets (CsvToPoints)
 
-Manual test set for `.csv` / `.tsv` support and the [ReadCsv] op.
+Manual test set for `.csv` / `.tsv` asset support and the [CsvToPoints] op.
 
-## Setup
+## 1. Drop a CSV file into the graph
 
-- A project with an `Assets/` folder.
-- A small CSV with a header row, e.g.:
+1. Drag a `.csv` or `.tsv` file from Explorer onto the graph.
+2. Expected: the file imports into `Assets/csv/` (no "Unsupported asset type" warning), and a [CsvToPoints] op is created with `FilePath` set to the imported file.
 
-```csv
-Name,Value,Tag
-alpha,1.5,"first, item"
-beta,-2.25,
-gamma,0,
-```
+## 2. CsvToPoints column mapping
 
-## 1. Import by dropping
+1. Select the [CsvToPoints] op: the node shows the selected file name; the parameter panel lists one column dropdown per point attribute (Position X/Y/Z, Rotation W/X/Y/Z, Color RGBA, Scale XYZ, F1, F2).
+2. Expected: the dropdowns list the file's header row; mapping Position X/Y/Z moves the points; the status line reads "Loaded N points · M attributes mapped".
+3. Map a header that does not exist in the file.
+   Expected: warning status "No column '<name>' in the CSV file.", the attribute keeps its default.
 
-1. Drop the `.csv` file onto the graph window.
-2. Expected: the file imports into `Assets/csv/` (no "Unsupported asset type" warning), and a [ReadCsv] op is created with `FilePath` set to the imported file.
+## 3. Invert switches and offsets
 
-## 2. Row dictionary
+1. Toggle Invert X / Y / Z on mapped position columns.
+   Expected: the affected points mirror around the origin; toggling back restores positions.
+2. Toggle Invert Rot X / Y / Z on mapped rotation columns.
+   Expected: euler angles negate per axis; with RotationMode = Quaternion the quaternion conjugates (inverse rotation).
+3. Set PositionOffset to a non-zero vector.
+   Expected: every point shifts by the same world-space offset, after the inversion.
+4. Set RotationOffset (yaw, pitch, roll in degrees).
+   Expected: every orientation is rotated by the offset in world space, on top of the mapped rotation and its inversion.
 
-1. Select the [ReadCsv] op and open its output description / connect [ReadCsv].Row into a consumer that shows dictionary entries.
-2. Expected: `Row` holds the cells of data row 0 keyed by their headers (`Name` = `alpha`, `Value` = `1.5`, `Tag` = `first, item` — the quoted comma stays inside the cell).
-3. Change `RowIndex` to 1, then 5 (out of range).
-4. Expected: the dictionary follows the row; an out-of-range index clamps to the last row.
+## 4. Delimiter detection and unit suffixes
 
-## 3. Column values
+1. Load a semicolon- or tab-separated file; quoted cells with embedded delimiters or line breaks.
+   Expected: rows split correctly regardless of delimiter.
+2. Cells with unit suffixes (`1.5m`, `90°`, `12W`).
+   Expected: parsed as numbers; invalid cells read as 0 with a warning.
 
-1. Set `ColumnName` to `Value`.
-2. Expected: `Values` returns `[1.5, -2.25, 0]`; the status shows no warning.
-3. Set `ColumnName` to `name` (different capitalization) — column matching is case-insensitive.
-4. Set `ColumnName` to `Missing`.
-5. Expected: `Values` is empty and the status reports the missing column.
+## 5. Reload
 
-## 4. Delimiters and reload
-
-1. Save a semicolon-delimited variant (headers `Name;Value`) — expected: parsed correctly without configuration.
-2. Save a tab-separated `.tsv` variant — expected: parsed correctly.
-3. With the editor running, edit the file on disk and save.
-4. Expected: outputs update without touching the editor; pressing `TriggerUpdate` forces an immediate re-read.
-
-## 5. Robustness
-
-1. Point `FilePath` at a file that doesn't exist.
-2. Expected: the op shows an error status; the editor does not crash.
-3. An empty `.csv` file.
-4. Expected: warning status, `RowCount` = 0, empty outputs.
+1. Edit the loaded file on disk and save.
+   Expected: the points stay until [CsvToPoints] re-evaluates with a changed path; press `Reload` to re-read the same file.
+2. Delete or rename the loaded file.
+   Expected: warning status "File not found: ..."; points drop to none; press `Reload` after restoring the file to bring them back.

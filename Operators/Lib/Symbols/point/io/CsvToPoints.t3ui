@@ -5,6 +5,30 @@
   "SymbolTags": "8",
   "InputUis": [
     {
+      "InputId": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1620.0
+      },
+      "Description": "In euler mode, negates the mapped Rotation Z angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
+    },
+    {
+      "InputId": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1710.0
+      },
+      "Description": "World-space offset added to every mapped position after the invert switches"
+    },
+    {
+      "InputId": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1755.0
+      },
+      "Description": "Extra rotation in degrees (yaw, pitch, roll) applied on top of the mapped orientation"
+    },
+    {
       "InputId": "074a03c5-08a8-4edc-9906-edef98dbb754"/*RotationZ*/,
       "Position": {
         "X": -200.0,
@@ -51,6 +75,14 @@
       "Description": "EulerXYZ treats Rotation X/Y/Z as degrees and ignores W. Quaternion reads all four as quaternion components."
     },
     {
+      "InputId": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1575.0
+      },
+      "Description": "In euler mode, negates the mapped Rotation Y angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
+    },
+    {
       "InputId": "2d59cb93-d544-42c9-ade4-2f871110ca0d"/*F2*/,
       "Position": {
         "X": -200.0,
@@ -69,6 +101,14 @@
       "Usage": "CustomDropdown"
     },
     {
+      "InputId": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1395.0
+      },
+      "Description": "Flips the mapped X positions around the origin"
+    },
+    {
       "InputId": "537605b3-5d85-4989-bf95-3324107b34c7"/*FilePath*/,
       "Position": {
         "X": -200.0,
@@ -78,6 +118,14 @@
       "Description": "CSV file to read. Its first row supplies the column names used by the mapping dropdowns.",
       "Usage": "FilePath",
       "FileFilter": "csv"
+    },
+    {
+      "InputId": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1485.0
+      },
+      "Description": "Flips the mapped Z positions around the origin"
     },
     {
       "InputId": "723a2460-2db4-485d-9763-42f00c987350"/*ColorG*/,
@@ -136,6 +184,14 @@
       "Usage": "CustomDropdown"
     },
     {
+      "InputId": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1440.0
+      },
+      "Description": "Flips the mapped Y positions around the origin"
+    },
+    {
       "InputId": "c2d008e4-5553-465c-a9fc-b8c7d41f2296"/*ColorIs0To255*/,
       "Position": {
         "X": -200.0,
@@ -189,52 +245,12 @@
       "Usage": "CustomDropdown"
     },
     {
-      "InputId": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1395.0
-      },
-      "Description": "Flips the mapped X positions around the origin"
-    },
-    {
-      "InputId": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1440.0
-      },
-      "Description": "Flips the mapped Y positions around the origin"
-    },
-    {
-      "InputId": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1485.0
-      },
-      "Description": "Flips the mapped Z positions around the origin"
-    },
-    {
       "InputId": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
       "Position": {
         "X": -200.0,
         "Y": 1530.0
       },
       "Description": "In euler mode, negates the mapped Rotation X angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
-    },
-    {
-      "InputId": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1575.0
-      },
-      "Description": "In euler mode, negates the mapped Rotation Y angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
-    },
-    {
-      "InputId": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1620.0
-      },
-      "Description": "In euler mode, negates the mapped Rotation Z angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
     }
   ],
   "SymbolChildUis": [],
