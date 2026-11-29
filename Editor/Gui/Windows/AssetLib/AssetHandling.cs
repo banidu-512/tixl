@@ -160,6 +160,22 @@ internal static class AssetHandling
                                        IconId = (uint)Icon.FileDocument,
                                        Subfolders = ["json", "data"],
                                    });
+        // CSV files land as data assets and spawn a ReadCsv op on the graph, which parses the
+        // table into a row dictionary and per-column values (see Lib/io/file/ReadCsv.cs).
+        AssetType.RegisterType(new AssetType("CSV",
+                                   [
+                                       FileExtensionRegistry.GetUniqueId("csv"),
+                                       FileExtensionRegistry.GetUniqueId("tsv"),
+                                   ])
+                                   {
+                                       PrimaryOperators =
+                                           [
+                                               new Guid("1df84b61-c84f-4a7c-8520-4477da97c6b2"), // ReadCsv
+                                           ],
+                                       Color = UiColors.ColorForString,
+                                       IconId = (uint)Icon.FileDocument,
+                                       Subfolders = ["csv", "data"],
+                                   });
         AssetType.RegisterType(new AssetType("TiXLFont",
                                    [
                                        FileExtensionRegistry.GetUniqueId("fnt")
