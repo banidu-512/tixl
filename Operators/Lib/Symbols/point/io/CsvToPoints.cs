@@ -149,6 +149,15 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
     [Input(Guid = "615c1c23-ec00-401b-8dca-1e42f8b4b542")]
     public readonly InputSlot<bool> InvertZ = new();
 
+    [Input(Guid = "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26")]
+    public readonly InputSlot<bool> InvertRotX = new();
+
+    [Input(Guid = "25e7cb49-2364-4d41-bce9-9cf5affcc17f")]
+    public readonly InputSlot<bool> InvertRotY = new();
+
+    [Input(Guid = "0133a57c-dd33-43ab-bec0-961f72d44333")]
+    public readonly InputSlot<bool> InvertRotZ = new();
+
     [Input(Guid = "7854f719-d7a4-42c5-b52d-22ae1f0e76b1")]
     public readonly InputSlot<string> ColorR = new();
 
@@ -253,6 +262,9 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
         var invertX = InvertX.GetValue(context);
         var invertY = InvertY.GetValue(context);
         var invertZ = InvertZ.GetValue(context);
+        var invertRotX = InvertRotX.GetValue(context);
+        var invertRotY = InvertRotY.GetValue(context);
+        var invertRotZ = InvertRotZ.GetValue(context);
 
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -272,6 +284,9 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
             _appliedInvertX = invertX;
             _appliedInvertY = invertY;
             _appliedInvertZ = invertZ;
+            _appliedInvertRotX = invertRotX;
+            _appliedInvertRotY = invertRotY;
+            _appliedInvertRotZ = invertRotZ;
             UpdatePointBuffer(null);
             SetStatus("No CSV file selected.", IStatusProvider.StatusLevel.Notice);
             Points.Value = _pointBuffer;
@@ -290,7 +305,10 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
                 _appliedInvertX = invertX;
                 _appliedInvertY = invertY;
                 _appliedInvertZ = invertZ;
-                RebuildPoints(_appliedMap, rotationMode, colorIs0To255, invertX, invertY, invertZ);
+                _appliedInvertRotX = invertRotX;
+                _appliedInvertRotY = invertRotY;
+                _appliedInvertRotZ = invertRotZ;
+                RebuildPoints(_appliedMap, rotationMode, colorIs0To255, invertX, invertY, invertZ, invertRotX, invertRotY, invertRotZ);
             }
             else
             {
@@ -300,6 +318,9 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
                 _appliedInvertX = invertX;
                 _appliedInvertY = invertY;
                 _appliedInvertZ = invertZ;
+                _appliedInvertRotX = invertRotX;
+                _appliedInvertRotY = invertRotY;
+                _appliedInvertRotZ = invertRotZ;
             }
         }
         else
@@ -310,7 +331,10 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
                 || colorIs0To255 != _appliedColorIs0To255
                 || invertX != _appliedInvertX
                 || invertY != _appliedInvertY
-                || invertZ != _appliedInvertZ)
+                || invertZ != _appliedInvertZ
+                || invertRotX != _appliedInvertRotX
+                || invertRotY != _appliedInvertRotY
+                || invertRotZ != _appliedInvertRotZ)
             {
                 _appliedMap = map;
                 _appliedRotationMode = rotationMode;
@@ -318,7 +342,10 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
                 _appliedInvertX = invertX;
                 _appliedInvertY = invertY;
                 _appliedInvertZ = invertZ;
-                RebuildPoints(map, rotationMode, colorIs0To255, invertX, invertY, invertZ);
+                _appliedInvertRotX = invertRotX;
+                _appliedInvertRotY = invertRotY;
+                _appliedInvertRotZ = invertRotZ;
+                RebuildPoints(map, rotationMode, colorIs0To255, invertX, invertY, invertZ, invertRotX, invertRotY, invertRotZ);
             }
         }
 
@@ -564,7 +591,8 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
 
     /// <remarks>Evaluation thread only.</remarks>
     private void RebuildPoints(in ColumnMap map, RotationModes rotationMode, bool colorIs0To255,
-                               bool invertX, bool invertY, bool invertZ)
+                               bool invertX, bool invertY, bool invertZ,
+                               bool invertRotX, bool invertRotY, bool invertRotZ)
     {
         var rows = _rows;
         if (rows == null || rows.Count == 0)
@@ -606,16 +634,42 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
                                 Scale = new Vector3(CsvPointParser.GetFloat(row, map.ScaleX, 1),
                                                     CsvPointParser.GetFloat(row, map.ScaleY, 1),
                                                     CsvPointParser.GetFloat(row, map.ScaleZ, 1)),
-                                Orientation = CsvPointParser.BuildOrientation(CsvPointParser.GetFloat(row, map.RotationW, 1),
-                                                                              CsvPointParser.GetFloat(row, map.RotationX, 0),
-                                                                              CsvPointParser.GetFloat(row, map.RotationY, 0),
-                                                                              CsvPointParser.GetFloat(row, map.RotationZ, 0),
-                                                                              isQuaternion),
+                                Orientation = BuildOrientation(row, map, isQuaternion, invertRotX, invertRotY, invertRotZ),
                             };
         }
 
         UpdatePointBuffer(points);
         SetStatus($"Loaded {points.Length} points · {CountMapped(map)} attributes mapped", IStatusProvider.StatusLevel.Success);
+    }
+
+    /// <summary>
+    /// Builds the point's orientation with the invert switches applied: in euler mode the mapped
+    /// angle of each switched axis is negated; in quaternion mode any switched axis conjugates the
+    /// quaternion, which is the inverse rotation.
+    /// </summary>
+    private static Quaternion BuildOrientation(string[] row, in ColumnMap map, bool isQuaternion,
+                                               bool invertRotX, bool invertRotY, bool invertRotZ)
+    {
+        var w = CsvPointParser.GetFloat(row, map.RotationW, 1);
+        var x = CsvPointParser.GetFloat(row, map.RotationX, 0);
+        var y = CsvPointParser.GetFloat(row, map.RotationY, 0);
+        var z = CsvPointParser.GetFloat(row, map.RotationZ, 0);
+        if (!isQuaternion)
+        {
+            if (invertRotX)
+                x = -x;
+            if (invertRotY)
+                y = -y;
+            if (invertRotZ)
+                z = -z;
+            return CsvPointParser.BuildOrientation(w, x, y, z, isQuaternion: false);
+        }
+
+        var orientation = CsvPointParser.BuildOrientation(w, x, y, z, isQuaternion: true);
+        if (invertRotX || invertRotY || invertRotZ)
+            orientation = Quaternion.Conjugate(orientation);
+
+        return orientation;
     }
 
     private static int CountMapped(in ColumnMap map)
@@ -800,6 +854,9 @@ internal sealed class CsvToPoints : Instance<CsvToPoints>, IStatusProvider, ICus
     private bool _appliedInvertX;
     private bool _appliedInvertY;
     private bool _appliedInvertZ;
+    private bool _appliedInvertRotX;
+    private bool _appliedInvertRotY;
+    private bool _appliedInvertRotZ;
     private bool _reloadTriggered;
     private string _lastLoggedError = string.Empty;
 

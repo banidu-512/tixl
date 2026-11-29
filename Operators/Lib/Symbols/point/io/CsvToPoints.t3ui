@@ -211,6 +211,30 @@
         "Y": 1485.0
       },
       "Description": "Flips the mapped Z positions around the origin"
+    },
+    {
+      "InputId": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1530.0
+      },
+      "Description": "In euler mode, negates the mapped Rotation X angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
+    },
+    {
+      "InputId": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1575.0
+      },
+      "Description": "In euler mode, negates the mapped Rotation Y angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
+    },
+    {
+      "InputId": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1620.0
+      },
+      "Description": "In euler mode, negates the mapped Rotation Z angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
     }
   ],
   "SymbolChildUis": [],

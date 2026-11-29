@@ -258,6 +258,7 @@ internal sealed class ReadCsv : Instance<ReadCsv>, IStatusProvider, IDescriptive
                 case '\r':
                     break;
                 case '\n':
+                    cells.Add(cell.ToString());
                     records.Add(cells.ToArray());
                     cells.Clear();
                     cell.Clear();
