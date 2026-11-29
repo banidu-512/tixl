@@ -187,6 +187,30 @@
       "GroupTitle": "Custom Attributes",
       "Description": "CSV column copied into the custom F1 attribute. Unmapped keeps 1.",
       "Usage": "CustomDropdown"
+    },
+    {
+      "InputId": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1395.0
+      },
+      "Description": "Flips the mapped X positions around the origin"
+    },
+    {
+      "InputId": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1440.0
+      },
+      "Description": "Flips the mapped Y positions around the origin"
+    },
+    {
+      "InputId": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1485.0
+      },
+      "Description": "Flips the mapped Z positions around the origin"
     }
   ],
   "SymbolChildUis": [],

@@ -81,6 +81,18 @@
     {
       "Id": "eaefda89-f7ad-4456-be37-ed9d4e6b0245"/*F1*/,
       "DefaultValue": "F1"
+    },
+    {
+      "Id": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "DefaultValue": false
     }
   ],
   "Children": [],
