@@ -510,6 +510,10 @@ public sealed class LaserProcessingSettings
         /** Bump after any change to <see cref="Masks"/> so the next ToConfig rebuilds the ILDA arrays. */
         public void MasksChanged() => _masksVersion++;
 
+        /** This output's gamma tables, handed to the config so two outputs with different
+        calibration do not rebuild one shared cache every frame. */
+        private LaserSafetyTransforms.GammaLutCache? _gammaLuts;
+
         public LaserSafetyTransforms.Config ToConfig() => ToConfig(0);
 
         /// <summary>Safety config with the color delay converted to points at the plug's scan rate.
@@ -527,6 +531,7 @@ public sealed class LaserProcessingSettings
 
             return new()
                        {
+                           GammaLuts = _gammaLuts ??= new LaserSafetyTransforms.GammaLutCache(),
                            BeamEnable = BeamEnable,
                            ZoneCenterX = SafeZoneCenterX,
                            ZoneCenterY = SafeZoneCenterY,
