@@ -276,6 +276,12 @@ internal static class SetupEntityContextMenu
                     }
                 }
 
+                if (SetupActions.CanDuplicatePlug(plugMachineConfig, id)
+                    && CustomComponents.DrawMenuItem(21, "Duplicate"))
+                {
+                    SetupActions.DuplicatePlug(plugMachineConfig, id);
+                }
+
                 if (plugMachineConfig.FindStreamPlug(id) != null && CustomComponents.DrawMenuItem(16, "Remove stream"))
                     Plugs.RemoveStream(plugMachineConfig, id);
 

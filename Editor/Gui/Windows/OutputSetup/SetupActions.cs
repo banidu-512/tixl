@@ -1,6 +1,7 @@
 #nullable enable
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using T3.Core.Logging;
@@ -976,6 +977,63 @@ internal static class SetupActions
         return read(JObject.Parse(sb.ToString()));
     }
 
+    private static readonly Regex TrailingNumber = new(@"^(.*?)(\d+)$", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Name for a duplicate: counts the trailing number up ("Surface 1" → "Surface 2", "L1" → "L2"), or
+    /// appends the first free one ("PONK" → "PONK 2"), instead of stacking " copy" suffixes.
+    /// </summary>
+    internal static string NextCopyName(string name, Func<string, bool> exists)
+    {
+        var match = TrailingNumber.Match(name);
+        var prefix = match.Success ? match.Groups[1].Value : name + " ";
+        var number = match.Success ? int.Parse(match.Groups[2].Value) : 1;
+
+        string candidate;
+        do
+        {
+            number++;
+            candidate = prefix + number;
+        }
+        while (exists(candidate));
+
+        return candidate;
+    }
+
+    /// <summary>True for the plugs that can be cloned: stream senders and laser devices. A display is
+    /// the operating system's, so there is nothing to duplicate.</summary>
+    internal static bool CanDuplicatePlug(MachineConfig machineConfig, Guid plugId)
+        => machineConfig.FindStreamPlug(plugId) != null || machineConfig.FindLaserPlug(plugId) != null;
+
+    /// <summary>Adds a second plug of the same kind and settings, under a counted name.</summary>
+    internal static void DuplicatePlug(MachineConfig machineConfig, Guid plugId)
+    {
+        if (machineConfig.FindStreamPlug(plugId) is { } stream)
+        {
+            var copy = CloneViaJson(stream.WriteToJson, StreamPlug.ReadFromJson);
+            if (copy == null)
+                return;
+
+            copy.Id = Guid.NewGuid();
+            copy.Name = NextCopyName(stream.Name, n => machineConfig.StreamPlugs.Exists(s => s.Name == n));
+            machineConfig.StreamPlugs.Add(copy);
+            OutputSetupHandling.SaveActive();
+            return;
+        }
+
+        if (machineConfig.FindLaserPlug(plugId) is not { } laser)
+            return;
+
+        var laserCopy = CloneViaJson(laser.WriteToJson, LaserPlug.ReadFromJson);
+        if (laserCopy == null)
+            return;
+
+        laserCopy.Id = Guid.NewGuid();
+        laserCopy.Name = NextCopyName(laser.Name, n => machineConfig.LaserPlugs.Exists(l => l.Name == n));
+        machineConfig.LaserPlugs.Add(laserCopy);
+        OutputSetupHandling.SaveActive();
+    }
+
     /// <summary>Sets how many quarter turns the patch's picture makes, as one undo step.</summary>
     private static void SetPatchTurns(Setup setup, OutputDefinition.Patch patch, int turns)
     {
@@ -1155,7 +1213,7 @@ internal static class SetupActions
 
                 copy.Id = Guid.NewGuid();
                 if (!string.IsNullOrEmpty(copy.Name))
-                    copy.Name += " copy";
+                    copy.Name = NextCopyName(copy.Name, n => setup.Slices.Exists(s => s.Name == n));
 
                 setup.Slices.Add(copy);
                 selection.Select(SetupEntityKinds.Slice, copy.Id);
@@ -1175,7 +1233,7 @@ internal static class SetupActions
                 foreach (var patch in copy.Patches)
                     patch.Id = Guid.NewGuid();
 
-                copy.Name += " copy";
+                copy.Name = NextCopyName(copy.Name, n => setup.Outputs.Exists(o => o.Name == n));
                 setup.Outputs.Add(copy);
                 selection.Select(SetupEntityKinds.Output, copy.Id);
                 break;
@@ -1189,7 +1247,7 @@ internal static class SetupActions
                     return;
 
                 copy.Id = Guid.NewGuid();
-                copy.Name += " copy";
+                copy.Name = NextCopyName(copy.Name, n => setup.ReferenceImages.Exists(r => r.Name == n));
                 setup.ReferenceImages.Add(copy);
                 selection.Select(SetupEntityKinds.ReferenceImage, copy.Id);
                 break;
@@ -1217,7 +1275,7 @@ internal static class SetupActions
 
                 // The footprint copies, its surfaces don't: a wall stands on one segment only.
                 copy.Id = Guid.NewGuid();
-                copy.Name += " copy";
+                copy.Name = NextCopyName(copy.Name, n => setup.FloorPlans.Exists(p => p.Name == n));
                 copy.FloorSurfaceId = Guid.Empty;
                 for (var i = 0; i < copy.WallSurfaceIds.Count; i++)
                     copy.WallSurfaceIds[i] = Guid.Empty;
@@ -1239,7 +1297,9 @@ internal static class SetupActions
 
                 // Same place on the canvas: the copy is meant to be re-fed or moved, not hidden under the original.
                 copy.Id = Guid.NewGuid();
-                copy.Name = string.IsNullOrEmpty(copy.Name) ? NextPatchName(owner) : copy.Name + " copy";
+                copy.Name = string.IsNullOrEmpty(copy.Name)
+                                ? NextPatchName(owner)
+                                : NextCopyName(copy.Name, n => owner.Patches.Exists(p => p.Name == n));
 
                 owner.Patches.Add(copy);
                 selection.Select(SetupEntityKinds.Patch, copy.Id);
@@ -1256,7 +1316,9 @@ internal static class SetupActions
     {
         var copy = CloneSurface(surface);
         var isChild = surface.ParentId != Guid.Empty;
-        copy.Name = isChild ? $"Region {SetupRelations.CountChildren(setup, surface.ParentId) + 1}" : surface.Name + " copy";
+        copy.Name = isChild
+                        ? $"Region {SetupRelations.CountChildren(setup, surface.ParentId) + 1}"
+                        : NextCopyName(surface.Name, n => setup.Surfaces.Exists(s => s.ParentId == Guid.Empty && s.Name == n));
 
         if (isChild)
         {
