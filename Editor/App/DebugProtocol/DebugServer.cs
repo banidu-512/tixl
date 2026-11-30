@@ -232,6 +232,20 @@ internal static class DebugServer
                 context.SendOk(new JObject());
                 break;
 
+            case "setLaserTrace":
+            {
+                var seconds = request.Value<double?>("seconds") ?? 1.0;
+                var maxLines = request.Value<int?>("maxLines") ?? 200;
+                var x = request.Value<int?>("x") ?? 0;
+                var y = request.Value<int?>("y") ?? 0;
+                var radius = request.Value<int?>("radius") ?? 0;
+                T3.Core.Output.LaserTrace.Start(seconds, maxLines, x, y, radius);
+                Log.Info($"DebugServer: laser trace armed for {seconds:0.0}s / {maxLines} lines "
+                         + $"target=({x},{y}) radius={radius}");
+                context.SendOk(new JObject { ["seconds"] = seconds, ["maxLines"] = maxLines, ["x"] = x, ["y"] = y, ["radius"] = radius });
+                break;
+            }
+
             case "setLaserMaster":
                 var laserMasterEnabled = request.Value<bool?>("enabled");
                 if (laserMasterEnabled.HasValue)
@@ -382,12 +396,15 @@ internal static class DebugServer
 
                 var arr = new Newtonsoft.Json.Linq.JArray();
                 var sent = 0;
+                var withRgb = request["rgb"]?.Value<bool>() ?? false;
                 for (var i = 0; i < points.Count && sent < maxPoints; i++)
                 {
                     var p = points.Points[i];
                     if (litOnly && p.I == 0)
                         continue;
-                    arr.Add(new Newtonsoft.Json.Linq.JArray { p.X, p.Y, p.I });
+                    arr.Add(withRgb
+                                ? new Newtonsoft.Json.Linq.JArray { p.X, p.Y, p.I, p.R, p.G, p.B }
+                                : new Newtonsoft.Json.Linq.JArray { p.X, p.Y, p.I });
                     sent++;
                 }
 
@@ -599,6 +616,10 @@ internal static class DebugServer
                 HandleConnect(request, context);
                 break;
 
+            case "disconnect":
+                HandleDisconnect(request, context);
+                break;
+
             case "deleteOp":
                 HandleDeleteOp(request, context);
                 break;
@@ -694,6 +715,372 @@ internal static class DebugServer
 
                 OutputSetupHandling.SaveActive();
                 context.SendOk(new JObject { ["outputs"] = changed, ["calibrated"] = on });
+                break;
+            }
+
+            case "setLaserAim":
+            {
+                // Live laser calibration: moves/scales the setup rect (the aim rect) of every laser
+                // output - the values the output card's Setup rect row edits. Values in normalized
+                // field units: center -1..1, width/height 0..1.
+                if (ActiveSetup.Current is not { } aimSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var changed = 0;
+                foreach (var output in aimSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                    if (request["centerX"] is { } cx)
+                        safety.SetupCenterX = Math.Clamp(cx.Value<float>(), -1f, 1f);
+                    if (request["centerY"] is { } cy)
+                        safety.SetupCenterY = Math.Clamp(cy.Value<float>(), -1f, 1f);
+                    if (request["width"] is { } w)
+                        safety.SetupWidth = Math.Clamp(w.Value<float>(), 0.005f, 1f);
+                    if (request["height"] is { } h)
+                        safety.SetupHeight = Math.Clamp(h.Value<float>(), 0.005f, 1f);
+
+                    changed++;
+                }
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed });
+                break;
+            }
+
+            case "setLaserTestScreen":
+            {
+                // The alignment aid: streams the static test frame (square + output name) instead of
+                // content, for camera-based calibration. Non-destructive - content resumes when off.
+                if (ActiveSetup.Current is not { } tsSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var on = request["on"]?.Value<bool>() ?? true;
+                var changed = 0;
+
+                // Optional pattern pick by enum name (e.g. "FileIldaTest", "FileRamps"), so the
+                // ILDA test suite can be driven without clicking through the output-setup UI.
+                var patternName = request["pattern"]?.Value<string>();
+                if (!string.IsNullOrWhiteSpace(patternName)
+                    && Enum.TryParse<T3.Core.Output.LaserTestFrame.Pattern>(patternName, true, out var pattern))
+                {
+                    T3.Editor.Gui.Windows.OutputSetup.LaserDriver.TestScreenPattern = pattern;
+                }
+
+                foreach (var output in tsSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    T3.Editor.Gui.Windows.OutputSetup.LaserDriver.SetTestScreen(output.Id, on);
+                    changed++;
+                }
+
+                context.SendOk(new JObject
+                                  {
+                                      ["outputs"] = changed,
+                                      ["testScreen"] = on,
+                                      ["pattern"] = T3.Editor.Gui.Windows.OutputSetup.LaserDriver.TestScreenPattern.ToString(),
+                                  });
+                break;
+            }
+
+            case "setLaserContentPattern":
+            {
+                // A calibration frame that replaces the camera content, so it runs through the
+                // optimizer AND the safety stage (colour delay included) - the test screen
+                // bypasses safety and cannot show colour timing.
+                if (ActiveSetup.Current is not { } patternSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var patternName = request["pattern"]?.Value<string>() ?? "off";
+                var changed = 0;
+                foreach (var output in patternSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var frame = T3.Core.Output.LaserCalibrationPattern.Build(patternName);
+                    T3.Editor.Gui.Windows.OutputSetup.LaserDriver.SetContentOverride(output.Id, frame);
+                    changed++;
+                }
+
+                Log.Info($"DebugServer: laser content pattern '{patternName}' on {changed} output(s)");
+                context.SendOk(new JObject { ["outputs"] = changed, ["pattern"] = patternName });
+                break;
+            }
+
+            case "getLaserPipeline":
+            {
+                // The effective config after conversion: what every stage will actually use for
+                // this output at this plug rate. Answers "why is it doing that" without reading
+                // the code or guessing at the µs -> points mapping.
+                if (ActiveSetup.Current is not { } pipelineSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var outputs = new JArray();
+                foreach (var output in pipelineSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var settings = output.LaserProcessing ?? new LaserProcessingSettings();
+                    var content = output.LaserContent ?? new T3.Core.Output.LaserContentSettings();
+                    var rate = T3.Editor.Gui.Windows.OutputSetup.LaserDriver.ResolveOutputScanRate(output);
+                    var config = T3.Core.Output.LaserPipelineConfig.FromSettings(settings, rate);
+                    outputs.Add(new JObject
+                                    {
+                                        ["name"] = output.Name,
+                                        ["scanRatePps"] = rate,
+                                        ["preset"] = T3.Core.Output.LaserPresets.Detect(settings).ToString(),
+                                        ["velocityProfile"] = config.UseVelocityProfile,
+                                        ["pointsPerSecond"] = config.Optimizer.PointsPerSecond,
+                                        ["velocitySpeed"] = config.Optimizer.VelocityProfileSpeed,
+                                        ["velocityAcceleration"] = config.Optimizer.VelocityProfileAcceleration,
+                                        ["optimize"] = config.Optimizer.EnableOptimization,
+                                        ["anchors"] = config.Optimizer.CornerAnchorCount,
+                                        ["cornerSettleUs"] = config.Optimizer.CornerSettleUs,
+                                        ["motionResponseUs"] = config.Optimizer.MotionResponseUs,
+                                        ["transitionUs"] = config.Optimizer.TransitionUs,
+                                        ["blankingPoints"] = config.Optimizer.BlankingDelayPoints,
+                                        ["softClosePoints"] = config.Optimizer.SoftClosePoints,
+                                        ["drawingSpeedUs"] = config.Motion.DrawingSpeedUs,
+                                        ["colorDelayUs"] = settings.Safety.ColorDelayUs,
+                                        ["colorShiftR"] = config.Safety.ColorShiftR,
+                                        ["colorShiftG"] = config.Safety.ColorShiftG,
+                                        ["colorShiftB"] = config.Safety.ColorShiftB,
+                                        ["content"] = new JObject
+                                                          {
+                                                              ["targetPointCount"] = content.TargetPointCount,
+                                                              ["endpointRepeatPoints"] = content.EndpointRepeatPoints,
+                                                              ["pathBlanks"] = content.PathBlanks,
+                                                              ["smoothAmount"] = content.SmoothAmount,
+                                                              ["simplifyTolerance"] = content.SimplifyTolerance,
+                                                              ["minPathLength"] = content.MinPathLength,
+                                                              ["maxPathLength"] = content.MaxPathLength,
+                                                              ["maxPathCount"] = content.MaxPathCount,
+                                                              ["pathLimitMode"] = content.PathLimitMode,
+                                                              ["minPathPoints"] = content.MinPathPoints,
+                                                              ["pathFadeInPoints"] = content.PathFadeInPoints,
+                                                              ["pathFadeOutPoints"] = content.PathFadeOutPoints,
+                                                              ["dotDwellPoints"] = content.DotDwellPoints,
+                                                              ["maxEdgeStep"] = content.MaxEdgeStep,
+                                                              ["creaseAngle"] = content.CreaseAngle,
+                                                              ["cullMode"] = content.CullMode,
+                ["occludeWithDepth"] = content.OccludeWithDepth,
+                ["occlusionResolution"] = content.OcclusionResolution,
+                ["occlusionBias"] = content.OcclusionBias,
+                                                          },
+                                    });
+                }
+
+                context.SendOk(new JObject { ["outputs"] = outputs });
+                break;
+            }
+
+            case "setLaserOptimizer":
+            {
+                // Live scanner-quality tuning: the output card's Optimization row values.
+                if (ActiveSetup.Current is not { } optSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var changed = 0;
+                foreach (var output in optSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var optimizer = (output.LaserProcessing ??= new LaserProcessingSettings()).Optimizer;
+                    if (request["enableOptimization"] is { } eo)
+                        optimizer.EnableOptimization = eo.Value<bool>();
+                    if (request["blankingDelay"] is { } bp)
+                        optimizer.BlankingDelayPoints = Math.Clamp(bp.Value<int>(), 0, 64);
+                    if (request["cornerAnchors"] is { } ca)
+                        optimizer.CornerAnchorCount = Math.Clamp(ca.Value<int>(), 1, 12);
+                    if (request["cornerAngle"] is { } cang)
+                        optimizer.CornerAngleThreshold = Math.Clamp(cang.Value<float>(), 1f, 179f);
+                    if (request["maxJump"] is { } mj)
+                        optimizer.MaxJumpDistance = Math.Clamp(mj.Value<float>(), 0f, 30000f);
+                    if (request["softClose"] is { } sc)
+                        optimizer.SoftClosePoints = Math.Clamp(sc.Value<int>(), 0, 64);
+
+                    // Scanner-motion stage (the classic drawing-speed/settle knobs). Exposed here so
+                    // the preview/laser mismatch can be tuned against the wall without a rebuild.
+                    var motion = (output.LaserProcessing ??= new LaserProcessingSettings()).Motion;
+                    if (request["drawingSpeedUs"] is { } ds)
+                        motion.DrawingSpeedUs = Math.Clamp(ds.Value<float>(), 0f, 4000f);
+                    if (request["drawingAccelerationUs"] is { } da)
+                        motion.DrawingAccelerationUs = Math.Clamp(da.Value<float>(), 0f, 4000f);
+                    if (request["motionResponseUs"] is { } mr)
+                        motion.MotionResponseUs = Math.Clamp(mr.Value<float>(), 0f, 4000f);
+                    if (request["cornerSettleUs"] is { } cs)
+                        motion.CornerSettleUs = Math.Clamp(cs.Value<float>(), 0f, 4000f);
+                    if (request["transitionUs"] is { } tr)
+                        motion.TransitionUs = Math.Clamp(tr.Value<float>(), 0f, 4000f);
+
+                    // Color delay in µs (the ILDA reference's −300…+300 window): positive holds
+                    // the color back to meet the mirrors, negative leads them.
+                    if (request["colorDelayUs"] is { } cd)
+                    {
+                        var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                        safety.ColorDelayUs = Math.Clamp(cd.Value<float>(),
+                                                         -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                                         LaserProcessingSettings.SafetySettings.MaxColorDelayUs);
+                    }
+
+                    changed++;
+                }
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed });
+                break;
+            }
+
+            case "setLaserDebug":
+            {
+                // Toggles the diagnostic overlay on the laser output preview (raw pull, blanks,
+                // fast steps, seam). In-memory only; it is a view, not a setup value.
+                T3.Editor.Gui.Windows.OutputSetup.LaserDebugDraw.Enabled = request.Value<bool?>("on") ?? true;
+                context.SendOk(new JObject { ["enabled"] = T3.Editor.Gui.Windows.OutputSetup.LaserDebugDraw.Enabled });
+                break;
+            }
+
+            case "setLaserContent":
+            {                // Live content-generation knobs (the Output Setup Content rows). In-memory only:
+                // unlike setLaserOptimizer this deliberately does not save the setup, so a test can
+                // toggle a value and leave the project untouched.
+                if (ActiveSetup.Current is not { } contentSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var changed = 0;
+                var lastTarget = 0;
+                var lastRepeats = 0;
+                var lastBlanks = 0;
+                var lastSmooth = 0;
+                var lastSimplify = 0f;
+                var lastBrightness = 1f;
+                foreach (var output in contentSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var content = output.LaserContent ??= new LaserContentSettings();
+                    if (request["targetPointCount"] is { } tp)
+                        content.TargetPointCount = Math.Clamp(tp.Value<int>(), 0, 10000);
+                    if (request["endpointRepeatPoints"] is { } er)
+                        content.EndpointRepeatPoints = Math.Clamp(er.Value<int>(), 0, 64);
+                    if (request["pathBlanks"] is { } pb)
+                        content.PathBlanks = Math.Clamp(pb.Value<int>(), 0, 64);
+                    if (request["smoothAmount"] is { } sa)
+                        content.SmoothAmount = Math.Clamp(sa.Value<int>(), 0, 64);
+                    if (request["simplifyTolerance"] is { } st)
+                        content.SimplifyTolerance = Math.Clamp(st.Value<float>(), 0f, 10000f);
+                    if (request["minPathLength"] is { } mpl)
+                        content.MinPathLength = Math.Clamp(mpl.Value<float>(), 0f, 32767f);
+                    if (request["maxPathLength"] is { } xpl)
+                        content.MaxPathLength = Math.Clamp(xpl.Value<float>(), 0f, 32767f);
+                    if (request["maxPathCount"] is { } mpc)
+                        content.MaxPathCount = Math.Clamp(mpc.Value<int>(), 0, 4096);
+                    if (request["pathLimitMode"] is { } plm)
+                        content.PathLimitMode = Math.Clamp(plm.Value<int>(), 0, 1);
+                    if (request["minPathPoints"] is { } mpp)
+                        content.MinPathPoints = Math.Clamp(mpp.Value<int>(), 0, 64);
+                    if (request["pathFadeInPoints"] is { } pfi)
+                        content.PathFadeInPoints = Math.Clamp(pfi.Value<int>(), 0, 32);
+                    if (request["pathFadeOutPoints"] is { } pfo)
+                        content.PathFadeOutPoints = Math.Clamp(pfo.Value<int>(), 0, 32);
+                    if (request["cullMode"] is { } cm)
+                        content.CullMode = Math.Clamp(cm.Value<int>(), 0, 2);
+                    if (request["creaseAngle"] is { } ca)
+                        content.CreaseAngle = Math.Clamp(ca.Value<float>(), 0f, 180f);
+                    if (request["occludeWithDepth"] is { } oc)
+                        content.OccludeWithDepth = oc.Value<bool>();
+                    if (request["occlusionResolution"] is { } or)
+                        content.OcclusionResolution = Math.Clamp(or.Value<int>(), 64, 1024);
+                    if (request["occlusionBias"] is { } ob)
+                        content.OcclusionBias = Math.Clamp(ob.Value<float>(), 0f, 0.1f);
+                    if (request["maxBrightness"] is { } mb)
+                    {
+                        var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                        safety.MaxBrightness = Math.Clamp(mb.Value<float>(), 0.05f, 1f);
+                    }
+
+                    lastTarget = content.TargetPointCount;
+                    lastRepeats = content.EndpointRepeatPoints;
+                    lastBlanks = content.PathBlanks;
+                    lastSmooth = content.SmoothAmount;
+                    lastSimplify = content.SimplifyTolerance;
+                    lastBrightness = output.LaserProcessing?.Safety.MaxBrightness ?? 1f;
+                    changed++;
+                }
+
+                context.SendOk(new JObject
+                                   {
+                                       ["outputs"] = changed,
+                                       ["targetPointCount"] = lastTarget,
+                                       ["endpointRepeatPoints"] = lastRepeats,
+                                       ["pathBlanks"] = lastBlanks,
+                                       ["smoothAmount"] = lastSmooth,
+                                       ["simplifyTolerance"] = lastSimplify,
+                                       ["maxBrightness"] = lastBrightness,
+                                       ["minPathLength"] = contentSetup.Outputs.FirstOrDefault(o => o.LaserContent != null)?.LaserContent?.MinPathLength ?? 0f,
+                                   });
+                break;
+            }
+
+            case "setLaserWarp":
+            {
+                // Live keystone/rotation: the frame-warp quad corners (normalized field units, y up).
+                // Warps the streamed frame instead of the setup rect; 'on' false disables the warp.
+                if (ActiveSetup.Current is not { } warpSetup)
+                {
+                    context.SendError("NO_SETUP", "No active setup");
+                    break;
+                }
+
+                var changed = 0;
+                var on = request["on"]?.Value<bool>() ?? true;
+                foreach (var output in warpSetup.Outputs)
+                {
+                    if (output.Kind != OutputDefinition.Kinds.Laser)
+                        continue;
+
+                    var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                    safety.FrameWarp = on;
+                    if (request["x1"] is { } x1) safety.WarpCorner1X = Math.Clamp(x1.Value<float>(), -1f, 1f);
+                    if (request["y1"] is { } y1) safety.WarpCorner1Y = Math.Clamp(y1.Value<float>(), -1f, 1f);
+                    if (request["x2"] is { } x2) safety.WarpCorner2X = Math.Clamp(x2.Value<float>(), -1f, 1f);
+                    if (request["y2"] is { } y2) safety.WarpCorner2Y = Math.Clamp(y2.Value<float>(), -1f, 1f);
+                    if (request["x3"] is { } x3) safety.WarpCorner3X = Math.Clamp(x3.Value<float>(), -1f, 1f);
+                    if (request["y3"] is { } y3) safety.WarpCorner3Y = Math.Clamp(y3.Value<float>(), -1f, 1f);
+                    if (request["x4"] is { } x4) safety.WarpCorner4X = Math.Clamp(x4.Value<float>(), -1f, 1f);
+                    if (request["y4"] is { } y4) safety.WarpCorner4Y = Math.Clamp(y4.Value<float>(), -1f, 1f);
+
+                    changed++;
+                }
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed, ["warp"] = on });
                 break;
             }
 
@@ -2658,6 +3045,32 @@ internal static class DebugServer
             return;
         }
 
+        // Vector inputs parse from objects {"X":..,"Y":..} - an array would ReadValueSafe to
+        // zeros for every component and silently write those. Drivers naturally send [x,y,z],
+        // so map the array form onto the object form here.
+        if (valueToken is JArray array
+            && (input.DefaultValue.ValueType == typeof(System.Numerics.Vector2)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Vector3)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Vector4)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Quaternion)))
+        {
+            var minComponents = input.DefaultValue.ValueType == typeof(System.Numerics.Vector2) ? 2 : 3;
+            if (array.Count < minComponents)
+            {
+                context.SendError("INVALID_PARAM",
+                                  $"A {input.DefaultValue.ValueType.Name} needs {minComponents} components, got {array.Count}");
+                return;
+            }
+
+            var obj = new JObject { ["X"] = array[0], ["Y"] = array[1] };
+            if (input.DefaultValue.ValueType != typeof(System.Numerics.Vector2))
+                obj["Z"] = array[2];
+            if (input.DefaultValue.ValueType == typeof(System.Numerics.Vector4)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Quaternion))
+                obj["W"] = array.Count > 3 ? array[3] : 1f;
+            valueToken = obj;
+        }
+
         var newValue = input.Value.Clone();
         try
         {
@@ -3452,6 +3865,55 @@ internal static class DebugServer
         context.SendOk(new JObject());
     }
 
+    private static void HandleDisconnect(JObject request, RequestContext context)
+    {
+        if (!TryResolveCompositionSymbol(request, context, out var compositionSymbol))
+            return;
+
+        if (!Guid.TryParse(request["sourceChildId"]?.Value<string>(), out var sourceChildId)
+            || !Guid.TryParse(request["targetChildId"]?.Value<string>(), out var targetChildId))
+        {
+            context.SendError("NOT_FOUND", "disconnect requires sourceChildId and targetChildId");
+            return;
+        }
+
+        // Optional narrowing: without them every connection between the two children goes.
+        var sourceOutputText = request["sourceOutput"]?.Value<string>();
+        var targetInputText = request["targetInput"]?.Value<string>();
+
+        var connections = compositionSymbol.Connections
+                                .Where(c => c.SourceParentOrChildId == sourceChildId
+                                            && c.TargetParentOrChildId == targetChildId)
+                                .ToList();
+        var removed = 0;
+        foreach (var connection in connections)
+        {
+            var outputDef = compositionSymbol.OutputDefinitions.Find(o => o.Id == connection.SourceSlotId);
+            var inputDef = compositionSymbol.InputDefinitions.Find(i => i.Id == connection.TargetSlotId);
+            var outputName = outputDef?.Name;
+            var inputName = inputDef?.Name;
+            var outputMatches = sourceOutputText == null
+                                || string.Equals(outputName, sourceOutputText, StringComparison.OrdinalIgnoreCase)
+                                || (Guid.TryParse(sourceOutputText, out var og) && connection.SourceSlotId == og);
+            var inputMatches = targetInputText == null
+                               || string.Equals(inputName, targetInputText, StringComparison.OrdinalIgnoreCase)
+                               || (Guid.TryParse(targetInputText, out var ig) && connection.TargetSlotId == ig);
+            if (!outputMatches || !inputMatches)
+                continue;
+
+            UndoRedoStack.AddAndExecute(new DeleteConnectionCommand(compositionSymbol, connection, 0));
+            removed++;
+        }
+
+        if (removed == 0)
+        {
+            context.SendError("NOT_FOUND", "No matching connection between the given children");
+            return;
+        }
+
+        context.SendOk(new JObject { ["removed"] = removed });
+    }
+
     private static void HandleDeleteOp(JObject request, RequestContext context)
     {
         if (!TryResolveCompositionSymbol(request, context, out var compositionSymbol))
@@ -3717,8 +4179,8 @@ internal static class DebugServer
             "getFrameSamples", "screenshot", "screenshotWindow", "openProject", "openWindow", "select",
             "getGraphView", "setGraphView", "focusGraphView", "setInput", "getOutput", "pumpFrames",
             "newProject", "addOp", "getAudioInputs", "setAudioInput", "startAudioRecording",
-            "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "deleteOp",
-            "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync",
+            "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "disconnect", "deleteOp",
+            "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync", "setLaserAim", "setLaserTestScreen", "setLaserOptimizer", "setLaserContent", "setLaserDebug", "setLaserWarp", "setLaserContentPattern", "getLaserPipeline",
             "releaseGpuResources", "setTargetFrameRate", "setFrameLatency", "layoutSelection",
             "deleteSelection", "undo", "redo", "setTime", "setPlayback", "runBenchmark", "getBenchmarkStatus", "getBenchmarkHistory"
         ];

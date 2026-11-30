@@ -27,7 +27,7 @@ using T3.Editor.UiModel.Selection;
 namespace T3.Editor.Gui.Windows.OutputSetup;
 
 /// <summary>
-/// Draws the selected setup entity's properties in the Parameter window — the successor of the setup
+/// Draws the selected setup entity's properties in the Parameter window â€” the successor of the setup
 /// sidebar's properties footer. It draws only while the entity selection owns the inspection
 /// (<see cref="GlobalSelectionHandling"/>); a graph pick takes the window back. Cards use the standard
 /// <see cref="FormInputs"/> conventions; continuous fields commit gesture-scoped snapshot undo steps.
@@ -52,7 +52,7 @@ internal static partial class SetupParameterView
 
     /// <summary>
     /// Draws the primary entity's card and returns true while the entity selection owns the inspection.
-    /// Returns false — and lets the inspection go — when nothing resolves anymore (entity deleted, setup gone).
+    /// Returns false â€” and lets the inspection go â€” when nothing resolves anymore (entity deleted, setup gone).
     /// </summary>
     public static bool TryDraw()
     {
@@ -131,7 +131,7 @@ internal static partial class SetupParameterView
 
     /// <summary>
     /// The setup side of a selected SendToOutput op, appended below its parameters: the content resolution
-    /// and where its slices go. This is the one place op parameters and setup properties share a screen —
+    /// and where its slices go. This is the one place op parameters and setup properties share a screen â€”
     /// deliberately, they describe the same thing.
     /// </summary>
     public static void DrawSendExtras(Instance instance)
@@ -164,7 +164,7 @@ internal static partial class SetupParameterView
         if (OutputContentStats.TryGetSizeConflict(instance.SymbolChildId, out var conflictRendered, out var conflictOther))
         {
             FormInputs.ApplyIndent();
-            CustomComponents.StylizedText($"⚠ also routed to an output of {conflictOther.Width}×{conflictOther.Height} — it shows {conflictRendered.Width}×{conflictRendered.Height}",
+            CustomComponents.StylizedText($"âš  also routed to an output of {conflictOther.Width}Ã—{conflictOther.Height} â€” it shows {conflictRendered.Width}Ã—{conflictRendered.Height}",
                                           Fonts.FontSmall, UiColors.StatusAttention);
         }
 
@@ -178,7 +178,7 @@ internal static partial class SetupParameterView
             var what = slices == 0 ? "full frame" : $"{slices} slice{(slices == 1 ? "" : "s")}";
             CustomComponents.StylizedText(consumers == 0
                                               ? $"{what}, nothing shows it yet"
-                                              : $"{what} → {consumers} target{(consumers == 1 ? "" : "s")}",
+                                              : $"{what} â†’ {consumers} target{(consumers == 1 ? "" : "s")}",
                                           Fonts.FontSmall, UiColors.TextMuted);
         }
     }
@@ -289,8 +289,8 @@ internal static partial class SetupParameterView
         if (plan != null)
         {
             FormInputs.AddHint(planSegment < 0
-                                   ? $"Floor of {plan.Name} — its size and place follow the plan's floor rectangle."
-                                   : $"Wall on edge {planSegment + 1} of {plan.Name} — its place follows the plan, and its width and the edge's length follow each other.");
+                                   ? $"Floor of {plan.Name} â€” its size and place follow the plan's floor rectangle."
+                                   : $"Wall on edge {planSegment + 1} of {plan.Name} â€” its place follows the plan, and its width and the edge's length follow each other.");
         }
 
         var position = surface.Placement?.Pose.Position ?? Vector3.Zero;
@@ -338,7 +338,7 @@ internal static partial class SetupParameterView
                                       "How big the surface really is. Lines and regions scale with it; the projection and the trace stay where they are.",
                                       reserveRight: 44);
 
-        // Locking keeps the current width/height ratio while resizing — the edited axis drives, the other follows.
+        // Locking keeps the current width/height ratio while resizing â€” the edited axis drives, the other follows.
         ImGui.SameLine(0, 4 * T3Ui.UiScaleFactor);
         if (CustomComponents.IconButton(Icon.Link, Vector2.Zero,
                                         surface.IsAspectLocked ? CustomComponents.ButtonStates.Activated : CustomComponents.ButtonStates.Default))
@@ -415,7 +415,7 @@ internal static partial class SetupParameterView
 
         Span<float> anchor = [surface.Anchor.X, surface.Anchor.Y];
         var anchorState = DrawFloatsRow("Anchor (-1..1)", anchor,
-                                        "Origin of the metre raster and of child regions: (0,0) is the centre, (0,-1) the bottom-centre, (±1,±1) the corners.");
+                                        "Origin of the metre raster and of child regions: (0,0) is the centre, (0,-1) the bottom-centre, (Â±1,Â±1) the corners.");
         BeginFieldUndo(setup, anchorState);
         if ((anchorState & InputEditStateFlags.Modified) != 0)
             surface.Anchor = new Vector2(anchor[0], anchor[1]);
@@ -487,7 +487,7 @@ internal static partial class SetupParameterView
             }
         }
         Span<float> rotation = [degrees.X, degrees.Y, degrees.Z];
-        var rotationState = DrawFloatsRow("Rotation (°)", rotation,
+        var rotationState = DrawFloatsRow("Rotation (Â°)", rotation,
                                           "Yaw, pitch and roll in the stage. An unturned surface stands upright facing the viewer; a floor is pitched -90.",
                                           speed: 0.5f, readOnly: readOnly, format: "{0:0.#}");
         BeginFieldUndo(setup, rotationState);
@@ -503,7 +503,7 @@ internal static partial class SetupParameterView
 
     /// <summary>
     /// A floor plan's card: whether it closes into a room and carries a floor, the height new walls get, and one
-    /// row per edge with its length and a wall toggle — the venue's spec sheet, typed in as printed.
+    /// row per edge with its length and a wall toggle â€” the venue's spec sheet, typed in as printed.
     /// </summary>
     private static void DrawFloorPlanCard(Setup setup, Guid id)
     {
@@ -512,7 +512,7 @@ internal static partial class SetupParameterView
             return;
 
         plan.TryGetBounds(out var min, out var max);
-        FormInputs.AddHint($"{max.X - min.X:0.##}×{max.Y - min.Y:0.##} m · drag its corners on the Board");
+        FormInputs.AddHint($"{max.X - min.X:0.##}Ã—{max.Y - min.Y:0.##} m Â· drag its corners on the Board");
 
         var closed = plan.IsClosed;
         if (FormInputs.AddCheckBox("Closed", ref closed, "The last corner joins the first: a room, which can carry a floor."))
@@ -529,7 +529,7 @@ internal static partial class SetupParameterView
         {
             var hasFloor = setup.FindSurface(plan.RaisedFloorId) != null;
             if (FormInputs.AddCheckBox("Floor surface", ref hasFloor,
-                                       "A surface lying on the footprint. Unticking removes it, unless content, a projection, regions or a patch of its name were put on it — then it is kept, free of the plan, and ticking again brings it back."))
+                                       "A surface lying on the footprint. Unticking removes it, unless content, a projection, regions or a patch of its name were put on it â€” then it is kept, free of the plan, and ticking again brings it back."))
                 SetupUndo.RunUndoable(hasFloor ? "Add floor" : "Take up floor", setup, () => FloorPlanSync.SetFloor(setup, plan, hasFloor));
 
             if (hasFloor)
@@ -558,11 +558,11 @@ internal static partial class SetupParameterView
             var wall = setup.FindSurface(plan.WallOf(segment));
             var lowered = wall == null ? setup.FindSurface(plan.SlotOf(segment)) : null;
             var hasWall = wall != null;
-            var label = wall != null ? $"{wall.Name} · {(end - start).Length():0.##} m"
-                        : lowered != null ? $"Edge {segment + 1} · {(end - start).Length():0.##} m · {lowered.Name} lowered"
-                        : $"Edge {segment + 1} · {(end - start).Length():0.##} m";
+            var label = wall != null ? $"{wall.Name} Â· {(end - start).Length():0.##} m"
+                        : lowered != null ? $"Edge {segment + 1} Â· {(end - start).Length():0.##} m Â· {lowered.Name} lowered"
+                        : $"Edge {segment + 1} Â· {(end - start).Length():0.##} m";
             if (FormInputs.AddCheckBox(label, ref hasWall,
-                                       "A wall standing on this edge, facing in. Unticking removes it, unless content, a projection, a trace, regions or a patch of its name were put on it — then it is kept, free of the plan, and ticking again brings it back."))
+                                       "A wall standing on this edge, facing in. Unticking removes it, unless content, a projection, a trace, regions or a patch of its name were put on it â€” then it is kept, free of the plan, and ticking again brings it back."))
             {
                 var index = segment;
                 SetupUndo.RunUndoable(hasWall ? "Raise wall" : "Take down wall", setup, () => FloorPlanSync.SetWall(setup, plan, index, hasWall));
@@ -617,7 +617,7 @@ internal static partial class SetupParameterView
         CommitFieldUndo(setup, "Resize floor", sizeState);
 
         Span<float> rotation = [rect.RotationDegrees];
-        var rotationState = DrawFloatsRow("Floor rotation (°)", rotation, "Counter-clockwise seen from above, from the plan's X axis.", speed: 0.1f);
+        var rotationState = DrawFloatsRow("Floor rotation (Â°)", rotation, "Counter-clockwise seen from above, from the plan's X axis.", speed: 0.1f);
         BeginFieldUndo(setup, rotationState);
         if ((rotationState & InputEditStateFlags.Modified) != 0)
         {
@@ -752,7 +752,7 @@ internal static partial class SetupParameterView
         }
 
         // The canvas every route onto this output is measured in, and what its content is asked to render at:
-        // an unset resolution upstream (a RenderTarget at 0×0) resolves to this, so it is the one place the
+        // an unset resolution upstream (a RenderTarget at 0Ã—0) resolves to this, so it is the one place the
         // pixel size of a projector or a stream is decided.
         var isDefaultResolution = output.FollowsPlug;
         Span<int> canvas = [output.ResolvedResolution.Width, output.ResolvedResolution.Height];
@@ -939,10 +939,10 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>
-    /// A laser output carries the show: the processing pipeline (optimization + safety — managed here
-    /// rather than in graph ops). The projection itself is the routed [LaserCamera]'s own aim — its
-    /// Position/Target/Use Rotation/FieldOfView on the op. The device — address, port, device settings
-    /// — lives on the laser plug it is bound to; select the plug in LOCAL BINDINGS to edit it.
+    /// A laser output carries the show: the processing pipeline (optimization + safety â€” managed here
+    /// rather than in graph ops). The projection itself is the routed [LaserCamera]'s own aim â€” its
+    /// Position/Target/Use Rotation/FieldOfView on the op. The device â€” address, port, device settings
+    /// â€” lives on the laser plug it is bound to; select the plug in LOCAL BINDINGS to edit it.
     /// Setting a [LaserCamera]'s OutputRef to this output routes the camera's frame here.
     /// </summary>
     private static void DrawLaserOutputCard(Setup setup, OutputDefinition output)
@@ -964,7 +964,7 @@ internal static partial class SetupParameterView
             var zoneIsFit = safetyState != null
                             && MathF.Abs(safetyState.SafeZoneWidth - 65534f * fitScale) < 1f
                             && MathF.Abs(safetyState.SafeZoneHeight - 65534f * fitScale) < 1f;
-            FormInputs.AddHintSingleLine($"{spec.SuggestedScanAngleDeg:0.#}° of {spec.MaxScanAngleDeg:0.#}° = {fitScale * 100:0}% of the scanner field"
+            FormInputs.AddHintSingleLine($"{spec.SuggestedScanAngleDeg:0.#}Â° of {spec.MaxScanAngleDeg:0.#}Â° = {fitScale * 100:0}% of the scanner field"
                                          + (zoneIsFit ? " - the safe zone is fitted to it." : "."));
 
             if (!zoneIsFit && ImGui.Button("Fit safe zone to model angle"))
@@ -1050,6 +1050,8 @@ internal static partial class SetupParameterView
         }
 
         LaserOutputPreview.DrawFrame(previewDl, previewMin, previewMax, LaserOutputPreview.GetFrame(output));
+        if (LaserDebugDraw.Enabled)
+            LaserDebugDraw.Draw(previewDl, previewMin, previewMax, output, LaserOutputPreview.GetFrame(output), 1f);
 
         // Safe-zone outline and, with frame warp on, the four draggable keystone corners.
         var processing = output.LaserProcessing ??= new LaserProcessingSettings();
@@ -1057,12 +1059,18 @@ internal static partial class SetupParameterView
 
         ImGui.SetCursorScreenPos(new Vector2(previewMin.X, previewMax.Y));
         ImGui.Dummy(Vector2.Zero);
+
+        FormInputs.AddCheckBox("Debug frame",
+                               ref LaserDebugDraw.Enabled,
+                               "Overlay the pipeline bookkeeping on the frame: raw camera pull in blue, blanked samples in red, "
+                               + "steps far above the drawing speed in orange/red, and the frame loop seam as a green ring. "
+                               + "Diagnoses wall gaps: a continuous line has zero red dots and no hot segments.");
         PanelLayout.Space(PanelLayout.SpaceM);
     }
 
     /// <summary>
-    /// Over the frame preview: the safe zone the corners must stay inside, and — with frame warp
-    /// on — the warp quad with its four draggable corner handles. This is where the laser output's
+    /// Over the frame preview: the safe zone the corners must stay inside, and â€” with frame warp
+    /// on â€” the warp quad with its four draggable corner handles. This is where the laser output's
     /// "basic screen" is trapezed: drag a corner and the quad follows, clamped to the safe zone,
     /// as one undo step per drag.
     /// </summary>
@@ -1077,12 +1085,7 @@ internal static partial class SetupParameterView
 
         var projection = new FieldProjection { Center = (min + max) * 0.5f, Half = side * 0.5f };
 
-        var zoneHalfW = MathF.Max(0f, safety.SafeZoneWidth) * 0.5f;
-        var zoneHalfH = MathF.Max(0f, safety.SafeZoneHeight) * 0.5f;
-        var zoneMin = new Vector2(Math.Clamp(safety.SafeZoneCenterX - zoneHalfW, -1f, 1f),
-                                  Math.Clamp(safety.SafeZoneCenterY - zoneHalfH, -1f, 1f));
-        var zoneMax = new Vector2(Math.Clamp(safety.SafeZoneCenterX + zoneHalfW, -1f, 1f),
-                                  Math.Clamp(safety.SafeZoneCenterY + zoneHalfH, -1f, 1f));
+        GetSafeZoneBounds(safety, out var zoneMin, out var zoneMax);
         dl.AddRect(projection.CanvasToScreen(zoneMin), projection.CanvasToScreen(zoneMax),
                    UiColors.TextMuted.Fade(0.3f), 0, ImDrawFlags.None, MathF.Max(1f, MathF.Round(uiScale)));
 
@@ -1245,7 +1248,49 @@ internal static partial class SetupParameterView
         }
     }
 
-    /// <summary>Maps normalized field units (-1..1, y up) onto the square preview rect (y down) —
+    /// <summary>The safe zone rect in field units (-1..1): the region both the keystone drag and
+    /// the numeric corner fields keep the frame-warp corners inside.</summary>
+    private static void GetSafeZoneBounds(LaserProcessingSettings.SafetySettings safety, out Vector2 zoneMin, out Vector2 zoneMax)
+    {
+        const float field = LaserSafetyTransforms.FieldMax;
+        var zoneHalfW = MathF.Max(0f, safety.SafeZoneWidth) * 0.5f;
+        var zoneHalfH = MathF.Max(0f, safety.SafeZoneHeight) * 0.5f;
+        zoneMin = new Vector2(Math.Clamp((safety.SafeZoneCenterX - zoneHalfW) / field, -1f, 1f),
+                              Math.Clamp((safety.SafeZoneCenterY - zoneHalfH) / field, -1f, 1f));
+        zoneMax = new Vector2(Math.Clamp((safety.SafeZoneCenterX + zoneHalfW) / field, -1f, 1f),
+                              Math.Clamp((safety.SafeZoneCenterY + zoneHalfH) / field, -1f, 1f));
+    }
+
+    private const string WarpCornersTooltip =
+        "The trapeze quad's corners in normalized field units (-1..1, y up), top-left â†’ top-right â†’ bottom-right â†’ bottom-left - the same values the draggable handles in the frame preview above set. They stay inside the safe zone.";
+
+    /// <summary>One keystone corner as a numeric vec2 row: the same value the preview's drag handle
+    /// writes, clamped into the safe zone like the drag, as one undo step per edit.</summary>
+    private static void EditWarpCorner(Setup setup, LaserProcessingSettings.SafetySettings safety, int corner, string name,
+                                       Vector2 zoneMin, Vector2 zoneMax)
+    {
+        Span<float> values = GetWarpCorner(safety, corner);
+        var state = DrawFloatsRow($"Corner {name} (x, y)", values, WarpCornersTooltip,
+                                  speed: 0.001f, format: "{0:0.000}");
+        BeginFieldUndo(setup, state);
+        if ((state & InputEditStateFlags.Modified) != 0)
+            SetWarpCorner(safety, corner, ClampToZone(new Vector2(values[0], values[1]), zoneMin, zoneMax));
+
+        CommitFieldUndo(setup, "Edit laser frame corners", state);
+    }
+
+    private static float[] GetWarpCorner(LaserProcessingSettings.SafetySettings safety, int corner)
+    {
+        return corner switch
+                   {
+                       0 => [safety.WarpCorner1X, safety.WarpCorner1Y],
+                       1 => [safety.WarpCorner2X, safety.WarpCorner2Y],
+                       2 => [safety.WarpCorner3X, safety.WarpCorner3Y],
+                       _ => [safety.WarpCorner4X, safety.WarpCorner4Y],
+                   };
+    }
+
+    /// <summary>Maps normalized field units (-1..1, y up) onto the square preview rect (y down) â€”
     /// the same inscribed square <see cref="LaserOutputPreview"/> draws the frame into, so the
     /// handles sit exactly on the quad they warp.</summary>
     private sealed class FieldProjection : ICanvasProjection
@@ -1274,7 +1319,7 @@ internal static partial class SetupParameterView
     /// <summary>
     /// A laser plug's own card: the endpoint (address, port, network interface) and the device settings
     /// (scan rate, brightness ceiling, channel order, protocol identity) live HERE, at the plug in local
-    /// bindings — the output bound here carries the show (camera, pipeline), never the device address.
+    /// bindings â€” the output bound here carries the show (camera, pipeline), never the device address.
     /// </summary>
     private static void DrawLaserPlugCard(MachineConfig machineConfig, LaserPlug plug, OutputDefinition? boundOutput)
     {
@@ -1319,11 +1364,11 @@ internal static partial class SetupParameterView
                                                 {
                                                     LaserPlug.Kinds.Ponk => "The PONK host: the 239.255.10.24 multicast group, or a receiver's unicast IP.",
                                                     LaserPlug.Kinds.Citp => "The CITP capture host (used with a Port above 0; 0 keeps PLoc multicast discovery).",
-                                                    LaserPlug.Kinds.ShowNet => "The showNET laser's IP address on the LAN — type it, or pick a discovered laser from the chevron.",
-                                                    LaserPlug.Kinds.Helios => "The Helios DAC's USB name — pick it from the chevron, or leave empty to stream to the first DAC found. Identical names on several DACs are ambiguous; rename the DAC with the Helios firmware tool.",
-                                                    LaserPlug.Kinds.Idn => "The IDN device's IP address on the LAN — type it, or pick a scanned device from the chevron.",
-                                                    LaserPlug.Kinds.LaserCube => "The LaserCube's IP address on the LAN — type it, or pick a scanned cube from the chevron.",
-                                                    _ => "The Ether Dream DAC's IP address on the LAN — type it, or pick a discovered device from the chevron.",
+                                                    LaserPlug.Kinds.ShowNet => "The showNET laser's IP address on the LAN â€” type it, or pick a discovered laser from the chevron.",
+                                                    LaserPlug.Kinds.Helios => "The Helios DAC's USB name â€” pick it from the chevron, or leave empty to stream to the first DAC found. Identical names on several DACs are ambiguous; rename the DAC with the Helios firmware tool.",
+                                                    LaserPlug.Kinds.Idn => "The IDN device's IP address on the LAN â€” type it, or pick a scanned device from the chevron.",
+                                                    LaserPlug.Kinds.LaserCube => "The LaserCube's IP address on the LAN â€” type it, or pick a scanned cube from the chevron.",
+                                                    _ => "The Ether Dream DAC's IP address on the LAN â€” type it, or pick a discovered device from the chevron.",
                                                 });
 
         if (plug.Kind == LaserPlug.Kinds.EtherDream && ImGui.BeginPopup($"##laserAddressPick{plug.Id:N}"))
@@ -1332,7 +1377,7 @@ internal static partial class SetupParameterView
             var connected = LaserPlugDiscovery.ConnectedDevice;
 
             if (dacs.Count == 0 && connected == null)
-                CustomComponents.StylizedText("discovering…", Fonts.FontSmall, UiColors.TextMuted);
+                CustomComponents.StylizedText("discoveringâ€¦", Fonts.FontSmall, UiColors.TextMuted);
 
             foreach (var dac in dacs)
             {
@@ -1344,11 +1389,11 @@ internal static partial class SetupParameterView
                 }
             }
 
-            // A DAC being streamed to stops its discovery broadcasts — offer what an output op
+            // A DAC being streamed to stops its discovery broadcasts â€” offer what an output op
             // is connected to, so the picker works during a show too.
             if (connected is { } device && dacs.All(d => !string.Equals(d.Ip, device.Ip, StringComparison.OrdinalIgnoreCase)))
             {
-                if (ImGui.Selectable($"● connected: {device.Name} ({device.Ip})") && device.Ip != plug.Address)
+                if (ImGui.Selectable($"â— connected: {device.Name} ({device.Ip})") && device.Ip != plug.Address)
                 {
                     _laserAddressBuffer = device.Ip;
                     Plugs.UpdateLaser(machineConfig, plug.Id, null, device.Ip, null);
@@ -1356,7 +1401,7 @@ internal static partial class SetupParameterView
                 }
             }
 
-            CustomComponents.StylizedText("DACs stop broadcasting while a show streams to them — the connected device is listed above.",
+            CustomComponents.StylizedText("DACs stop broadcasting while a show streams to them â€” the connected device is listed above.",
                                           Fonts.FontSmall, UiColors.TextMuted);
             ImGui.EndPopup();
         }
@@ -1367,11 +1412,11 @@ internal static partial class SetupParameterView
             CitpPeerDiscovery.EnsureStarted();
             var peers = CitpPeerDiscovery.Peers;
             if (peers.Count == 0)
-                CustomComponents.StylizedText("listening for CITP peers announcing themselves…", Fonts.FontSmall, UiColors.TextMuted);
+                CustomComponents.StylizedText("listening for CITP peers announcing themselvesâ€¦", Fonts.FontSmall, UiColors.TextMuted);
 
             foreach (var peer in peers)
             {
-                if (ImGui.Selectable($"{peer.Name} ({peer.Type}) — {peer.Ip}:{peer.TcpPort}")
+                if (ImGui.Selectable($"{peer.Name} ({peer.Type}) â€” {peer.Ip}:{peer.TcpPort}")
                     && (peer.Ip != plug.Address || peer.TcpPort != plug.Port))
                 {
                     _laserAddressBuffer = peer.Ip;
@@ -1390,7 +1435,7 @@ internal static partial class SetupParameterView
 
             // Multicast first - it reaches every receiver and needs no address at all.
             const string multicastAddress = "239.255.10.24";
-            if (ImGui.Selectable($"Multicast group — {multicastAddress} (all receivers)")
+            if (ImGui.Selectable($"Multicast group â€” {multicastAddress} (all receivers)")
                 && plug.Address != multicastAddress)
             {
                 _laserAddressBuffer = multicastAddress;
@@ -1401,7 +1446,7 @@ internal static partial class SetupParameterView
             var senders = PonkSenderDiscovery.Senders;
             foreach (var sender in senders)
             {
-                if (ImGui.Selectable($"{sender.Name} — {sender.Ip}") && sender.Ip != plug.Address)
+                if (ImGui.Selectable($"{sender.Name} â€” {sender.Ip}") && sender.Ip != plug.Address)
                 {
                     _laserAddressBuffer = sender.Ip;
                     Plugs.UpdateLaser(machineConfig, plug.Id, null, sender.Ip, null);
@@ -1410,7 +1455,7 @@ internal static partial class SetupParameterView
             }
 
             if (senders.Count == 0)
-                CustomComponents.StylizedText("listening for PONK senders on 239.255.10.24:5583…", Fonts.FontSmall, UiColors.TextMuted);
+                CustomComponents.StylizedText("listening for PONK senders on 239.255.10.24:5583â€¦", Fonts.FontSmall, UiColors.TextMuted);
 
             CustomComponents.StylizedText("Multicast reaches every receiver without an address; a receive-only MadMapper cannot announce itself, so only senders on the group are listed.",
                                           Fonts.FontSmall, UiColors.TextMuted);
@@ -1462,7 +1507,7 @@ internal static partial class SetupParameterView
             // stream is connected to, so the picker works during a show too.
             if (connected is { } heliosDevice && dacs.All(d => !string.Equals(d.Name, heliosDevice.Ip, StringComparison.OrdinalIgnoreCase)))
             {
-                if (ImGui.Selectable($"● connected: {heliosDevice.Name} ({heliosDevice.Ip})") && heliosDevice.Ip != plug.Address)
+                if (ImGui.Selectable($"â— connected: {heliosDevice.Name} ({heliosDevice.Ip})") && heliosDevice.Ip != plug.Address)
                 {
                     _laserAddressBuffer = heliosDevice.Ip;
                     Plugs.UpdateLaser(machineConfig, plug.Id, null, heliosDevice.Ip, null);
@@ -1528,7 +1573,7 @@ internal static partial class SetupParameterView
         }
 
         // Ether Dream DACs and IDN devices listen on the protocol-fixed port, so editing would be
-        // a no-op — shown read-only at its effective value; PONK and CITP endpoints are
+        // a no-op â€” shown read-only at its effective value; PONK and CITP endpoints are
         // configurable, and the Helios DAC has no port at all (it is reached over USB).
         if (plug.Kind == LaserPlug.Kinds.Helios)
         {
@@ -1640,7 +1685,7 @@ internal static partial class SetupParameterView
     /// <summary>
     /// Fills a laser plug's empty address with a working basic endpoint as soon as one is known:
     /// the first announcing CITP peer (direct host+port), the first discovered Ether Dream DAC,
-    /// or the PONK multicast group. Runs once per plug — as soon as the address is non-empty
+    /// or the PONK multicast group. Runs once per plug â€” as soon as the address is non-empty
     /// (by this write or by typing) it never touches it again.
     /// </summary>
     private static void AutoPreselectLaserEndpoint(MachineConfig machineConfig, LaserPlug plug)
@@ -1749,7 +1794,7 @@ internal static partial class SetupParameterView
             return committed;
 
         ImGui.SameLine(0, gap);
-        // IconButton pushes the icon's id internally — two chevrons on one card (address +
+        // IconButton pushes the icon's id internally â€” two chevrons on one card (address +
         // interface) would collide, so scope it under the unique popup id.
         ImGui.PushID(popupId);
         var chevronClicked = CustomComponents.IconButton(Icon.ChevronDown, Vector2.Zero);
@@ -1760,7 +1805,7 @@ internal static partial class SetupParameterView
         return committed;
     }
 
-    /// <summary>Device settings of the plug — machine state, saved on change like the address.</summary>
+    /// <summary>Device settings of the plug â€” machine state, saved on change like the address.</summary>
     private static void DrawLaserDeviceSettings(MachineConfig machineConfig, LaserPlug plug)
     {
         // The model is picked on the bound OUTPUT's Projection section (the projector-side thinking); the plug
@@ -1817,7 +1862,7 @@ internal static partial class SetupParameterView
                              }, null);
 
             DrawLaserKeepalive("ResetPonkKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - PONK receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               "Keeps sending blanked repeats while the LASER master is off, so the receiver does not time out. This never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1826,7 +1871,7 @@ internal static partial class SetupParameterView
         {
             var device = plug.ShowNetSettings;
             DrawLaserScanRate("ResetShowNetScanRate",
-                              "Points per second requested from the laser; 0 = the 30 kpps default — the device's ticks-per-point divisor.",
+                              "Points per second requested from the laser; 0 = the 30 kpps default â€” the device's ticks-per-point divisor.",
                               ref device.ScanRate);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1835,7 +1880,7 @@ internal static partial class SetupParameterView
         {
             var device = plug.HeliosSettings;
             DrawLaserScanRate("ResetHeliosScanRate",
-                              "Points per second requested from the DAC; 0 = the 30 kpps default — the DAC replays each frame for points / rate seconds until the next one arrives.",
+                              "Points per second requested from the DAC; 0 = the 30 kpps default â€” the DAC replays each frame for points / rate seconds until the next one arrives.",
                               ref device.ScanRate);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1854,11 +1899,11 @@ internal static partial class SetupParameterView
             }
 
             DrawLaserScanRate("ResetIdnScanRate",
-                              "Points per second requested from the receiver; 0 = the 30 kpps default — the sample durations the receiver paces its scanner output by.",
+                              "Points per second requested from the receiver; 0 = the 30 kpps default â€” the sample durations the receiver paces its scanner output by.",
                               ref device.ScanRate);
 
             DrawLaserKeepalive("ResetIdnKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - IDN receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               "Keeps the session and blanked repeats alive while the LASER master is off. This never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1871,7 +1916,7 @@ internal static partial class SetupParameterView
                               ref device.ScanRate);
 
             DrawLaserKeepalive("ResetLaserCubeKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override - LaserCubes drive real scanners, so while this is off the master disables the cube's output, the hard kill.",
+                               "Keeps the session warm while the LASER master is off. The cube's output stays disabled; this never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -2050,7 +2095,7 @@ internal static partial class SetupParameterView
         // while it animates.
         var frameMapping = output.FrameMapping;
         if (FormInputs.AddEnumDropdown(ref frameMapping, "Frame mapping",
-                                       "How the camera frame lands in the aimed zone (the setup rectangle). The frame is the scanner field, so sizes stay as the camera framed them: Fit keeps the aspect and fits the field into the rect (a 1.0 x 1.0 rect is a pass-through); Stretch fills both axes and may distort; Crop keeps the aspect, fills the rect and blanks what falls outside the aimed zone; Off streams the field as-is. Applies in calibrated mode.",
+                                       "How the camera frame lands in the aimed zone - the setup rectangle, or the trapeze quad when it is on. The frame is the scanner field, so sizes stay as the camera framed them: Fit keeps the aspect and fits the field into the zone (a 1.0 x 1.0 rect is a pass-through); Stretch fills both axes and may distort; Crop keeps the aspect, fills the zone and blanks what falls outside; Off streams the field as-is. With the trapeze quad on, the zone is the quad: Stretch fills it, Fit letterboxes the aspect-true picture inside its bounds (keystone skew kept), Crop fills it and blanks the overflow. Applies in calibrated mode.",
                                        LaserFrameMappingMode.Fit,
                                        m => m switch
                                                {
@@ -2063,12 +2108,17 @@ internal static partial class SetupParameterView
             EditOutputs(setup, "Set laser frame mapping", output, o => o.FrameMapping = frameMapping);
         }
 
+        // While aiming, the alignment shape IS the frame - the mapping has nothing to fit yet.
+        // Saying so at the control: a dead-looking dropdown reads as "the card ignored my edit".
+        if (!safety.Calibrated)
+            FormInputs.AddHintSingleLine("Takes effect once Calibrated is on.");
+
         // Keystone: four draggable corners in the frame preview above (clamped to the safe zone).
         // Uncalibrated, the green alignment shape IS the quad - trapeze it against a skewed screen.
         // Calibrated, the frame is mapped onto the quad with a homography.
         var frameWarp = safety.FrameWarp;
         if (FormInputs.AddCheckBox("Trapeze frame (4 corners)", ref frameWarp,
-                                   "Warps the frame onto the four corners instead of the setup rectangle: drag the corners in the frame preview above (they stay inside the safe zone). While uncalibrated, the green alignment shape becomes the corner quad itself — trapeze it against a skewed screen. In calibrated mode the camera frame is mapped onto the quad (keystone), replacing the Frame mapping. Switching on adopts the setup rectangle's corners, so nothing moves until a corner is dragged."))
+                                   "Warps the frame onto the four corners instead of the setup rectangle: drag the corners in the frame preview above (they stay inside the safe zone) or set them numerically in the rows below. While uncalibrated, the green alignment shape becomes the corner quad itself â€” trapeze it against a skewed screen. In calibrated mode the camera frame is mapped onto the quad (keystone), shaped by the Frame mapping above â€” Stretch fills it, Fit letterboxes the aspect-true picture inside its bounds, Crop fills it and blanks the overflow. Switching on adopts the setup rectangle's corners, so nothing moves until a corner is moved."))
         {
             EditSafety(setup, "Toggle laser frame warp", output, s =>
                        {
@@ -2094,6 +2144,17 @@ internal static partial class SetupParameterView
         DrawRowReset("ResetFrameWarp", "frame corners",
                      () => EditSafety(setup, "Reset frame corners", output, s => s.FrameWarp = false), null);
 
+        // The numeric counterpart of the preview's draggable keystone handles: one vec2 row per
+        // corner, clamped into the safe zone like the drag.
+        if (frameWarp)
+        {
+            GetSafeZoneBounds(safety, out var zoneMin, out var zoneMax);
+            EditWarpCorner(setup, safety, 0, "top-left", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 1, "top-right", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 2, "bottom-right", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 3, "bottom-left", zoneMin, zoneMax);
+        }
+
         var desiredFps = safety.DesiredFps;
         if (FormInputs.AddInt("Desired FPS", ref desiredFps, 1, 120, 1,
                               "Frames per second this output recomputes content at. Between updates the scanners loop the last frame at full scan rate, so the visible ILDA frame rate stays scan-rate / point count. Match a synced video's FPS; text stops blinking above ~45 FPS and blinking shows under ~35. Scanning faster than the hardware likes heats the scanners - lower is safer.", 60))
@@ -2103,7 +2164,7 @@ internal static partial class SetupParameterView
 
         var (pointCount, scanRate, effectiveFps) = LaserDriver.GetScanStats(output);
         FormInputs.AddHintSingleLine(pointCount > 0
-                                         ? $"{pointCount} points · {scanRate} pps · {effectiveFps} fps scanned"
+                                         ? $"{pointCount} points Â· {scanRate} pps Â· {effectiveFps} fps scanned"
                                          : "No frame computed yet - the readout fills in once the pump ran.");
 
         PanelLayout.EndSection();
@@ -2134,6 +2195,9 @@ internal static partial class SetupParameterView
                                    {
                                        "Name frame", "Color shift", "Diode threshold", "White balance",
                                        "Gamma ramp", "Scan area grid", "Circle", "ILDA test pattern",
+                                       "Alignment (ILD)", "Circles (ILD)", "Color shift (ILD)", "Grid (ILD)",
+                                       "Ramps (ILD)", "Speed (ILD)", "Blanking shift (ILD)",
+                                       "Orientation (ILD)", "ILDA standard (ILD)",
                                    };
             var selectedPattern = patternNames[(int)LaserDriver.TestScreenPattern];
             if (FormInputs.AddDropdown(ref selectedPattern, patternNames, "Test pattern",
@@ -2145,7 +2209,15 @@ internal static partial class SetupParameterView
             }
         }
 
-        if (!calibrated)
+        if (!calibrated && safety.FrameWarp)
+        {
+            // The trapeze quad replaced the rectangle: the alignment shape streams from the four
+            // corners (edited in the Frame section above), and these rect fields would be dead
+            // numbers that only look like the card ignored the edit.
+            FormInputs.AddHintSingleLine("Trapeze is on - the frame corners above replace the setup rectangle.");
+        }
+
+        if (!calibrated && !safety.FrameWarp)
         {
             Span<float> setupRect =
             [
@@ -2176,11 +2248,25 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        PanelLayout.BeginSection("Protection", "The hard limits no content can bypass: the beam switch, the region the beam may enter, the jump/dwell/brightness limiter, the static-beam cap and the output flip.");
+        PanelLayout.BeginSection("Safety & Mapping", "The hard limits no content can bypass: the beam switch, the region the beam may enter, the jump/dwell/brightness limiter, the static-beam cap and the output flip.");
         var beamEnable = safety.BeamEnable;
         if (FormInputs.AddCheckBox("Beam enable", ref beamEnable, "Master beam switch for this output; off blanks every point but keeps the geometry.", isFlushLeft: true))
         {
             EditSafety(setup, "Toggle laser beam", output, s => s.BeamEnable = beamEnable);
+        }
+
+        // Point budget, right where the protection limits live: every record counts, including
+        // blanked travel, and the demand is records x desired fps against the plug's rated rate.
+        if (LaserDriver.TryGetBudget(output, out var budget))
+        {
+            var verdict = budget.Band switch
+                              {
+                                  "safe" => "inside the comfortable band",
+                                  "warning" => "at the edge, expect flicker",
+                                  _ => "over the plug's rate, expect flicker and dropped detail",
+                              };
+            FormInputs.AddHintSingleLine(
+                $"Frame {budget.Points} pts Â· {budget.LoadPercent:0}% of {budget.ScanRatePps / 1000f:0.#} kpps at {budget.DesiredFps} fps ({verdict}) Â· draws at {budget.EffectiveFps} fps Â· worst jump {budget.WorstJump:0}");
         }
 
         Span<float> zone =
@@ -2281,7 +2367,7 @@ internal static partial class SetupParameterView
 
         DrawLaserMasks(setup, safety);
 
-        PanelLayout.BeginSection("Color", "Per-channel projector calibration: gains shape each diode, minimums cut near-black color spill, gamma shapes the curve and the shift aligns color to the beam. Calibration, not protection - the limiters above run unchanged.");
+        PanelLayout.BeginSection("Colour & Timing", "Per-channel projector calibration: gains shape each diode, minimums cut near-black color spill, gamma shapes the curve and the shift aligns color to the beam. Calibration, not protection - the limiters above run unchanged.");
         var ttlMode = safety.TtlMode;
         if (FormInputs.AddCheckBox("TTL laser", ref ttlMode,
                                    "Binary on/off diodes: at or above 50% the channel outputs its maximum, below it turns off. Color gains, minimums and gamma are skipped - only for lasers without analog modulation.",
@@ -2430,10 +2516,32 @@ internal static partial class SetupParameterView
                                               s.ColorShiftB = 0;
                                           }), null);
 
+        Span<float> colorDelay = [safety.ColorDelayUs];
+        var delayState = DrawFloatsRow("Color delay (Âµs)", colorDelay,
+                                       "Holds the color back so it meets the mirrors: positive delays the color, negative leads it. Start at 120 and step by 10 while watching stroke starts and the faint lines between shapes; the range is the ILDA reference's âˆ’300â€¦+300 Âµs.",
+                                       speed: 1f, format: "{0:0}", reserveRight: 22,
+                                       min: -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                       max: LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                       clampMin: true, clampMax: true);
+        BeginFieldUndo(setup, delayState);
+        if ((delayState & InputEditStateFlags.Modified) != 0)
+        {
+            var value = Math.Clamp(colorDelay[0],
+                                   -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                   LaserProcessingSettings.SafetySettings.MaxColorDelayUs);
+            foreach (var target in CollectEditTargets(setup, output))
+                (target.LaserProcessing ??= new LaserProcessingSettings()).Safety.ColorDelayUs = value;
+        }
+
+        CommitFieldUndo(setup, "Laser color delay", delayState);
+        DrawRowReset("ResetColorDelay", "color delay",
+                     () => EditSafety(setup, "Reset color delay", output,
+                                      s => s.ColorDelayUs = LaserProcessingSettings.SafetySettings.DefaultColorDelayUs), null);
+
         PanelLayout.EndSection();
 
 
-        if (PanelLayout.BeginCollapsibleSection("Optimization", "Path tour, blanking and corner dwell applied before the safety stage."))
+        if (PanelLayout.BeginCollapsibleSection("Path & Blanking", "Path tour, blanking and corner dwell applied before the safety stage."))
         {
 
             var enableOptimization = optimizer.EnableOptimization;
@@ -2475,18 +2583,31 @@ internal static partial class SetupParameterView
                          () => EditOptimizer(setup, "Reset blanking points", output, o => o.BlankingDelayPoints = 5), null);
 
             Span<float> corner = [optimizer.CornerAngleThreshold];
-            var cornerState = DrawFloatsRow("Corner angle (°)", corner, "Corners sharper than this get dwell anchors.",
+            var cornerState = DrawFloatsRow("Corner angle (Â°)", corner, "Corners sharper than this get dwell anchors.",
                                             reserveRight: 22);
             BeginFieldUndo(setup, cornerState);
             if ((cornerState & InputEditStateFlags.Modified) != 0)
             {
                 foreach (var target in CollectEditTargets(setup, output))
-                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.CornerAngleThreshold = MathF.Max(0f, corner[0]);
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.CornerAngleThreshold = Math.Clamp(corner[0], 0f, 180f);
             }
 
             CommitFieldUndo(setup, "Laser optimization", cornerState);
             DrawRowReset("ResetCornerAngle", "corner angle",
                          () => EditOptimizer(setup, "Reset corner angle", output, o => o.CornerAngleThreshold = 30f), null);
+
+            Span<float> softClose = [optimizer.SoftClosePoints];
+            var softCloseState = DrawFloatsRow("Soft close", softClose,
+                                               "Fading tail at every shape's end: the beam parks and dims out over this many samples, so the mirrors decelerate instead of hard-stopping (0 = off; typical 10-25).",
+                                               reserveRight: 22);
+            BeginFieldUndo(setup, softCloseState);
+            if ((softCloseState & InputEditStateFlags.Modified) != 0)
+            {
+                foreach (var target in CollectEditTargets(setup, output))
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.SoftClosePoints = Math.Clamp((int)MathF.Round(softClose[0]), 0, 64);
+            }
+
+            CommitFieldUndo(setup, "Laser optimization", softCloseState);
 
             Span<int> anchors = [optimizer.CornerAnchorCount];
             var anchorsState = DrawIntsRow("Corner anchors", anchors, "Repeated points at a corner (1..10) - brighter, steadier corners.",
@@ -2505,12 +2626,27 @@ internal static partial class SetupParameterView
             PanelLayout.EndSection();
         }
 
-        if (PanelLayout.BeginCollapsibleSection("Scanner Motion",
-                                                "The scanners' time budgets in µs, converted to dwell and sample counts at the bound plug's scan rate. All zero keeps the content's own point spacing in charge."))
+        if (PanelLayout.BeginCollapsibleSection("Motion (presets)",
+                                                "The scanners' time budgets in Âµs, converted to dwell and sample counts at the bound plug's scan rate. All zero keeps the content's own point spacing in charge."))
         {
+            // One word instead of eight numbers. The preset writes a coherent set; the rows below
+            // stay available for fine-tuning and the picker then reads "Custom".
+            var preset = LaserPresets.Detect(processing);
+            var presetName = LaserPresets.Names[(int)preset];
+            if (FormInputs.AddDropdown(ref presetName, LaserPresets.Names, "Preset",
+                                       "Sharp gives corners the most time (slower beam, longer ramps), Fast gives the highest frame rate, Balanced is the default. Fine-tune below afterwards."))
+            {
+                var index = Array.IndexOf(LaserPresets.Names, presetName);
+                if (index is >= 0 and < 3)
+                {
+                    foreach (var target in CollectEditTargets(setup, output))
+                        LaserPresets.Apply((LaserPresets.Preset)index, target.LaserProcessing ??= new LaserProcessingSettings());
+                }
+            }
+
             Span<float> drawingSpeed = [motion.DrawingSpeedUs];
-            var speedState = DrawFloatsRow("Drawing speed (µs)", drawingSpeed,
-                                           "Slowest the beam may draw, in µs per 1000 ILDA units - drawn segments are stretched with interpolated samples so the scanners can track them (0 = the content's point spacing decides; typical galvos 6-12).",
+            var speedState = DrawFloatsRow("Drawing speed (Âµs)", drawingSpeed,
+                                           "Slowest the beam may draw, in Âµs per 1000 ILDA units - drawn segments are stretched with interpolated samples so the scanners can track them (0 = the content's point spacing decides; typical galvos 6-12).",
                                            reserveRight: 22);
             BeginFieldUndo(setup, speedState);
             if ((speedState & InputEditStateFlags.Modified) != 0)
@@ -2524,7 +2660,7 @@ internal static partial class SetupParameterView
                          () => EditMotion(setup, "Reset drawing speed", output, m => m.DrawingSpeedUs = 0f), null);
 
             Span<float> motionResponse = [motion.MotionResponseUs];
-            var responseState = DrawFloatsRow("Motion response (µs)", motionResponse,
+            var responseState = DrawFloatsRow("Motion response (Âµs)", motionResponse,
                                               "Dwell at every shape's first sample - the settle time the scanners need after a jump before the beam opens (0 = off; typical 50-300).",
                                               reserveRight: 22);
             BeginFieldUndo(setup, responseState);
@@ -2539,7 +2675,7 @@ internal static partial class SetupParameterView
                          () => EditMotion(setup, "Reset motion response", output, m => m.MotionResponseUs = 0f), null);
 
             Span<float> cornerSettle = [motion.CornerSettleUs];
-            var settleState = DrawFloatsRow("Corner settle (µs)", cornerSettle,
+            var settleState = DrawFloatsRow("Corner settle (Âµs)", cornerSettle,
                                             "Extra dwell at sharp corners, on top of the corner anchors above, so corners render sharp instead of rounded off (0 = off; typical 50-200).",
                                             reserveRight: 22);
             BeginFieldUndo(setup, settleState);
@@ -2554,7 +2690,7 @@ internal static partial class SetupParameterView
                          () => EditMotion(setup, "Reset corner settle", output, m => m.CornerSettleUs = 0f), null);
 
             Span<float> transition = [motion.TransitionUs];
-            var transitionState = DrawFloatsRow("Transitions (µs)", transition,
+            var transitionState = DrawFloatsRow("Transitions (Âµs)", transition,
                                                 "Extra blanked hold at each shape entry - the time between shapes the scanners get before the beam opens (0 = off; typical 100-500).",
                                                 reserveRight: 22);
             BeginFieldUndo(setup, transitionState);
@@ -2735,7 +2871,7 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>
-    /// The image drawn over the canvas while placing patches — a venue's pixel map at the output's pixel size.
+    /// The image drawn over the canvas while placing patches â€” a venue's pixel map at the output's pixel size.
     /// Picking a file creates the setup's reference image for it, or repoints the one already linked.
     /// </summary>
     private static void DrawReferenceLayoutRows(Setup setup, OutputDefinition output)
@@ -2792,16 +2928,16 @@ internal static partial class SetupParameterView
         // The map is laid out for one canvas size; a mismatch means every patch typed from it lands off.
         if (image.Width <= 0)
         {
-            FormInputs.AddHint("Not loaded yet — it shows once this output is open.");
+            FormInputs.AddHint("Not loaded yet â€” it shows once this output is open.");
         }
         else if (image.Width == output.ResolvedResolution.Width && image.Height == output.ResolvedResolution.Height)
         {
-            FormInputs.AddHint($"{image.Width}×{image.Height} px · matches the resolution");
+            FormInputs.AddHint($"{image.Width}Ã—{image.Height} px Â· matches the resolution");
         }
         else
         {
             FormInputs.ApplyIndent();
-            CustomComponents.StylizedText($"{image.Width}×{image.Height} px · resolution is {output.ResolvedResolution.Width}×{output.ResolvedResolution.Height}",
+            CustomComponents.StylizedText($"{image.Width}Ã—{image.Height} px Â· resolution is {output.ResolvedResolution.Width}Ã—{output.ResolvedResolution.Height}",
                                           Fonts.FontSmall, UiColors.StatusAttention);
             ImGui.SameLine(0, 6 * T3Ui.UiScaleFactor);
             if (ImGui.SmallButton("Use as Resolution"))
@@ -2814,7 +2950,7 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>
-    /// Every patch on the canvas as one row — name, top-left, size, rotation — so a venue's spec sheet can be
+    /// Every patch on the canvas as one row â€” name, top-left, size, rotation â€” so a venue's spec sheet can be
     /// typed in as it is printed. Clicking a name selects that patch; <paramref name="highlightedPatchId"/>
     /// is the row shown as current. Fitted and warped patches show their rect read-only, since their shape is
     /// decided elsewhere (the aspect rows, the corners on the canvas).
@@ -3048,7 +3184,7 @@ internal static partial class SetupParameterView
 
         var degrees = DegreesOfTurns(patch.QuarterTurns);
         var turnState = SingleValueEdit.Draw(ref degrees, cellSize,
-                                             -180, 180, clampMin: false, clampMax: false, scale: 1f, format: "{0:0}°");
+                                             -180, 180, clampMin: false, clampMax: false, scale: 1f, format: "{0:0}Â°");
         BeginFieldUndo(setup, turnState);
         if ((turnState & InputEditStateFlags.Modified) != 0)
             SetupActions.TurnPatch(output, patch, TurnsOfDegrees(degrees) - patch.QuarterTurns);
@@ -3083,7 +3219,7 @@ internal static partial class SetupParameterView
     private const float PatchHeaderPadding = 6f;
     private const float PatchRowGap = 2f;
     private const int PatchRowIconCount = 3;
-    private const string PatchTurnTooltipNotes = "Turns the patch around its centre, its shape and its picture together — for a display or LED panel mounted on its side.";
+    private const string PatchTurnTooltipNotes = "Turns the patch around its centre, its shape and its picture together â€” for a display or LED panel mounted on its side.";
     private static readonly string[] _patchColumnLabels = ["Name", "X", "Y", "Width", "Height", "Rotation"];
     private static readonly float[] _patchCellX = new float[5]; // screen x of the value cells in the list drawn now
     private static float _patchCellWidth;
@@ -3092,7 +3228,7 @@ internal static partial class SetupParameterView
 
     /// <summary>
     /// A plug: what this machine presents through. A display is read-only (the OS owns its name and mode); a
-    /// stream carries the settings its kind honours — the host asks the provider which those are, so a kind
+    /// stream carries the settings its kind honours â€” the host asks the provider which those are, so a kind
     /// that has no notion of frame rate or alpha simply doesn't offer them.
     /// </summary>
     /// <summary>
@@ -3119,13 +3255,13 @@ internal static partial class SetupParameterView
                               ? null
                               : Plugs.TryGetBoundOutput(setup, client.MachineConfig, Plugs.DisplayPlugId(displayIndex));
         FormInputs.AddHint(boundOutput == null ? "nothing bound" : $"presenting {SetupLabels.OutputLabel(boundOutput)}");
-        FormInputs.AddHint($"Display {displayIndex + 1}{(screen == null ? "" : $" · {screen.Name}")}");
+        FormInputs.AddHint($"Display {displayIndex + 1}{(screen == null ? "" : $" Â· {screen.Name}")}");
 
         FormInputs.AddVerticalSpace(6);
         FormInputs.AddSectionSubHeader("Render node");
         DrawInfoRow("Name", client.Name);
         DrawInfoRow("Address", client.Address);
-        DrawInfoRow("Status", client.IsDeployed ? $"{client.StatusText} · project deployed" : client.StatusText);
+        DrawInfoRow("Status", client.IsDeployed ? $"{client.StatusText} Â· project deployed" : client.StatusText);
         if (!string.IsNullOrEmpty(client.Group))
             DrawInfoRow("Group", client.Group);
     }
@@ -3192,7 +3328,7 @@ internal static partial class SetupParameterView
             resolution[0] = boundOutput.ResolvedResolution.Width;
             resolution[1] = boundOutput.ResolvedResolution.Height;
             var resolutionState = DrawIntsRow("Sends at (px)", resolution,
-                                              $"The canvas of \"{SetupLabels.OutputLabel(boundOutput)}\", the output bound here — changing it resizes that output.");
+                                              $"The canvas of \"{SetupLabels.OutputLabel(boundOutput)}\", the output bound here â€” changing it resizes that output.");
             BeginFieldUndo(setup, resolutionState);
             if ((resolutionState & InputEditStateFlags.Modified) != 0)
             {
@@ -3225,7 +3361,7 @@ internal static partial class SetupParameterView
             }
         }
 
-        FormInputs.AddHint(provider == null ? $"{stream.Kind} · package not loaded" : $"{stream.Kind} · {boundLabel}");
+        FormInputs.AddHint(provider == null ? $"{stream.Kind} Â· package not loaded" : $"{stream.Kind} Â· {boundLabel}");
 
         // A refused frame is otherwise invisible: the output looks bound and sending while receivers get nothing.
         if (OutputPresentation.TryGetStreamError(id, out var streamError))
@@ -3255,7 +3391,7 @@ internal static partial class SetupParameterView
             OutputContentResolver.TryGetPreviewContent(childId, out var frame);
             FormInputs.ApplyIndent();
             CustomComponents.StylizedText(frame is { IsDisposed: false }
-                                              ? $"mirrors the editor window, {frame.Description.Width}×{frame.Description.Height}"
+                                              ? $"mirrors the editor window, {frame.Description.Width}Ã—{frame.Description.Height}"
                                               : "mirrors the editor window",
                                           Fonts.FontSmall, UiColors.TextMuted);
             return;
@@ -3281,7 +3417,7 @@ internal static partial class SetupParameterView
             SetInputUndoable(instance, supplier.UpdateInput, update);
         }
 
-        // 0×0 means "whatever the output asks for", so the content follows the projector or display it is routed
+        // 0Ã—0 means "whatever the output asks for", so the content follows the projector or display it is routed
         // to; a set value pins it. The line underneath says what that resolves to right now.
         var requested = supplier.GetResolution(context);
         Span<int> resolution = [requested.Width, requested.Height];
@@ -3295,21 +3431,21 @@ internal static partial class SetupParameterView
         }
 
         FormInputs.AddHint(content is { IsDisposed: false }
-                               ? $"rendering {content.Description.Width}×{content.Description.Height}"
+                               ? $"rendering {content.Description.Width}Ã—{content.Description.Height}"
                                : "nothing rendered yet");
 
         // Two outputs of different sizes fed by one send: it renders once, so the second shows the first's size.
         if (OutputContentStats.TryGetSizeConflict(instance.SymbolChildId, out var rendered, out var other))
         {
             FormInputs.ApplyIndent();
-            CustomComponents.StylizedText($"⚠ also routed to an output of {other.Width}×{other.Height} — it shows {rendered.Width}×{rendered.Height}",
+            CustomComponents.StylizedText($"âš  also routed to an output of {other.Width}Ã—{other.Height} â€” it shows {rendered.Width}Ã—{rendered.Height}",
                                           Fonts.FontSmall, UiColors.StatusAttention);
         }
     }
 
     /// <summary>
     /// The laser counterpart of the content card: a [LaserCamera] has no pixels, so the card carries what
-    /// the send card does — freezing the content — plus where its frame is routed and how big it is.
+    /// the send card does â€” freezing the content â€” plus where its frame is routed and how big it is.
     /// </summary>
     private static void DrawLaserCameraCard(Setup setup, Guid childId)
     {
@@ -3328,7 +3464,7 @@ internal static partial class SetupParameterView
         // The point count changes every frame: a wrapped line would resize its card a frame late.
         DrawWrappedSmallTextStable(output == null
                                        ? "Drop it on a laser output to route it."
-                                       : $"Streams to {output.Name} · {LaserDriver.GetFrame(output).Count} points",
+                                       : $"Streams to {output.Name} Â· {LaserDriver.GetFrame(output).Count} points",
                                    UiColors.TextMuted, 1);
 
         if (instance is IStatusProvider { } status && status.GetStatusLevel() >= IStatusProvider.StatusLevel.Warning
@@ -3344,44 +3480,189 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        DrawLaserRenderSection(instance);
+        DrawLaserContentSection(setup, output, instance);
     }
 
+    /// <summary>Content-settings fan-out, same as <see cref="EditSafety"/>: the settings are created
+    /// on demand and edited as one undoable step.</summary>
+    private static void EditContent(Setup setup, string undoLabel, OutputDefinition primary,
+                                    Action<LaserContentSettings> edit)
+        => EditOutputs(setup, undoLabel, primary,
+                       output => edit(output.LaserContent ??= new LaserContentSettings()));
+
     /// <summary>
-    /// The content side of the MadLaser split: the output card owns device and safety, the routed
-    /// content op owns how the content becomes points. Surfaces the render knobs the routed op
-    /// declares - by input name, so [ImageToLaserPoints] and [LaserCamera] both work without type
-    /// coupling. Missing knobs are simply absent (each op lists what it has).
+    /// The content side of the output card: how the routed camera turns its scene into laser
+    /// points. These values belong to the output, not the camera, so two outputs that route the
+    /// same scene can draw it at different densities and brightness.
     /// </summary>
-    private static void DrawLaserRenderSection(Instance instance)
+    private static void DrawLaserContentSection(Setup setup, OutputDefinition? output, Instance instance)
     {
         PanelLayout.Space(PanelLayout.SpaceM);
-        PanelLayout.BeginSection("Laser Render",
-                                 "How this content turns into laser points - the per-source render settings. "
-                                 + "Everything device-side (scan rate, blanking, color calibration, safety) lives on the output's card.");
+        PanelLayout.BeginSection("Content",
+                                 "How this output turns its routed scene into laser points. The settings belong to "
+                                 + "the output, so the same camera can feed two lasers differently.");
 
-        var drewAny = false;
-        drewAny |= DrawRenderFloat(instance, "PointSpacing", "Point spacing", 0.5f, 64f, 0.25f,
-                                   "Working pixels between lit samples along a path - the density dial. Lower = more points (denser, brighter, heavier); higher = fewer points (lighter on the scanner budget).");
-        drewAny |= DrawRenderInt(instance, "DotDwellPoints", "Dot dwell points", 0, 64,
-                                 "Samples held on isolated dots - their point intensity. More = brighter beams that stay put.");
-        drewAny |= DrawRenderInt(instance, "EndRepeat", "End repeat", 0, 16,
-                                 "Extra samples held at each shape's end position, so the scanner settles on the real endpoint instead of rounding it off. A dot's dwell grows with it too.");
-        drewAny |= DrawRenderFloat(instance, "InFade", "In fade", 0f, 1f, 0.01f,
-                                   "Ramps each shape's first samples up from this dim level to full: the scanner is still accelerating at a path's start, which otherwise blooms the start point. 0 = off.");
-        drewAny |= DrawRenderFloat(instance, "OutFade", "Out fade", 0f, 1f, 0.01f,
-                                   "Ramps the end-repeat samples down, so finishing a shape doesn't leave a bright pause dot of its own. 0 = repeats hold at full brightness.");
-        if (DrawRenderFloat(instance, "PathMinLength", "Path min length %", 0f, 100f, 0.5f,
-                            "Drops shapes shorter than this percentage of the working image's larger dimension - noise specks that would cost a blank jump each. 0 keeps everything."))
+        if (output == null)
         {
-            DrawRenderFloat(instance, "PathMaxLength", "Path max length %", 0f, 2000f, 5f,
-                            "Drops shapes longer than this percentage of the working image's larger dimension - runaway background strokes. 0 keeps everything.");
-            drewAny = true;
+            FormInputs.AddHint("Route this camera to a laser output to edit how it is drawn.");
+            PanelLayout.EndSection();
+            return;
         }
 
-        if (!drewAny)
-            FormInputs.AddHint("This content op has no render knobs - its parameters live on the op in the graph.");
+        var settings = output.LaserContent ?? LaserContentRegistry.DefaultContent;
 
+        var cullNames = new[] { "Hide back edges", "All edges (x-ray)", "Cull front edges" };
+        var cullName = cullNames[Math.Clamp(settings.CullMode, 0, cullNames.Length - 1)];
+        if (FormInputs.AddDropdown(ref cullName, cullNames, "Cull",
+                                   "Which mesh edges the wireframe skips. Hide back draws a solid object; all "
+                                   + "edges is an x-ray; cull front keeps only the far side of the surface."))
+        {
+            var mode = Array.IndexOf(cullNames, cullName);
+            EditContent(setup, "Laser content culling", output, c => c.CullMode = mode);
+        }
+
+        var crease = settings.CreaseAngle;
+        if (FormInputs.AddFloat("Crease", ref crease, 0f, 180f, 0.5f, clampMin: true, clampMax: true,
+                                tooltip: "Minimum fold angle between two faces for their shared edge to be drawn. "
+                                         + "Low values draw every fold; high values sketch only the folds and the silhouette."))
+        {
+            EditContent(setup, "Laser content crease", output, c => c.CreaseAngle = crease);
+        }
+
+        var dwell = settings.DotDwellPoints;
+        if (FormInputs.AddInt("Dot dwell", ref dwell, 1, 64,
+                              tooltip: "Samples held per isolated dot: the dot's brightness. More = brighter, "
+                                       + "heavier frame."))
+        {
+            EditContent(setup, "Laser content dot dwell", output, c => c.DotDwellPoints = dwell);
+        }
+
+        var edgeStep = settings.MaxEdgeStep;
+        if (FormInputs.AddFloat("Edge density", ref edgeStep, 1f, 20000f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Largest gap in working pixels a wireframe edge is resampled at. Lower = "
+                                         + "denser, smoother lines; higher = a lighter frame."))
+        {
+            EditContent(setup, "Laser content edge density", output, c => c.MaxEdgeStep = edgeStep);
+        }
+
+        var targetPoints = settings.TargetPointCount;
+        if (FormInputs.AddInt("Target points", ref targetPoints, 0, 4000,
+                              tooltip: "Desired lit samples per frame (0 = off). The drawing speed is derived from "
+                                       + "this count, so density follows the scan budget instead of a fixed step."))
+        {
+            EditContent(setup, "Laser content target points", output, c => c.TargetPointCount = targetPoints);
+        }
+
+        var endpointRepeats = settings.EndpointRepeatPoints;
+        if (FormInputs.AddInt("End repeats", ref endpointRepeats, 0, 32,
+                              tooltip: "Lit repeats of a path's first and last sample (0 = off): the scanners settle "
+                                       + "where a stroke starts and stops instead of fading in or stopping short. "
+                                       + "Closed paths are skipped - their seam is already a shared sample."))
+        {
+            EditContent(setup, "Laser content endpoint repeats", output, c => c.EndpointRepeatPoints = endpointRepeats);
+        }
+
+        var pathBlanks = settings.PathBlanks;
+        if (FormInputs.AddInt("Exit blanks", ref pathBlanks, 0, 32,
+                              tooltip: "Blank samples appended after every path (0 = off). Jump blanking still applies; "
+                                       + "this makes a path end explicitly dark even when the next path is close. "
+                                       + "Closed paths are skipped."))
+        {
+            EditContent(setup, "Laser content path blanks", output, c => c.PathBlanks = pathBlanks);
+        }
+
+        var smooth = settings.SmoothAmount;
+        if (FormInputs.AddInt("Smooth", ref smooth, 0, 8,
+                              tooltip: "Geometry smoothing passes per path (0 = off). Endpoints stay put; corners "
+                                       + "soften with every pass, so keep this low on faceted content."))
+        {
+            EditContent(setup, "Laser content smoothing", output, c => c.SmoothAmount = smooth);
+        }
+
+        var simplify = settings.SimplifyTolerance;
+        if (FormInputs.AddFloat("Simplify", ref simplify, 0f, 1000f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Simplification tolerance in ILDA units (0 = off): samples closer than this to "
+                                         + "the line through their neighbours are dropped before resampling."))
+        {
+            EditContent(setup, "Laser content simplification", output, c => c.SimplifyTolerance = simplify);
+        }
+
+        var minPath = settings.MinPathLength;
+        if (FormInputs.AddFloat("Min path", ref minPath, 0f, 32767f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Shortest path to keep in ILDA units (0 = keep every path). Shorter runs are "
+                                         + "noise specks - stray dots the eye reads as dirt."))
+        {
+            EditContent(setup, "Laser content minimum path", output, c => c.MinPathLength = minPath);
+        }
+
+        var maxPath = settings.MaxPathLength;
+        if (FormInputs.AddFloat("Max path", ref maxPath, 0f, 32767f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Longest path to keep in ILDA units (0 = no limit). Long runs that leave the "
+                                         + "field or wander are dropped as one path."))
+        {
+            EditContent(setup, "Laser content maximum path", output, c => c.MaxPathLength = maxPath);
+        }
+
+        var maxPaths = settings.MaxPathCount;
+        if (FormInputs.AddInt("Max paths", ref maxPaths, 0, 4096,
+                              tooltip: "Most lit paths per frame (0 = no limit): the frame budget. The length filter "
+                                       + "runs first, then the surviving paths are ranked."))
+        {
+            EditContent(setup, "Laser content maximum paths", output, c => c.MaxPathCount = maxPaths);
+        }
+
+        var limitNames = new[] { "Keep longest", "Keep shortest" };
+        var limitName = limitNames[Math.Clamp(settings.PathLimitMode, 0, 1)];
+        if (FormInputs.AddDropdown(ref limitName, limitNames, "Path limit",
+                                   "Which paths survive the path budget: the longest (keep the big drawing) or the "
+                                   + "shortest (drop the big strokes, keep the detail)."))
+        {
+            var mode = Array.IndexOf(limitNames, limitName);
+            EditContent(setup, "Laser content path limit", output, c => c.PathLimitMode = mode);
+        }
+
+        var minPoints = settings.MinPathPoints;
+        if (FormInputs.AddInt("Min points", ref minPoints, 0, 64,
+                              tooltip: "Minimum samples in every path (0 = off): short dashes are resampled up to it "
+                                       + "so the scanner cannot rush through them and draw them dim."))
+        {
+            EditContent(setup, "Laser content minimum points", output, c => c.MinPathPoints = minPoints);
+        }
+
+        var fadeIn = settings.PathFadeInPoints;
+        if (FormInputs.AddInt("Fade in", ref fadeIn, 0, 32,
+                              tooltip: "Samples over which a path ramps up to full intensity (0 = off): the soft start "
+                                       + "of a moving laser pen instead of a hard pop."))
+        {
+            EditContent(setup, "Laser content fade in", output, c => c.PathFadeInPoints = fadeIn);
+        }
+
+        var fadeOut = settings.PathFadeOutPoints;
+        if (FormInputs.AddInt("Fade out", ref fadeOut, 0, 32,
+                              tooltip: "Samples over which a path ramps down before it ends (0 = off)."))
+        {
+            EditContent(setup, "Laser content fade out", output, c => c.PathFadeOutPoints = fadeOut);
+        }
+
+        var depthLift = settings.DepthLiftCapture;
+        if (FormInputs.AddCheckBox("Depth lift", ref depthLift,
+                                   "Second render pass for content the vertex capture cannot see: raymarched "
+                                   + "fields, volumes and other raster-only draws become dots."))
+        {
+            EditContent(setup, "Laser content depth lift", output, c => c.DepthLiftCapture = depthLift);
+        }
+
+        var occlude = settings.OccludeWithDepth;
+        if (FormInputs.AddCheckBox("Occlude behind geometry", ref occlude,
+                                   "Hide line and dot samples that sit behind scene geometry, so a mesh blocks "
+                                   + "the content behind it like the viewport does. Uses the same offscreen "
+                                   + "depth pass; costs one extra scene render per frame."))
+        {
+            EditContent(setup, "Laser content occlusion", output, c => c.OccludeWithDepth = occlude);
+        }
+
+        FormInputs.AddHint("Vectorize detail, depth-lift resolution and occlusion detail are stored with the "
+                           + "output; the essentials are above.");
         PanelLayout.EndSection();
     }
 
@@ -3411,6 +3692,52 @@ internal static partial class SetupParameterView
             SetInputUndoable(instance, slot, v);
 
         return true;
+    }
+
+    private static bool DrawRenderBool(Instance instance, string inputName, string label,
+                                       string tooltip, bool flushLeft = false)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<bool> value)
+            return false;
+
+        var v = value.Value;
+        if (FormInputs.AddCheckBox(label, ref v, tooltip, isFlushLeft: flushLeft))
+            SetInputUndoable(instance, slot, v);
+
+        return true;
+    }
+
+    /// <summary>A named-dropdown row for an int input backed by a MappedType enum: index picked by
+    /// name, the int value written back through the same by-name path as the other render knobs.</summary>
+    private static void DrawRenderDropdown(Instance instance, string inputName, string label,
+                                           string[] names, string tooltip)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<int> value)
+            return;
+
+        var name = names[Math.Clamp(value.Value, 0, names.Length - 1)];
+        if (FormInputs.AddDropdown(ref name, names, label, tooltip))
+            SetInputUndoable(instance, slot, Array.IndexOf(names, name));
+    }
+
+    private static bool? GetRenderBool(Instance instance, string inputName)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<bool> value)
+            return null;
+
+        return value.Value;
+    }
+
+    private static int? GetRenderInt(Instance instance, string inputName)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<int> value)
+            return null;
+
+        return value.Value;
     }
 
     /// <summary>Finds an instance input slot by its definition name (the parameter-panel name).</summary>
@@ -3469,7 +3796,7 @@ internal static partial class SetupParameterView
         var widthUv = MathF.Max(uv.Z - uv.X, SurfaceGeometry.MinSliceSize);
         var heightUv = MathF.Max(uv.W - uv.Y, SurfaceGeometry.MinSliceSize);
 
-        // A slice is a fraction of its source, shown in whichever unit is selected — pixels of that source
+        // A slice is a fraction of its source, shown in whichever unit is selected â€” pixels of that source
         // while cutting an atlas, ratios when the source's size is not the point.
         DrawUnitSwitch();
 
@@ -3511,7 +3838,7 @@ internal static partial class SetupParameterView
         DrawPatchRows(setup, output, patch);
         DrawCardDivider();
 
-        // Its siblings on the same canvas, with this one current — a venue's patches are placed as a set.
+        // Its siblings on the same canvas, with this one current â€” a venue's patches are placed as a set.
         DrawPatchTable(setup, output, patch.Id);
     }
 
@@ -3519,7 +3846,7 @@ internal static partial class SetupParameterView
     {
         var slice = setup.FindSlice(patch.SliceId);
         FormInputs.AddHint(slice == null
-                               ? "Nothing routed yet — drop a slice or content onto this patch."
+                               ? "Nothing routed yet â€” drop a slice or content onto this patch."
                                : $"Shows {SetupLabels.SliceLabel(setup, slice)} on {SetupLabels.OutputLabel(output)}");
 
         DrawPatchScaleRows(setup, output, patch);
@@ -3532,7 +3859,7 @@ internal static partial class SetupParameterView
         var isAxisAligned = MathF.Abs(quad[0].Y - quad[1].Y) < aligned && MathF.Abs(quad[2].Y - quad[3].Y) < aligned
                             && MathF.Abs(quad[0].X - quad[3].X) < aligned && MathF.Abs(quad[1].X - quad[2].X) < aligned;
         if (!isAxisAligned)
-            FormInputs.AddHint("Warped quad — its corners are on the output canvas; its row in the list below moves and scales its bounds.");
+            FormInputs.AddHint("Warped quad â€” its corners are on the output canvas; its row in the list below moves and scales its bounds.");
     }
 
     /// <summary>
@@ -3598,13 +3925,13 @@ internal static partial class SetupParameterView
         {
             _fittedLabelWidth = width;
             _fittedLabelHeight = height;
-            _fittedLabel = $"{width} × {height} px on the canvas, centred";
+            _fittedLabel = $"{width} Ã— {height} px on the canvas, centred";
         }
 
         return _fittedLabel;
     }
 
-    /// <summary>Clockwise quarter turns → the counter-clockwise angle the field shows, folded into -90..180.</summary>
+    /// <summary>Clockwise quarter turns â†’ the counter-clockwise angle the field shows, folded into -90..180.</summary>
     private static float DegreesOfTurns(int quarterTurns) => OutputDefinition.Patch.NormalizeTurns(quarterTurns) switch
                                                                  {
                                                                      1 => -90f,
@@ -3613,7 +3940,7 @@ internal static partial class SetupParameterView
                                                                      _ => 0f,
                                                                  };
 
-    /// <summary>Any angle → the nearest clockwise quarter-turn count.</summary>
+    /// <summary>Any angle â†’ the nearest clockwise quarter-turn count.</summary>
     private static int TurnsOfDegrees(float degrees)
     {
         var counterClockwiseQuarters = (int)MathF.Round(degrees / 90f);
@@ -3639,8 +3966,8 @@ internal static partial class SetupParameterView
             SetupUndo.RunUndoable("Pick reference image", setup, () => image.FilePath = path);
 
         FormInputs.AddHint(image.Width > 0
-                               ? $"{image.Width}×{image.Height} px · double-click its card on the Board to trace and straighten"
-                               : "No image loaded yet — pick one above, or drop a photo onto the Board.");
+                               ? $"{image.Width}Ã—{image.Height} px Â· double-click its card on the Board to trace and straighten"
+                               : "No image loaded yet â€” pick one above, or drop a photo onto the Board.");
 
         var locked = image.IsLocked;
         if (FormInputs.AddCheckBox("Locked", ref locked, "A backdrop: drawn beneath every card, never picked, grabbed or fenced."))
@@ -3679,7 +4006,7 @@ internal static partial class SetupParameterView
             if (image.HasCrop)
             {
                 FormInputs.ApplyIndent();
-                CustomComponents.StylizedText($"Cropped to {visiblePixels.X:0}×{visiblePixels.Y:0} of {image.Width}×{image.Height} px",
+                CustomComponents.StylizedText($"Cropped to {visiblePixels.X:0}Ã—{visiblePixels.Y:0} of {image.Width}Ã—{image.Height} px",
                                               Fonts.FontSmall, UiColors.TextMuted);
                 ImGui.SameLine();
                 if (ImGui.SmallButton("Reset Crop"))
@@ -3705,7 +4032,7 @@ internal static partial class SetupParameterView
         }
         else
         {
-            FormInputs.AddHint("No scale yet — type the size above, or Set Scale in the card's menu draws a line over a known length.");
+            FormInputs.AddHint("No scale yet â€” type the size above, or Set Scale in the card's menu draws a line over a known length.");
         }
     }
 
@@ -3734,7 +4061,7 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>
-    /// Row of drag-edit float fields sharing one label — hairline gaps and a rounded frame so the
+    /// Row of drag-edit float fields sharing one label â€” hairline gaps and a rounded frame so the
     /// components read as a single control. Width and label column follow <see cref="FormInputs"/>.
     /// </summary>
     /// <param name="fadedValueIndex">A value drawn faded, like a field at its default: one that merely repeats another.</param>
@@ -3877,7 +4204,7 @@ internal static partial class SetupParameterView
     /// Snapshot-based undo for the card's continuous drag-fields. Call Begin right after the widget with its
     /// state flags and BEFORE applying the Modified value; call Commit after applying. The pre-edit setup is
     /// captured on the gesture's first event and committed as one undo step + a single save when the edit
-    /// finishes — a whole drag (or typed entry) is one step, with no file writes while dragging.
+    /// finishes â€” a whole drag (or typed entry) is one step, with no file writes while dragging.
     /// </summary>
     internal static void BeginFieldUndo(Setup setup, InputEditStateFlags state)
     {
@@ -3926,7 +4253,7 @@ internal static partial class SetupParameterView
 
     /// <summary>
     /// "Set measured dimensions": states the surface's real size without touching its corner pins. Used after
-    /// the rect is already aligned on the wall — you're correcting the measurement, not moving the projection.
+    /// the rect is already aligned on the wall â€” you're correcting the measurement, not moving the projection.
     /// The declared size drives the calibration raster's density and the straighten hypothesis.
     /// </summary>
     private static void DrawMeasuredSizePopup(Setup setup, Surface surface)
@@ -3939,11 +4266,11 @@ internal static partial class SetupParameterView
         ImGui.TextUnformatted("Set measured dimensions");
         ImGui.PopFont();
 
-        CustomComponents.StylizedText("The projection stays put — this only records\nhow big the surface really is.",
+        CustomComponents.StylizedText("The projection stays put â€” this only records\nhow big the surface really is.",
                                       Fonts.FontSmall, UiColors.TextMuted);
 
         Span<float> measured = [_measuredEdit.X, _measuredEdit.Y];
-        DrawFloatsRow("Width × Height (m)", measured);
+        DrawFloatsRow("Width Ã— Height (m)", measured);
         _measuredEdit = new Vector2(measured[0], measured[1]);
 
         FormInputs.AddVerticalSpace(4);
@@ -4119,7 +4446,7 @@ internal static partial class SetupParameterView
                                        isThrowRatio
                                            ? "The zoom's range as throw ratios, wide and tele: throw distance over picture width, as spec sheets give it. 1.5 throws a 2 m wide picture from 3 m. Equal values for a fixed lens."
                                            : "The zoom's range as vertical fields of view in degrees, wide and tele. Equal values for a fixed lens.",
-                                       speed: isThrowRatio ? 0.005f : 0.1f, format: isThrowRatio ? "{0:0.00}" : "{0:0.#}°",
+                                       speed: isThrowRatio ? 0.005f : 0.1f, format: isThrowRatio ? "{0:0.00}" : "{0:0.#}Â°",
                                        fadedValueIndex: isFixedLens ? 1 : -1,
                                        min: isThrowRatio ? 0.1f : 1f, max: isThrowRatio ? 3f : 60f, clampMin: true);
         BeginFieldUndo(setup, rangeState);
@@ -4169,3 +4496,4 @@ internal static partial class SetupParameterView
     private static readonly OutputDefinition.ProjectorCamera _defaultCamera = new();
 
 }
+

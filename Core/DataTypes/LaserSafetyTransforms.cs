@@ -35,9 +35,9 @@ public static class LaserSafetyTransforms
     /// <summary>Largest per-channel color time shift, in points (about 1 ms at 30 kpps).</summary>
     public const int MaxColorShiftPoints = 32;
 
-    /// <summary>Hard cap on list growth from jump subdivision, so a tiny MaxStepPerPoint
-    /// against full-field jumps cannot balloon memory. Real points are never dropped,
-    /// only subdivision points stop being inserted.</summary>
+    /// <summary>Cap on list growth from jump subdivision, so a tiny MaxStepPerPoint against
+    /// full-field jumps cannot balloon memory. Original points are never dropped; only inserted
+    /// subdivision samples stop after this count.</summary>
     private const int MaxTotalPoints = 131072;
 
     /// <summary>
@@ -118,6 +118,82 @@ public static class LaserSafetyTransforms
         /// zone clamp's coordinate space so clamps, masks and the out-of-bounds audit keep their
         /// guarantees after the flip.</summary>
         public bool FlipX, FlipY;
+
+        /// <summary>Per-output gamma tables, so two outputs with different calibration do not
+        /// rebuild the same 65k-entry tables on every frame.</summary>
+        internal GammaLutCache? GammaLuts;
+
+        /// <summary>Stable hash of every safety input that affects the point stream. The stream door
+        /// uses it to verify that a caller's "safety already applied" claim refers to this exact
+        /// configuration instead of trusting a bare flag.</summary>
+        public readonly ulong ComputeFingerprint()
+        {
+            var hash = 14695981039346656037UL;
+            Mix(ref hash, BeamEnable);
+            Mix(ref hash, ZoneCenterX);
+            Mix(ref hash, ZoneCenterY);
+            Mix(ref hash, ZoneHalfWidth);
+            Mix(ref hash, ZoneHalfHeight);
+            Mix(ref hash, MaxStepPerPoint);
+            Mix(ref hash, MaxStaticPoints);
+            Mix(ref hash, StaticDistance);
+            Mix(ref hash, MaxBrightness);
+            Mix(ref hash, ColorGainR);
+            Mix(ref hash, ColorGainG);
+            Mix(ref hash, ColorGainB);
+            Mix(ref hash, ColorMinR);
+            Mix(ref hash, ColorMinG);
+            Mix(ref hash, ColorMinB);
+            Mix(ref hash, ColorGammaR);
+            Mix(ref hash, ColorGammaG);
+            Mix(ref hash, ColorGammaB);
+            Mix(ref hash, TtlMode);
+            Mix(ref hash, MaxStaticIntensity);
+            Mix(ref hash, ColorShiftR);
+            Mix(ref hash, ColorShiftG);
+            Mix(ref hash, ColorShiftB);
+            Mix(ref hash, FlipX);
+            Mix(ref hash, FlipY);
+            Mix(ref hash, MaskCount);
+
+            if (MaskCorners != null)
+            {
+                for (var i = 0; i < MaskCount * 8 && i < MaskCorners.Length; i++)
+                    Mix(ref hash, MaskCorners[i]);
+            }
+
+            if (MaskAllowOnlyInside != null)
+            {
+                for (var i = 0; i < MaskCount && i < MaskAllowOnlyInside.Length; i++)
+                    Mix(ref hash, MaskAllowOnlyInside[i]);
+            }
+
+            if (MaskLevels != null)
+            {
+                for (var i = 0; i < MaskCount && i < MaskLevels.Length; i++)
+                    Mix(ref hash, MaskLevels[i]);
+            }
+
+            return hash;
+        }
+
+        private static void Mix(ref ulong hash, float value)
+        {
+            hash ^= BitConverter.SingleToUInt32Bits(value);
+            hash *= 1099511628211UL;
+        }
+
+        private static void Mix(ref ulong hash, int value)
+        {
+            hash ^= (uint)value;
+            hash *= 1099511628211UL;
+        }
+
+        private static void Mix(ref ulong hash, bool value)
+        {
+            hash ^= value ? 1UL : 0UL;
+            hash *= 1099511628211UL;
+        }
 
         public static Config Default => new()
         {
@@ -370,7 +446,7 @@ public static class LaserSafetyTransforms
                 var insideAnyAllow = false;
                 for (var m = 0; m < maskCount && !insideAnyAllow; m++)
                 {
-                    if (allowOnly != null && allowOnly[m] && InsideQuad(p.X, p.Y, corners, m))
+                    if (allowOnly != null && m < allowOnly.Length && allowOnly[m] && InsideQuad(p.X, p.Y, corners, m))
                         insideAnyAllow = true;
                 }
 
@@ -389,13 +465,13 @@ public static class LaserSafetyTransforms
                 }
             }
 
-            if (!masked)
+            if (!masked || level >= 1f)
                 continue;
 
-            if (level > 0f && level < 1f)
+            if (level > 0f)
             {
                 // Attenuating mask: the beam stays on inside the mask but dimmed - the
-                // reduced-level audience-scanning case. Level 1 means blank.
+                // reduced-level audience-scanning case. Level 0 blanks; level 1 changes nothing.
                 points[i] = new LaserPoint(p.X, p.Y,
                                            (int)(p.R * level), (int)(p.G * level), (int)(p.B * level),
                                            (int)(p.I * level));
@@ -627,12 +703,12 @@ public static class LaserSafetyTransforms
     /// <summary>
     /// Moves each diode's color along the point stream by its own number of points, so diodes
     /// that react slower or faster than the others line up with the beam position. The frame is
-    /// not treated as a loop and colors shifted past either end are dropped. Only lit points
-    /// take part: a blanked point stays dark and the intensity gate never changes, so the mask,
-    /// dwell and brightness stages that run afterwards see the final colors and keep their
-    /// guarantees. A lit point whose colors all shift away goes dark instead of lingering
-    /// at I &gt; 0 on projectors that read the intensity channel. Default shifts leave the frame
-    /// untouched.
+    /// treated as the loop the DAC plays: a delay past either end wraps to the other side, so the
+    /// seam does not go dark for the length of the delay. Only lit points take part: a blanked
+    /// point stays dark and the intensity gate never changes, so the mask, dwell and brightness
+    /// stages that run afterwards see the final colors and keep their guarantees. A lit point
+    /// whose colors all wrap onto blanked samples goes dark instead of lingering at I &gt; 0 on
+    /// projectors that read the intensity channel. Default shifts leave the frame untouched.
     /// </summary>
     public static void ApplyColorTimeShift(List<LaserPoint> points, in Config config)
     {
@@ -645,6 +721,7 @@ public static class LaserSafetyTransforms
 
         var count = points.Count;
         var original = ArrayPool<int>.Shared.Rent(count * 3);
+        var lit = ArrayPool<byte>.Shared.Rent(count);
         try
         {
             for (var i = 0; i < count; i++)
@@ -653,6 +730,7 @@ public static class LaserSafetyTransforms
                 original[i * 3] = Math.Max(p.R, 0);
                 original[i * 3 + 1] = Math.Max(p.G, 0);
                 original[i * 3 + 2] = Math.Max(p.B, 0);
+                lit[i] = (byte)(p.I > 0 ? 1 : 0);
             }
 
             for (var i = 0; i < count; i++)
@@ -662,9 +740,9 @@ public static class LaserSafetyTransforms
                     continue;
 
                 var hadColor = original[i * 3] != 0 || original[i * 3 + 1] != 0 || original[i * 3 + 2] != 0;
-                var r = ShiftedChannel(original, count, 0, i - shiftR);
-                var g = ShiftedChannel(original, count, 1, i - shiftG);
-                var b = ShiftedChannel(original, count, 2, i - shiftB);
+                var r = ShiftedChannel(original, lit, count, 0, i - shiftR, original[i * 3]);
+                var g = ShiftedChannel(original, lit, count, 1, i - shiftG, original[i * 3 + 1]);
+                var b = ShiftedChannel(original, lit, count, 2, i - shiftB, original[i * 3 + 2]);
                 if (r == original[i * 3] && g == original[i * 3 + 1] && b == original[i * 3 + 2])
                     continue;
 
@@ -676,11 +754,27 @@ public static class LaserSafetyTransforms
         finally
         {
             ArrayPool<int>.Shared.Return(original);
+            ArrayPool<byte>.Shared.Return(lit);
         }
     }
 
-    private static int ShiftedChannel(int[] original, int count, int channel, int sourceIndex)
-        => (uint)sourceIndex < (uint)count ? original[sourceIndex * 3 + channel] : 0;
+    private static int ShiftedChannel(int[] original, byte[] lit, int count, int channel, int sourceIndex, int ownValue)
+    {
+        // The DAC loops the frame, so a delay that runs past either end wraps to the other side.
+        // Dropping those samples instead would darken the first `shift` lit samples of every
+        // frame - a gap exactly where the seam rotation worked to make the loop continuous.
+        if (count <= 0)
+            return 0;
+
+        var index = sourceIndex % count;
+        if (index < 0)
+            index += count;
+
+        // A delay only has meaning between lit samples: wrapping onto blank travel (or an
+        // isolated dot whose neighbours are all blank) keeps the point's own color, so the
+        // first and last samples of a stroke do not lose their light.
+        return lit[index] != 0 ? original[index * 3 + channel] : ownValue;
+    }
 
     /// <summary>
     /// Per-channel projector calibration: gains shape each diode's level, minimums cut a diode
@@ -727,12 +821,11 @@ public static class LaserSafetyTransforms
         var minG = safeConfig.ColorMinG * ColorMax;
         var minB = safeConfig.ColorMinB * ColorMax;
 
-        // Gamma lookup tables, rebuilt lazily when the exponent changes (a calibration edit, not a
-        // per-frame event). Captured by reference outside the rebuild lock; a rebuild mid-frame at
-        // worst mixes old and new tables for one frame - a calibration change, not a safety stage.
-        var lutR = GetGammaLut(gammaR, ref _gammaLutR, ref _gammaLutBitsR);
-        var lutG = GetGammaLut(gammaG, ref _gammaLutG, ref _gammaLutBitsG);
-        var lutB = GetGammaLut(gammaB, ref _gammaLutB, ref _gammaLutBitsB);
+        // Gamma lookup tables live on the output's safety settings. A process-wide per-channel
+        // cache made two outputs with different calibration rebuild each other's tables every
+        // frame; direct Config callers fall back to one shared cache.
+        var luts = safeConfig.GammaLuts ?? SharedGammaLuts;
+        luts.GetAll(gammaR, gammaG, gammaB, out var lutR, out var lutG, out var lutB);
 
         for (var i = 0; i < points.Count; i++)
         {
@@ -773,38 +866,57 @@ public static class LaserSafetyTransforms
         }
     }
 
-    private static readonly object GammaLutLock = new();
-    private static ushort[] _gammaLutR = EmptyGammaLut();
-    private static ushort[] _gammaLutG = EmptyGammaLut();
-    private static ushort[] _gammaLutB = EmptyGammaLut();
-    private static float _gammaLutBitsR, _gammaLutBitsG, _gammaLutBitsB;
-
-    private static ushort[] EmptyGammaLut() => new ushort[ColorMax + 1];
+    private static readonly GammaLutCache SharedGammaLuts = new();
 
     /// <summary>
-    /// Returns the LUT for <paramref name="gamma"/> (out = in^(1/gamma)), rebuilding the cached
-    /// table when the exponent changed. LUT indices cover 0..65535 so lookup replaces Math.Pow
-    /// in the per-point path; exponent quantized to 1/1000 so slider noise does not rebuild.
+    /// One output's three gamma tables (out = in^(1/gamma)), rebuilt only when that channel's
+    /// exponent changes. LUT lookup replaces Math.Pow in the per-point path; the exponent is
+    /// quantized to 1/1000 so slider noise does not rebuild.
     /// </summary>
-    private static ushort[] GetGammaLut(float gamma, ref ushort[] cache, ref float cacheBits)
+    internal sealed class GammaLutCache
     {
-        var quantized = MathF.Round(gamma * 1000f) / 1000f;
-        lock (GammaLutLock)
-        {
-            if (cacheBits == quantized)
-                return cache;
+        private readonly ushort[] _lutsR = EmptyGammaLut();
+        private readonly ushort[] _lutsG = EmptyGammaLut();
+        private readonly ushort[] _lutsB = EmptyGammaLut();
+        private readonly float[] _builtBits = [float.NaN, float.NaN, float.NaN];
+        private readonly object _lock = new();
 
-            var lut = new ushort[ColorMax + 1];
+        public void GetAll(float gammaR, float gammaG, float gammaB,
+                           out ushort[] lutR, out ushort[] lutG, out ushort[] lutB)
+        {
+            lock (_lock)
+            {
+                lutR = GetLocked(gammaR, 0);
+                lutG = GetLocked(gammaG, 1);
+                lutB = GetLocked(gammaB, 2);
+            }
+        }
+
+        private ushort[] GetLocked(float gamma, int channel)
+        {
+            var quantized = MathF.Round(gamma * 1000f) / 1000f;
+            if (_builtBits[channel] == quantized)
+                return Lut(channel);
+
+            var lut = Lut(channel);
             var exponent = 1f / Math.Clamp(quantized, 0.1f, 8f);
             for (var v = 0; v <= ColorMax; v++)
             {
                 lut[v] = (ushort)Math.Clamp((int)MathF.Round(MathF.Pow(v / (float)ColorMax, exponent) * ColorMax), 0, ColorMax);
             }
 
-            cache = lut;
-            cacheBits = quantized;
+            _builtBits[channel] = quantized;
             return lut;
         }
+
+        private ushort[] Lut(int channel) => channel switch
+        {
+            0 => _lutsR,
+            1 => _lutsG,
+            _ => _lutsB,
+        };
+
+        private static ushort[] EmptyGammaLut() => new ushort[ColorMax + 1];
     }
 
     /// <summary>

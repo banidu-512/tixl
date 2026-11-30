@@ -1,4 +1,4 @@
-﻿{
+{
   "FormatVersion": 3,
   "Id": "b2c3d4e5-f6a7-8901-abcd-ef1234567890"/*PONKInput*/,
   "Description": "Receives laser frames from any PONK-compliant sender (e.g. MadMapper) over UDP.\n\nA background listener binds to Port (default 5583) and joins the default multicast group 239.255.10.24; unicast packets to the same port are also received. Chunked frames are reassembled, checksummed, decoded in both mandatory formats (XY_F32_RGB_U8 and XY_U16_RGB) and republished as StructuredList<LaserPoint> in TiXL's ILDA-style 16-bit range.\n\nUse Min/Max X/Y to zoom into a sub-rectangle of the laser frame.",
@@ -20,7 +20,6 @@
       },
       "Description": "Starts/stops the UDP listener. The thread auto-restarts if it dies from a socket error."
     },
-    
     {
       "InputId": "f1e2d3c4-b5a6-7890-abcd-ef1234567803"/*Port*/,
       "Position": {

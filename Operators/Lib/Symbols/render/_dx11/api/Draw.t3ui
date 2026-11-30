@@ -38,6 +38,13 @@
         "X": 0.0,
         "Y": 150.0
       }
+    },
+    {
+      "InputId": "f68fafbc-fe56-4987-9dcb-bd3260d5c1af"/*CapturePointSize*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 300.0
+      }
     }
   ],
   "SymbolChildUis": [],

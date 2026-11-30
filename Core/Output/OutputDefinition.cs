@@ -398,6 +398,13 @@ public sealed class OutputDefinition
     public LaserProcessingSettings? LaserProcessing;
 
     /// <summary>
+    /// How the routed content turns into laser points (dwell, edge density, crease, culling,
+    /// depth lift, vectorization). Null on older setups; the camera falls back to
+    /// <see cref="LaserContentSettings"/> defaults.
+    /// </summary>
+    public LaserContentSettings? LaserContent;
+
+    /// <summary>
     /// <summary>
     /// The physical laser projector this output is aimed at, from the shipped model database ("Kvant ATOM XR 30 2.0").
     /// The same thinking as the projector side's <see cref="ProjectorCamera.ModelName"/>: picking a model names the
@@ -523,6 +530,12 @@ public sealed class OutputDefinition
             LaserProcessing.WriteToJson(writer);
         }
 
+        if (LaserContent != null)
+        {
+            writer.WritePropertyName("LaserContent");
+            LaserContent.WriteToJson(writer);
+        }
+
         if (BoardPlacement != null)
         {
             writer.WritePropertyName("BoardPlacement");
@@ -570,6 +583,9 @@ public sealed class OutputDefinition
 
         if (token["LaserProcessing"] is JObject processingToken)
             output.LaserProcessing = LaserProcessingSettings.ReadFromJson(processingToken);
+
+        if (token["LaserContent"] is JObject contentToken)
+            output.LaserContent = LaserContentSettings.ReadFromJson(contentToken);
 
         if (token["BoardPlacement"] is JObject placement)
             output.BoardPlacement = BoardPlacement.ReadFromJson(placement);

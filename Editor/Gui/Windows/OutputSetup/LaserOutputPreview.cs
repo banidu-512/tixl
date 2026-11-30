@@ -30,7 +30,10 @@ internal static class LaserOutputPreview
     /// a frame can carry the transport cap (~12k points): drawing all of them pushed ~100k
     /// draw-list primitives per frame through ImGui just for the cards. A card is not the wall -
     /// every Nth sample of a run reads identically at this size.</summary>
-    private const int MaxDrawnPoints = 2000;
+    private const int MaxDrawnPoints = 6000;
+
+    /// <summary>Screen-space buffer for one lit run's thinned polyline (reused every frame).</summary>
+    private static readonly Vector2[] _runBuffer = new Vector2[4096];
 
     /// <summary>
     /// Draws a laser frame onto the ILDA scan field inscribed in the rect. The field stays square —
@@ -62,52 +65,85 @@ internal static class LaserOutputPreview
         if (points != null && count > 0)
         {
             var posScale = half / 32767f;
-            var lineThickness = MathF.Max(1.2f * uiScale, side / 220f);
-            var dotRadius = MathF.Max(1.5f * uiScale, lineThickness * 0.8f);
-            var stride = 1 + count / MaxDrawnPoints;
+            var lineThickness = MathF.Max(1.6f * uiScale, side / 220f);
+            var dotRadius = MathF.Max(1.5f * uiScale, lineThickness * 0.9f);
             Vector2 Map(in LaserPoint p) => new(center.X + p.X * posScale, center.Y - p.Y * posScale);
 
-            Vector2? lastLit = null; // the last drawn point of the current run - where lines and jumps start
-            var previousWasLit = false;
-            for (var i = 0; i < count; i++)
+            // Thin by screen distance, not by sample index: at card size consecutive samples are a
+            // fraction of a pixel apart, so per-segment lines fade to beads ("black points" in the
+            // preview). One polyline per lit run with a minimum segment length reads solid at any
+            // size. The final sample of every run is always kept, so run ends close exactly.
+            var minStep = MathF.Max(1.1f * uiScale, 1f);
+            var minStepSq = minStep * minStep;
+            var previousRunEnd = Vector2.Zero;
+            var hasPreviousRun = false;
+            var n = 0;
+
+            void FlushRun(Color color)
+            {
+                if (n <= 0)
+                    return;
+
+                if (n == 1)
+                    dl.AddCircleFilled(_runBuffer[0], dotRadius, color);
+                else
+                    dl.AddPolyline(ref _runBuffer[0], n, (uint)color, ImDrawFlags.None, lineThickness);
+
+                n = 0;
+            }
+
+            var i = 0;
+            while (i < count)
             {
                 if (!IsLit(points[i]))
                 {
-                    previousWasLit = false;
+                    i++;
                     continue;
                 }
 
-                var isRunStart = !previousWasLit;
-                var draw = stride == 1 || isRunStart || i % stride == 0;
-                previousWasLit = true;
-                if (!draw)
-                    continue;
-
-                var pos = Map(points[i]);
                 var color = PointColor(points[i], alpha);
-
-                if (!isRunStart && lastLit is { } from && Vector2.DistanceSquared(from, pos) > 0.01f)
+                if (hasPreviousRun)
                 {
-                    dl.AddLine(from, pos, color, lineThickness);
-                }
-                else if (!isRunStart)
-                {
-                    // Dwell: consecutive drawn points parked on one spot draw as a dot — a
-                    // zero-length line would draw nothing, and a dwell run is how dots are sent.
-                    dl.AddCircleFilled(pos, dotRadius, color);
-                }
-                else
-                {
-                    // A run starts: a faint jump hint from the previous run (invisible on the
-                    // wall, but it shows where the beam travels) plus a dot, which also covers
-                    // single-point runs.
-                    if (lastLit is { } jump)
-                        dl.AddLine(jump, pos, UiColors.TextMuted.Fade(0.10f * fade), uiScale);
-
-                    dl.AddCircleFilled(pos, dotRadius, color);
+                    // The jump between runs is invisible on the wall, but it shows where the beam travels.
+                    var start = Map(points[i]);
+                    dl.AddLine(previousRunEnd, start, UiColors.TextMuted.Fade(0.10f * fade), uiScale);
                 }
 
-                lastLit = pos;
+                var runStart = i;
+                while (i < count && IsLit(points[i]))
+                    i++;
+
+                for (var j = runStart; j < i; j++)
+                {
+                    var pos = Map(points[j]);
+                    var isLast = j == i - 1;
+                    if (n == 0)
+                    {
+                        _runBuffer[n++] = pos;
+                        continue;
+                    }
+
+                    if (Vector2.DistanceSquared(_runBuffer[n - 1], pos) >= minStepSq)
+                    {
+                        if (n == _runBuffer.Length)
+                        {
+                            // Very long run: flush what we have and continue from the last point.
+                            var tail = _runBuffer[n - 1];
+                            FlushRun(color);
+                            _runBuffer[n++] = tail;
+                        }
+
+                        _runBuffer[n++] = pos;
+                    }
+                    else if (isLast)
+                    {
+                        _runBuffer[n - 1] = pos; // keep the exact run end
+                    }
+                }
+
+                FlushRun(color);
+                previousRunEnd = Map(points[i - 1]);
+                hasPreviousRun = true;
             }
         }
 

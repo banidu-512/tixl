@@ -10,6 +10,7 @@ using T3.Core.Operator.Interfaces;
 using T3.Core.Operator.Slots;
 using T3.Core.Output;
 using T3.Core.Output.Rendering;
+using T3.Editor.Show;
 using T3.Editor.UiModel.ProjectHandling;
 
 namespace T3.Editor.Gui.Windows.OutputSetup;
@@ -40,6 +41,15 @@ internal static class LaserDriver
         var setup = ActiveSetup.Current;
         var machine = ActiveSetup.Machine;
         if (composition == null || setup == null || machine == null)
+        {
+            DisposeAllStreams();
+            ClearOutputState();
+            return;
+        }
+
+        // A standby node must not drive physical lasers while show failover suppresses outputs.
+        // Disposing (not just blanking) stops every UDP receiver and DAC session as well.
+        if (T3.Core.Show.FailoverArbiter.IsOutputSuppressed)
         {
             DisposeAllStreams();
             ClearOutputState();
@@ -85,13 +95,24 @@ internal static class LaserDriver
             PumpLaserOutputs.Clear();
             foreach (var output in setup.Outputs)
             {
-                if (output.Kind == OutputDefinition.Kinds.Laser)
-                    PumpLaserOutputs.Add(output);
+                if (output.Kind != OutputDefinition.Kinds.Laser)
+                    continue;
+
+                // Boygroup assignment: an output pinned to another node is not driven here. Empty
+                // keeps the classic behavior of every machine serving its own local plug.
+                if (!string.IsNullOrEmpty(output.MachineName)
+                    && output.MachineName != BoygroupManager.LocalNodeName)
+                {
+                    continue;
+                }
+
+                PumpLaserOutputs.Add(output);
             }
         }
 
         var livePlugIds = LivePlugIds;
         livePlugIds.Clear();
+        PlugOwners.Clear();
 
         // Every laser output's bound plugs are live for THIS pump, whether or not the output fits
         // the compute budget below. The stream reap at the end of the pump runs over this set: an
@@ -99,12 +120,22 @@ internal static class LaserDriver
         // the control session of every deferred output on every pump - the device saw "connected,
         // instantly disconnected" repeating ~10x a second. Bookkeeping only: dictionary lookups,
         // no evaluation, no device I/O.
+        //
+        // One physical plug gets one owning output. Submitting two cameras into the same queue
+        // made the wall alternate between shows at pump order; the first output in setup order
+        // is the stable owner and the conflict is logged instead of silently flickering.
         foreach (var output in PumpLaserOutputs)
         {
             foreach (var binding in machine.FindLaserBindings(output.Id))
             {
-                if (machine.FindLaserPlug(binding.PlugId) is { } boundPlug)
-                    livePlugIds.Add(boundPlug.Id);
+                if (machine.FindLaserPlug(binding.PlugId) is not { } boundPlug)
+                    continue;
+
+                livePlugIds.Add(boundPlug.Id);
+                if (PlugOwners.TryAdd(boundPlug.Id, output.Id))
+                    continue;
+
+                WarnThrottled($"Laser plug '{boundPlug.Name}' is bound by multiple outputs - '{output.Name}' is preview-only; the first bound output owns the device.");
             }
         }
 
@@ -191,6 +222,10 @@ internal static class LaserDriver
     /// <summary>Plugs some output of this pump binds; scratch, rebuilt per pump.</summary>
     private static readonly HashSet<Guid> LivePlugIds = [];
 
+    /// <summary>Physical plug -> the setup output that streams to it; rebuilt per pump in setup
+    /// order so two outputs cannot silently alternate frames on one device.</summary>
+    private static readonly Dictionary<Guid, Guid> PlugOwners = [];
+
     /// <summary>Streams to reap at the end of a pump; scratch, rebuilt per pump.</summary>
     private static readonly List<Guid> DeadPlugIds = [];
 
@@ -235,6 +270,9 @@ internal static class LaserDriver
                 continue;
 
             livePlugIds.Add(plug.Id);
+            if (PlugOwners.TryGetValue(plug.Id, out var owner) && owner != output.Id)
+                continue;
+
             if (!_streams.TryGetValue(plug.Id, out var stream))
             {
                 var created = LaserOutputStream.Create(plug);
@@ -544,32 +582,51 @@ internal static class LaserDriver
         var machine = ActiveSetup.Machine;
         if (machine != null)
         {
-            var anyPlug = false;
-            var allCitp = true;
             foreach (var binding in machine.FindLaserBindings(output.Id))
             {
                 var plug = machine.FindLaserPlug(binding.PlugId);
                 if (plug == null)
                     continue;
 
-                anyPlug = true;
-                if (plug.Kind != LaserPlug.Kinds.Citp)
-                    allCitp = false;
+                // A mixed CITP + other fan-out still sends the full frame to CITP, which
+                // truncates at its single-datagram limit. Cap the capture for the tightest
+                // bound plug instead of doing work every receiver will discard.
+                if (plug.Kind == LaserPlug.Kinds.Citp)
+                {
+                    pointBudget = pointBudget == 0 ? CitpMaxFramePoints : Math.Min(pointBudget, CitpMaxFramePoints);
+                }
             }
-
-            if (anyPlug && allCitp)
-                pointBudget = CitpMaxFramePoints;
         }
 
         // Test screen: the alignment rectangle with the output's name, regardless of the Calibrated
         // gate - it is the aiming aid used BEFORE calibration. The stream door still applies the
-        // safety config, so the safe zone clamps it like anything else.
+        // safety config, so the safe zone clamps it like anything else. With the frame warp on,
+        // the square is drawn through the keystone like content: it then shows the corrected
+        // shape on a skewed wall, which is what you calibrate the warp corners against.
+        if (!_pipelineSessions.TryGetValue(output.Id, out var session))
+            _pipelineSessions[output.Id] = session = new LaserPipeline.Session();
+
         if (_testScreenOutputs.ContainsKey(output.Id))
         {
             var testSettings = output.LaserProcessing ?? LaserProcessingSettings.Default;
             LaserPipeline.RectFromSafety(testSettings.Safety, out var cx, out var cy, out var hw, out var hh);
             var testFrame = GetTestFrame(output, cx, cy, hw, hh);
-            return new LaserFrame(testFrame, testFrame.Length);
+            if (testSettings.Safety.FrameWarp)
+            {
+                var warped = session.WarpFrameIntoQuad(testFrame, testFrame.Length, testSettings.Safety,
+                                                       output.FrameMapping, session.GetMappedBuffer(testFrame.Length));
+                if (warped == null)
+                    return LaserFrame.Empty;
+                testFrame = warped;
+            }
+
+            // The raw square's corners carry no dwell: at test-frame sizes the replay runs past
+            // 90 fps and the scanner's inertia overshoots every undwelled corner into a visible
+            // gap. Corner dwelling + blank travel (never path reordering - the tour is already
+            // short) condition it like content.
+            var testFrameOut = session.Condition(testSettings, testFrame, testFrame.Length,
+                                                 ResolveOutputScanRate(output), out var testCount);
+            return new LaserFrame(testFrameOut, testCount);
         }
 
         StructuredList? list = null;
@@ -594,6 +651,9 @@ internal static class LaserDriver
                 // The pull evaluates the routed camera's FULL scene subtree — user project code.
                 // A broken graph must cost this interval's frame, not the editor.
                 LaserContentRegistry.PointBudget = pointBudget;
+                // The pull reads the output's content settings (dwell, edge step, crease, culling,
+                // depth lift, vectorization); publish them for the camera on this thread only.
+                LaserContentRegistry.Content = output.LaserContent ?? LaserContentRegistry.DefaultContent;
                 try
                 {
                     if (pumpContext == null)
@@ -616,6 +676,7 @@ internal static class LaserDriver
                 finally
                 {
                     LaserContentRegistry.PointBudget = 0;
+                    LaserContentRegistry.Content = null!;
                 }
 
                 _cameraPulls[instance] = (_pumpGeneration, list);
@@ -632,43 +693,107 @@ internal static class LaserDriver
             count = typed.NumElements;
         }
 
-        if (!_pipelineSessions.TryGetValue(output.Id, out var session))
-            _pipelineSessions[output.Id] = session = new LaserPipeline.Session();
+        // Calibration content that has to pass the safety stage (e.g. the colour-timing square).
+        // It replaces the camera frame here, before mapping and Apply, so it goes through exactly
+        // the same optimizer and safety pipeline as real content.
+        if (_contentOverrides.TryGetValue(output.Id, out var overrideFrame) && overrideFrame.Length > 0)
+        {
+            input = overrideFrame;
+            count = overrideFrame.Length;
+        }
 
         var settings = output.LaserProcessing ?? LaserProcessingSettings.Default;
 
         // Frame mapping: in calibrated mode the incoming frame's actual extent is rescaled into
         // the aimed zone (the setup rect) - Stretch fills both axes, Fit preserves aspect. With
         // frame warp on, the frame lands on the four keystone corners instead (a homography, so
-        // it can be trapezed onto a skewed screen; an invalid corner set yields no frame, never the
-// unwarped full field). Before the pipeline, so the safety transforms
-        // clamp the mapped result. The input is the camera's live backing array; mapping writes
-        // into the session's reused buffer (a per-pump allocation here lands in the large-object
-        // heap at pump rate and turns into GC stalls across the rig).
+        // it can be trapezed onto a skewed screen), shaped by the same frame mapping mode; an
+        // invalid corner set yields no frame, never the unwarped full field. Before the pipeline,
+        // so the safety transforms clamp the mapped result. The input is the camera's live backing
+        // array; mapping writes into the session's reused buffer (a per-pump allocation here lands
+        // in the large-object heap at pump rate and turns into GC stalls across the rig).
         if (settings.Safety.FrameWarp)
-            input = LaserPipeline.WarpFrameIntoQuad(input, count, settings.Safety, session.GetMappedBuffer(count));
+            input = session.WarpFrameIntoQuad(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
         else if (settings.Safety.Calibrated)
             input = LaserPipeline.MapFrameIntoZone(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
 
         var pipelineStart = Stopwatch.GetTimestamp();
 
-        // The µs motion budgets (drawing speed, motion response, corner settle, transitions)
-        // convert to point counts at the bound plug's scan rate - the same resolution the scan
-        // readout uses. No plug bound: the shared 30 kpps default.
-        var scanRatePps = 30000;
-        var motionBinding = machine?.FindBinding(output.Id);
-        if (motionBinding is { IsLaser: true })
-        {
-            var motionPlug = machine!.FindLaserPlug(motionBinding.PlugId);
-            if (motionPlug != null)
-                scanRatePps = ResolvePlugScanRate(motionPlug);
-        }
-
-        var result = session.Apply(settings, input, count, out var frameCount, scanRatePps);
+        var scanRatePps = ResolveOutputScanRate(output);
+        var result = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
         if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
             result = session.AppendSafetyShapes(settings.Safety, result, frameCount, out frameCount);
         _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
-        return new LaserFrame(result, frameCount, settings.Safety.Calibrated);
+        return new LaserFrame(result, frameCount, settings.Safety.Calibrated,
+                              settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
+    }
+
+    /// <summary>One output's point budget, for the card badge: demand against the bound plug's
+    /// rated rate, the frame rate that actually fits, and the worst travel step.</summary>
+    public readonly record struct LaserOutputBudget(int Points, int DesiredFps, int ScanRatePps, float LoadPercent,
+                                                    string Band, float WorstJump, int EffectiveFps);
+
+    /// <summary>The live laser content supplier routed to this output, or false when nothing feeds
+    /// it. Routing is the supplier's own OutputRef input, read without evaluating the graph - the
+    /// same test the pump uses to pick the camera for an output.</summary>
+    public static bool TryGetSupplier(OutputDefinition output, out ILaserContentSupplier supplier)
+    {
+        foreach (var candidate in LaserContent.Cameras)
+        {
+            if (candidate is Instance instance && LaserContent.OutputRefOf(instance) == output.Id)
+            {
+                supplier = candidate;
+                return true;
+            }
+        }
+
+        supplier = null!;
+        return false;
+    }
+
+    /// <summary>Reads the budget from the last computed frame. False when the output has not
+    /// produced a frame yet, so the card can stay quiet instead of showing zeros.</summary>
+    public static bool TryGetBudget(OutputDefinition output, out LaserOutputBudget budget)
+    {
+        budget = default;
+        if (!_frameCache.TryGetValue(output.Id, out var cached) || cached.Frame.Count <= 0)
+            return false;
+
+        var rate = ResolveOutputScanRate(output);
+        var fps = Math.Clamp(output.LaserProcessing?.Safety.DesiredFps ?? 60, 1, 120);
+        var points = cached.Frame.Count;
+
+        // Point-budget arithmetic from the ILDA references: every record counts, blanked travel
+        // included, and the demand is records x desired fps against the plug's rate.
+        var load = rate <= 0 ? 0f : (long)points * fps * 100f / rate;
+        var band = load < 70f ? "safe" : load <= 100f ? "warning" : "over";
+        budget = new LaserOutputBudget(points, fps, rate, MathF.Round(load, 1), band, cached.Frame.WorstJump,
+                                       rate <= 0 ? 0 : LaserProcessingSettings.SafetySettings.EffectiveFrameRate(rate, points));
+        return true;
+    }
+
+    /// <summary>The µs motion budgets (drawing speed, motion response, corner settle, transitions)
+    /// convert to point counts at the bound plug's scan rate - the same resolution the scan
+    /// readout uses. No plug bound: the shared 30 kpps default.</summary>
+    public static int ResolveOutputScanRate(OutputDefinition output)
+    {        var machine = ActiveSetup.Machine;
+        if (machine == null)
+            return 30000;
+
+        // A frame can fan out to several plugs with different rates. Convert the µs dwell
+        // budgets at the slowest bound scanner: that is conservative for every device (a
+        // point lasts longer at a lower rate), instead of silently using the first binding.
+        var slowest = int.MaxValue;
+        foreach (var binding in machine.FindLaserBindings(output.Id))
+        {
+            var plug = machine.FindLaserPlug(binding.PlugId);
+            if (plug == null)
+                continue;
+
+            slowest = Math.Min(slowest, ResolvePlugScanRate(plug));
+        }
+
+        return slowest == int.MaxValue ? 30000 : slowest;
     }
 
     /// <summary>A pump costlier than the capture budget skips the next editor frame, keeping the
@@ -804,6 +929,20 @@ internal static class LaserDriver
     /// one-person activity, and a per-output picker would desync the wizard flow).</summary>
     public static LaserTestFrame.Pattern TestScreenPattern { get; set; } = LaserTestFrame.Pattern.NameFrame;
 
+    /// <summary>Calibration frames that replace the camera content for an output, so they traverse
+    /// the full pipeline (safety and colour timing included). Null/absent = live content.</summary>
+    private static readonly Dictionary<Guid, LaserPoint[]> _contentOverrides = [];
+
+    public static void SetContentOverride(Guid outputId, LaserPoint[]? frame)
+    {
+        if (frame == null || frame.Length == 0)
+            _contentOverrides.Remove(outputId);
+        else
+            _contentOverrides[outputId] = frame;
+    }
+
+    public static bool HasContentOverride(Guid outputId) => _contentOverrides.ContainsKey(outputId);
+
     /// <summary>Streams to fan this pump's frame out to - scratch, rebuilt per output. Compute
     /// happens once per output, after the (cheap) stream bookkeeping, so an output with no
     /// bindings still produces a frame for the previews.</summary>
@@ -867,17 +1006,53 @@ internal static class LaserDriver
                                 .Select(b => machine.FindLaserPlug(b.PlugId))
                                 .FirstOrDefault(p => p != null);
             var diagScanRate = diagPlug == null ? 0 : ResolvePlugScanRate(diagPlug);
+            var framePoints = cached.Frame.Count;
+            var desiredFps = Math.Clamp(output.LaserProcessing?.Safety.DesiredFps ?? 60, 1, 120);
+
+            // Point-budget readout, the way the ILDA references describe a scanner's demand:
+            // every record counts (blanked travel included), the requested rate is records x
+            // desired FPS, and the load is that demand against the plug's rated rate. A "30K"
+            // number alone says nothing about the pattern or scan angle, so this is a budget
+            // comparison, not a safety verdict.
+            var requestedPps = diagScanRate <= 0 ? 0 : (long)framePoints * desiredFps;
+            var loadPercent = requestedPps <= 0 ? 0f : requestedPps * 100f / diagScanRate;
+            var budgetAtDesiredFps = desiredFps <= 0 ? 0 : diagScanRate / desiredFps;
+            var loadBand = loadPercent <= 0f ? "off"
+                                : loadPercent < 70f ? "safe"
+                                : loadPercent <= 100f ? "warning"
+                                : "over";
+
+            // The ILDA test pattern is only meaningful at the standard test conditions: 12 k or
+            // 30 k pps (±1 %). At any other rate the circle-in-square relationship says nothing
+            // about the scanner rating, so the status carries the verdict instead of the user
+            // inferring one.
+            var testOn = _testScreenOutputs.ContainsKey(output.Id);
+            var pattern = TestScreenPattern;
+            var ildaFile = LaserTestFrame.IsFileIldaPattern(pattern);
+            var testRate = diagScanRate;
+            var rateValid = !ildaFile
+                            || (testRate >= 11880 && testRate <= 12120)
+                            || (testRate >= 29700 && testRate <= 30300);
+
             yield return new
                              {
                                  name = output.Name,
                                  sending = output.IsSending,
-                                 testScreen = _testScreenOutputs.ContainsKey(output.Id),
+                                 testScreen = testOn,
+                                 testPattern = testOn ? pattern.ToString() : null,
+                                 testPatternRateValid = testOn && ildaFile ? rateValid : (bool?)null,
+                                 preset = LaserPresets.Detect(output.LaserProcessing ?? new LaserProcessingSettings()).ToString(),
                                  calibrated = output.LaserProcessing?.Safety.Calibrated ?? false,
-                                 framePoints = cached.Frame.Count,
-                                 desiredFps = Math.Clamp(output.LaserProcessing?.Safety.DesiredFps ?? 60, 1, 120),
+                                 framePoints,
+                                 desiredFps,
                                  scanRatePps = diagScanRate,
                                  effectiveFps = diagPlug == null ? 0
-                                                    : LaserProcessingSettings.SafetySettings.EffectiveFrameRate(diagScanRate, cached.Frame.Count),
+                                                    : LaserProcessingSettings.SafetySettings.EffectiveFrameRate(diagScanRate, framePoints),
+                                 pointBudget = budgetAtDesiredFps,
+                                 requestedPps,
+                                 loadPercent = MathF.Round(loadPercent, 1),
+                                 loadBand,
+                                 worstJump = cached.Frame.WorstJump,
                                  bindings,
                              };
         }
@@ -926,6 +1101,15 @@ internal static class LaserDriver
                        budgetMs = Math.Round(PumpBudgetTicks * 1000.0 / Stopwatch.Frequency, 1),
                        outputs,
                    };
+    }
+
+    /// <summary>Stops every device stream and releases its connection. The editor calls this
+    /// before package disposal so UDP devices receive their final dark frame/close packet and
+    /// DAC sessions are released deliberately instead of waiting for process teardown.</summary>
+    public static void Shutdown()
+    {
+        DisposeAllStreams();
+        ClearOutputState();
     }
 
     private static void DisposeAllStreams()

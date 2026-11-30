@@ -63,6 +63,22 @@
       "DefaultValue": "Color R"
     },
     {
+      "Id": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
+    },
+    {
+      "Id": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
+    },
+    {
       "Id": "a1037cf2-10db-432e-a65d-526e2cd58583"/*RotationY*/,
       "DefaultValue": "Rotation Y"
     },
@@ -105,22 +121,6 @@
     {
       "Id": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
       "DefaultValue": false
-    },
-    {
-      "Id": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
-      "DefaultValue": {
-        "X": 0.0,
-        "Y": 0.0,
-        "Z": 0.0
-      }
-    },
-    {
-      "Id": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
-      "DefaultValue": {
-        "X": 0.0,
-        "Y": 0.0,
-        "Z": 0.0
-      }
     }
   ],
   "Children": [],

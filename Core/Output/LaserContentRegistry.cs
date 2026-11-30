@@ -63,6 +63,22 @@ public static class LaserContentRegistry
     [ThreadStatic]
     private static int _pointBudget;
 
+    /// <summary>The content settings of the output currently being pulled: the camera reads dwell,
+    /// edge density, crease, culling, depth lift and vectorization from here instead of its own
+    /// inputs. Set by the output driver before a pull on the same thread; defaults when no output
+    /// routed the pull. Thread-static so concurrent preview and pump pulls cannot cross settings.</summary>
+    public static LaserContentSettings Content
+    {
+        get => _content ?? DefaultContent;
+        set => _content = value;
+    }
+
+    /// <summary>The settings used when no routed output published any; never mutated at runtime.</summary>
+    public static LaserContentSettings DefaultContent { get; } = new();
+
+    [ThreadStatic]
+    private static LaserContentSettings? _content;
+
     public static void Register(ILaserContentSupplier supplier)
     {
         lock (_lock)

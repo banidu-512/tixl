@@ -42,6 +42,22 @@
           "e0f4333d-8bee-4f9e-bb29-9f76bd72e61f": 180.0
         }
       }
+    },
+    {
+      "Id": "86909586-9ea6-402b-93b7-413aa6d8fe3f",
+      "IsPreset": true,
+      "ActivationIndex": 3,
+      "Title": "rotate",
+      "PosOnCanvas": {
+        "X": 0.0,
+        "Y": 122.55056
+      },
+      "ParameterSetsForChildIds": {
+        "00000000-0000-0000-0000-000000000000": {
+          "03df41a8-3d72-47b1-b854-81e6e59e7cb4": 0.2,
+          "e0f4333d-8bee-4f9e-bb29-9f76bd72e61f": 180.0
+        }
+      }
     }
   ]
 }

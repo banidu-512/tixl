@@ -13,22 +13,6 @@
       "Description": "In euler mode, negates the mapped Rotation Z angle. In quaternion mode, all three switches together conjugate the quaternion (the inverse rotation)"
     },
     {
-      "InputId": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1710.0
-      },
-      "Description": "World-space offset added to every mapped position after the invert switches"
-    },
-    {
-      "InputId": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1755.0
-      },
-      "Description": "Extra rotation in degrees (yaw, pitch, roll) applied on top of the mapped orientation"
-    },
-    {
       "InputId": "074a03c5-08a8-4edc-9906-edef98dbb754"/*RotationZ*/,
       "Position": {
         "X": -200.0,
@@ -154,6 +138,22 @@
       "GroupTitle": "Color",
       "Description": "CSV column copied into the red channel. Unmapped keeps 1.",
       "Usage": "CustomDropdown"
+    },
+    {
+      "InputId": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1755.0
+      },
+      "Description": "Extra rotation in degrees (yaw, pitch, roll) applied on top of the mapped orientation"
+    },
+    {
+      "InputId": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1710.0
+      },
+      "Description": "World-space offset added to every mapped position after the invert switches"
     },
     {
       "InputId": "a1037cf2-10db-432e-a65d-526e2cd58583"/*RotationY*/,

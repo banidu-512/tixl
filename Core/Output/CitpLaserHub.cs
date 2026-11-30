@@ -36,11 +36,22 @@ public sealed class CitpLaserFeed
     public volatile bool SwapColorChannels;
     public volatile bool Keepalive = true;
 
-    internal readonly ConcurrentQueue<LaserPoint[]> Frames = new();
-    internal LaserPoint[]? LastFrame;
+    internal readonly LaserPointQueue Frames = new(5);
+    internal LaserPoint[]? LastFrame = LaserOutputStream.DarkFrame;
     internal long NextSendTimestamp;
+    internal long LastEnqueueTimestamp;
     internal uint SequenceNo;
+    internal volatile bool WatchdogBlanked;
+    internal volatile bool OverBudgetReported;
     internal LaserPoint[] BlankScratch = Array.Empty<LaserPoint>();
+
+    internal void SetLastFrame(LaserPoint[]? frame)
+    {
+        var previous = LastFrame;
+        LastFrame = frame;
+        if (!ReferenceEquals(previous, frame))
+            Frames.Release(previous);
+    }
 }
 
 /// <summary>
@@ -94,7 +105,7 @@ public sealed class CitpLaserHub : IDisposable
     /// the feeds after restarts without waiting for its own GetLaserFeedList.</summary>
     private static readonly TimeSpan ReannounceInterval = TimeSpan.FromSeconds(5);
 
-    private static readonly ConcurrentDictionary<string, CitpLaserHub> Hubs = new();
+    private static readonly ConcurrentDictionary<string, Lazy<CitpLaserHub>> Hubs = new();
 
     /// <summary>The hub for a target: direct host/port, or discovery when both are unset. All
     /// plugs sharing a target share the session - the one-source-many-feeds shape the receivers
@@ -102,7 +113,9 @@ public sealed class CitpLaserHub : IDisposable
     public static CitpLaserHub GetOrCreate(string directHost, int directPort, string localAddress)
     {
         var key = $"{directHost}|{directPort}|{localAddress}";
-        return Hubs.GetOrAdd(key, _ => new CitpLaserHub(directHost, directPort, localAddress));
+        return Hubs.GetOrAdd(key, _ => new Lazy<CitpLaserHub>(
+                                           () => new CitpLaserHub(directHost, directPort, localAddress),
+                                           LazyThreadSafetyMode.ExecutionAndPublication)).Value;
     }
 
     private CitpLaserHub(string directHost, int directPort, string localAddress)
@@ -134,6 +147,7 @@ public sealed class CitpLaserHub : IDisposable
     private NetworkStream? _tcpStream;
     private int _connectInProgress;
     private int _disposed;
+    private bool _retiring;
     private int _consecutiveConnectFailures;
     private long _lastConnectFailureLog;
     private long _lastPeerActivityTicks = Environment.TickCount64;
@@ -184,6 +198,9 @@ public sealed class CitpLaserHub : IDisposable
         var feed = new CitpLaserFeed { Name = name };
         lock (_feedsLock)
         {
+            if (_retiring || Volatile.Read(ref _disposed) != 0)
+                throw new InvalidOperationException("CITP hub is shutting down");
+
             feed.Index = _feeds.Count;
             _feeds.Add(feed);
         }
@@ -203,18 +220,55 @@ public sealed class CitpLaserHub : IDisposable
             if (!_feeds.Remove(feed))
                 return;
 
+            feed.Active = false;
+            feed.Frames.Clear();
+            // The sender may still be reading the retained frame; let teardown drop it to GC.
+            feed.LastFrame = LaserOutputStream.DarkFrame;
+
             for (var i = 0; i < _feeds.Count; i++)
-                _feeds[i].Index = i;
+            {
+                var remaining = _feeds[i];
+                remaining.Index = i;
+
+                // The receiver's binding is positional. A reindex without a fresh control
+                // handshake would let an old active request continue under another feed's
+                // physical-output identity.
+                remaining.Active = false;
+                remaining.RequiredFps = 0;
+                remaining.Frames.Clear();
+                // Reindexing races the sender; drop the old frame instead of pooling it.
+                remaining.LastFrame = LaserOutputStream.DarkFrame;
+                remaining.NextSendTimestamp = 0;
+            }
         }
 
         if (FeedCount == 0)
         {
-            Dispose();
+            RetireIfEmpty();
             return;
         }
 
         if (IsConnected)
             SendLaserFeedList();
+    }
+
+    /// <summary>Retires only while the feed list is still empty, under the same lock a new
+    /// registration uses. A registration that wins the race keeps the hub alive; one that loses
+    /// sees <see cref="_retiring"/> and retries against a fresh registry entry.</summary>
+    private void RetireIfEmpty()
+    {
+        lock (_feedsLock)
+        {
+            if (_retiring || _feeds.Count != 0)
+                return;
+
+            _retiring = true;
+        }
+
+        // Remove the registry entry before teardown so a concurrent adapter creates a new hub
+        // instead of repeatedly finding this retiring one.
+        RemoveHubRegistration();
+        Dispose();
     }
 
     /// <summary>Queues a frame for a feed; the send thread paces it at the receiver's requested fps.</summary>
@@ -223,10 +277,12 @@ public sealed class CitpLaserHub : IDisposable
         if (Volatile.Read(ref _disposed) != 0 || !IsConnected || !feed.Active)
             return;
 
-        var copy = LaserOutputStream.CopyForQueue(frame, feed.Frames, MaxQueuedFramesPerFeed);
+        var copy = feed.Frames.Copy(frame);
         if (copy == null)
             return;
 
+        Interlocked.Exchange(ref feed.LastEnqueueTimestamp, Environment.TickCount64);
+        feed.WatchdogBlanked = false;
         feed.Frames.Enqueue(copy);
     }
 
@@ -944,9 +1000,10 @@ public sealed class CitpLaserHub : IDisposable
     {
         try
         {
-            using var udpSender = new UdpClient();
+            using var udpSender = CreateFeedSender();
             var target = new IPEndPoint(MulticastAddress, MulticastPort);
             var lastAnnounceUtc = DateTime.UtcNow;
+            var sendBuffer = new byte[35 + MaxPointsPerDatagram * 5];
 
             while (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0
                    && ReferenceEquals(Volatile.Read(ref _tcpClient), client))
@@ -958,6 +1015,13 @@ public sealed class CitpLaserHub : IDisposable
                 var sentAny = false;
                 foreach (var feed in feeds)
                 {
+                    if (!feed.Active)
+                        continue;
+
+                    var now = System.Diagnostics.Stopwatch.GetTimestamp();
+                    if (now < feed.NextSendTimestamp)
+                        continue;
+
                     // Keepalive: CITP is a previz path that never drives projectors, so with the
                     // feed's keepalive on it keeps streaming while the LASER master is off -
                     // settled blanking, geometry moving, zero light.
@@ -965,47 +1029,60 @@ public sealed class CitpLaserHub : IDisposable
                     if (masterOff)
                     {
                         feed.Frames.Clear();
-                        if (feed.Active && feed.LastFrame is { Length: > 0 } lastFrame)
+                        if (feed.LastFrame is { Length: > 0 } lastFrame)
                         {
                             var blanked = LaserOutputStream.BlankFrame(lastFrame, ref feed.BlankScratch);
-                            try
+                            if (SendLaserFeedFrame(udpSender, feed, blanked, target, sendBuffer))
                             {
-                                SendLaserFeedFrame(udpSender, feed, blanked, target);
                                 sentAny = true;
+                                ScheduleNextSend(feed, now);
                             }
-                            catch { /* transient socket errors retry on the next tick */ }
                         }
 
                         continue;
                     }
 
-                    if (!feed.Active || feed.Frames.IsEmpty)
-                        continue;
-
-                    var now = System.Diagnostics.Stopwatch.GetTimestamp();
-                    if (now < feed.NextSendTimestamp)
-                        continue;
-
                     LaserPoint[]? newest = null;
                     while (feed.Frames.TryDequeue(out var queued))
+                    {
+                        if (newest != null)
+                            feed.Frames.Release(newest);
                         newest = queued;
+                    }
 
-                    if (newest == null)
+                    var watchdogBlank = LaserOutputStream.WatchdogElapsed(ref feed.LastEnqueueTimestamp);
+                    if (watchdogBlank && !feed.WatchdogBlanked)
+                    {
+                        feed.WatchdogBlanked = true;
+                        Log.Warning($"CITP feed '{feed.Name}': frame watchdog - no new frames, blanking output");
+                        SetStatus($"CITP feed '{feed.Name}' frame watchdog - output blanked", IStatusProvider.StatusLevel.Warning);
+                    }
+
+                    var frameToSend = newest
+                                      ?? (feed.LastFrame is { Length: > 0 } last
+                                              ? watchdogBlank
+                                                    ? LaserOutputStream.BlankFrame(last, ref feed.BlankScratch)
+                                                    : last
+                                              : null);
+
+                    if (frameToSend == null)
                         continue;
 
-                    feed.LastFrame = newest;
-                    var interval = feed.RequiredFps > 0
-                                       ? System.Diagnostics.Stopwatch.Frequency / feed.RequiredFps
-                                       : 0;
-                    feed.NextSendTimestamp = Math.Max(feed.NextSendTimestamp + interval, now);
-                    try
+                    // Repeats - blanks included - follow the receiver's requested cadence. The
+                    // master-off path used to resend every loop without a rate gate, spinning a
+                    // core and flooding the multicast group.
+                    if (newest == null && feed.LastEnqueueTimestamp != 0 && !watchdogBlank)
+                        continue;
+
+                    if (SendLaserFeedFrame(udpSender, feed, frameToSend, target, sendBuffer))
                     {
-                        SendLaserFeedFrame(udpSender, feed, newest, target);
                         sentAny = true;
+                        feed.SetLastFrame(frameToSend);
+                        ScheduleNextSend(feed, now);
                     }
-                    catch (Exception ex)
+                    else if (newest != null)
                     {
-                        SetStatus($"CITP frame send failed: {ex.Message}", IStatusProvider.StatusLevel.Warning);
+                        feed.Frames.Release(newest);
                     }
                 }
 
@@ -1034,20 +1111,57 @@ public sealed class CitpLaserHub : IDisposable
         }
     }
 
-    /// <summary>Reusable datagram buffer, send thread only - the largest LaserFeedFrame this
-    /// source can produce: 35-byte header block + 5 bytes per point at the datagram cap.</summary>
-    private readonly byte[] _sendBuffer = new byte[35 + MaxPointsPerDatagram * 5];
+    private UdpClient CreateFeedSender()
+    {
+        if (IPAddress.TryParse(_localAddress, out var localIp) && !localIp.Equals(IPAddress.Any))
+        {
+            try
+            {
+                // A pinned source must leave on the selected NIC; multicast otherwise follows
+                // the OS default route, which may be a VPN/WSL adapter.
+                return new UdpClient(new IPEndPoint(localIp, 0));
+            }
+            catch (Exception e)
+            {
+                Log.Debug($"CITP: feed sender bind to {_localAddress} failed ({e.Message}) - using OS routing");
+            }
+        }
 
-    private void SendLaserFeedFrame(UdpClient udpSender, CitpLaserFeed feed, LaserPoint[] points, IPEndPoint target)
+        return new UdpClient();
+    }
+
+    private static void ScheduleNextSend(CitpLaserFeed feed, long now)
+    {
+        var interval = feed.RequiredFps > 0
+                           ? System.Diagnostics.Stopwatch.Frequency / feed.RequiredFps
+                           : 0;
+        feed.NextSendTimestamp = Math.Max(feed.NextSendTimestamp + interval, now);
+    }
+
+    private bool SendLaserFeedFrame(UdpClient udpSender, CitpLaserFeed feed, LaserPoint[] points, IPEndPoint target, byte[] sendBuffer)
     {
         if (points.Length == 0)
-            return;
+            return false;
+
+        if (points.Length > MaxPointsPerDatagram)
+        {
+            if (!feed.OverBudgetReported)
+            {
+                feed.OverBudgetReported = true;
+                Log.Warning($"CITP feed '{feed.Name}': frame with {points.Length} points exceeds the {MaxPointsPerDatagram}-point datagram limit - truncating. Reduce the point count.");
+                SetStatus($"CITP feed '{feed.Name}' frame truncated at {MaxPointsPerDatagram} points", IStatusProvider.StatusLevel.Warning);
+            }
+        }
+        else
+        {
+            feed.OverBudgetReported = false;
+        }
 
         var pointCount = Math.Min(points.Length, MaxPointsPerDatagram);
 
         try
         {
-            var data = _sendBuffer;
+            var data = sendBuffer;
 
             // CITP header (20 bytes): cookie, version, request index, size placeholder,
             // part count/part, content type.
@@ -1129,10 +1243,12 @@ public sealed class CitpLaserHub : IDisposable
             data[11] = (byte)(length >> 24);
 
             udpSender.Send(data, length, target);
+            return true;
         }
         catch (Exception ex)
         {
             SetStatus($"CITP frame send failed: {ex.Message}", IStatusProvider.StatusLevel.Warning);
+            return false;
         }
     }
 
@@ -1207,16 +1323,27 @@ public sealed class CitpLaserHub : IDisposable
             {
                 feed.Active = false;
                 feed.Frames.Clear();
+                // Sender threads may still hold the last frame; teardown drops it to GC.
+                feed.LastFrame = LaserOutputStream.DarkFrame;
             }
 
             _feeds.Clear();
         }
 
         SetStatus("Disconnected", IStatusProvider.StatusLevel.Notice);
+        RemoveHubRegistration();
+    }
 
-        // Only the hub that still matches its registry key may remove itself: a rebuilt hub for
-        // the same target could otherwise evict the live one.
+    private void RemoveHubRegistration()
+    {
+        // Only the entry that still points at this hub may remove itself: a rebuilt hub for the
+        // same target could otherwise evict the live one.
         var key = $"{_directHost}|{_directPort}|{_localAddress}";
-        ((ICollection<KeyValuePair<string, CitpLaserHub>>)Hubs).Remove(new KeyValuePair<string, CitpLaserHub>(key, this));
+        if (Hubs.TryGetValue(key, out var registered)
+            && registered.IsValueCreated
+            && ReferenceEquals(registered.Value, this))
+        {
+            Hubs.TryRemove(key, out _);
+        }
     }
 }

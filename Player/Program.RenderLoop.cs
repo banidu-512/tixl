@@ -115,16 +115,31 @@ internal static partial class Program
             if (_mainWindowOutputId != Guid.Empty)
                 return OutputCompositor.RenderOutput(_mainWindowOutputId);
 
+            var hasLaserOutput = false;
             for (var i = 0; i < setup.Outputs.Count; i++)
             {
                 var output = setup.Outputs[i];
-                if (output.Kind == OutputDefinition.Kinds.Default || !output.IsSending)
+                if (!output.IsSending)
+                    continue;
+
+                if (output.Kind == OutputDefinition.Kinds.Laser)
+                {
+                    hasLaserOutput = true;
+                    continue;
+                }
+
+                if (output.Kind == OutputDefinition.Kinds.Default)
                     continue;
 
                 var composite = OutputCompositor.RenderOutput(output.Id);
                 if (composite != null)
                     return composite;
             }
+
+            // Do not fall back to the first send's texture when every sending output is a laser:
+            // that would paint vector content full-screen in the Player's main window.
+            if (hasLaserOutput)
+                return null;
         }
 
         if (_sends.Count == 0 || _sends[0] is not IContentSupplier firstSend)

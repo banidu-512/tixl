@@ -55,6 +55,35 @@ public class LaserMotionSettingsTests
     }
 
     [Fact]
+    public void DrawingSpeed_DefaultsResampleASparseTwoPointLine()
+    {
+        // The exact defect behind "preview continuous, wall dashed": a 5000-unit edge emitted as
+        // two points. At the product default (100 µs/1000u, 20 kpps) it must become 11 samples.
+        var defaults = new LaserProcessingSettings().Motion;
+        Assert.Equal(LaserProcessingSettings.MotionSettings.DefaultDrawingSpeedUs, defaults.DrawingSpeedUs);
+        Assert.Equal(100f, defaults.DrawingSpeedUs);
+
+        var input = new[] { Pt(0, 0), Pt(5000, 0) };
+        var output = LaserMotionTransforms.Apply(input, input.Length,
+                                                 new LaserMotionTransforms.Config
+                                                     {
+                                                         DrawingSpeedUs = defaults.DrawingSpeedUs,
+                                                         PointsPerSecond = 20_000,
+                                                     },
+                                                 [], out var outputCount);
+
+        Assert.True(outputCount >= 10, $"expected at least 10 samples, got {outputCount}");
+        var lastX = output[0].X;
+        for (var i = 1; i < outputCount; i++)
+        {
+            Assert.True(output[i].X - lastX <= 600, $"step {i} was {output[i].X - lastX} units");
+            lastX = output[i].X;
+        }
+
+        Assert.Equal(5000, output[outputCount - 1].X);
+    }
+
+    [Fact]
     public void DrawingSpeed_ZeroBudgetOrUnknownRate_IsPassthrough()
     {
         var input = new[] { Pt(0, 0), Pt(20000, 0), Pt(20000, 15000) };
@@ -63,6 +92,26 @@ public class LaserMotionSettingsTests
         Assert.Equal(input.Length, outputCount);
         for (var i = 0; i < outputCount; i++)
             Assert.Equal(input[i], output[i]);
+    }
+
+    [Fact]
+    public void DrawingSpeed_ReusedExactSizeBuffer_GrowsInsteadOfDroppingTheTail()
+    {
+        // Regression: the buffer was only grown to the input count. Once it was exactly that
+        // size, every inserted sample displaced a later input point and the frame tail vanished.
+        const int inputCount = 5001;
+        var input = new LaserPoint[inputCount];
+        for (var i = 0; i < inputCount; i++)
+            input[i] = Pt(i % 2 == 0 ? 0 : 20000, 0);
+
+        var buffer = new LaserPoint[inputCount];
+        var output = LaserMotionTransforms.Apply(input, input.Length,
+                                                 new LaserMotionTransforms.Config { DrawingSpeedUs = 8f, PointsPerSecond = Pps },
+                                                 buffer, out var outputCount);
+
+        Assert.True(outputCount > inputCount, $"expected upsampling, got {outputCount} of {inputCount}");
+        Assert.Equal(input[^1].X, output[outputCount - 1].X);
+        Assert.Equal(input[^1].Y, output[outputCount - 1].Y);
     }
 
     [Fact]
@@ -210,6 +259,10 @@ public class LaserMotionSettingsTests
                             Pt(15000, 15000),
                         };
         var settings = new LaserProcessingSettings { Safety = { Calibrated = true } };
+        settings.Motion.DrawingSpeedUs = 0f;
+        settings.Motion.MotionResponseUs = 0f;
+        settings.Motion.CornerSettleUs = 0f;
+        settings.Motion.TransitionUs = 0f;
         var session = new LaserPipeline.Session();
         var result = session.Apply(settings, input, input.Length, out var frameCount, Pps);
 
@@ -221,7 +274,7 @@ public class LaserMotionSettingsTests
         var work = new List<LaserPoint>(optimized);
         var spare = new List<LaserPoint>();
         var stats = new LaserSafetyTransforms.Stats();
-        var safetyConfig = settings.Safety.ToConfig();
+        var safetyConfig = settings.Safety.ToConfig(Pps);
         var safetyResult = LaserSafetyTransforms.Apply(work, spare, in safetyConfig, ref stats);
 
         Assert.Equal(safetyResult.Count, frameCount);
@@ -235,6 +288,9 @@ public class LaserMotionSettingsTests
         var input = new[] { Pt(0, 0), Pt(20000, 0) };
         var settings = new LaserProcessingSettings { Safety = { Calibrated = true } };
         settings.Motion.DrawingSpeedUs = 8f;
+        settings.Motion.MotionResponseUs = 0f;
+        settings.Motion.CornerSettleUs = 0f;
+        settings.Motion.TransitionUs = 0f;
         var session = new LaserPipeline.Session();
         var result = session.Apply(settings, input, input.Length, out var frameCount, Pps);
         Assert.Equal(6, frameCount);
@@ -264,7 +320,7 @@ public class LaserMotionSettingsTests
     }
 
     [Fact]
-    public void Motion_MissingInOldFile_FallsBackToZero()
+    public void Motion_MissingInOldFile_UsesThePhysicalDefaults()
     {
         var settings = new LaserProcessingSettings();
         var token = JsonConvert.DeserializeObject<Newtonsoft.Json.Linq.JObject>(WriteJson(settings))!;
@@ -272,9 +328,11 @@ public class LaserMotionSettingsTests
 
         var restored = LaserProcessingSettings.ReadFromJson(token)!;
 
-        Assert.Equal(0f, restored.Motion.DrawingSpeedUs);
-        Assert.Equal(0f, restored.Motion.MotionResponseUs);
-        Assert.Equal(0f, restored.Motion.CornerSettleUs);
-        Assert.Equal(0f, restored.Motion.TransitionUs);
+        // A file from before the motion stage existed gets the values that keep the wall equal to
+        // the preview, not the pre-motion zeros that draw every long edge as dashes.
+        Assert.Equal(LaserProcessingSettings.MotionSettings.DefaultDrawingSpeedUs, restored.Motion.DrawingSpeedUs);
+        Assert.Equal(LaserProcessingSettings.MotionSettings.DefaultMotionResponseUs, restored.Motion.MotionResponseUs);
+        Assert.Equal(LaserProcessingSettings.MotionSettings.DefaultCornerSettleUs, restored.Motion.CornerSettleUs);
+        Assert.Equal(LaserProcessingSettings.MotionSettings.DefaultTransitionUs, restored.Motion.TransitionUs);
     }
 }

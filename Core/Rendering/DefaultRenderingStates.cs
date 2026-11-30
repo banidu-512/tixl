@@ -171,4 +171,52 @@ public static class DefaultRenderingStates
             return _defaultSamplerState;
         }
     }
+
+    private static RasterizerState _cullNoneRasterizerState;
+
+    /// <summary>Rasterizes both windings: offscreen utility passes (laser camera, output
+    /// compositor) draw arbitrary scene content whose quads can be mirrored or crossed.</summary>
+    public static RasterizerState CullNoneRasterizerState
+    {
+        get
+        {
+            if (_cullNoneRasterizerState == null || _cullNoneRasterizerState.IsDisposed)
+            {
+                _cullNoneRasterizerState = new RasterizerState(ResourceManager.Device,
+                                                               new RasterizerStateDescription
+                                                                   {
+                                                                       FillMode = FillMode.Solid,
+                                                                       CullMode = CullMode.None,
+                                                                       IsDepthClipEnabled = true,
+                                                                   });
+            }
+
+            return _cullNoneRasterizerState;
+        }
+    }
+
+    private static DepthStencilState _lessEqualDepthStencilState;
+
+    /// <summary>Depth test with LessEqual: 2D layers legitimately sit at the far plane, where a
+    /// strict Less against the cleared 1.0 silently swallows every one of their pixels.</summary>
+    public static DepthStencilState LessEqualDepthStencilState
+    {
+        get
+        {
+            if (_lessEqualDepthStencilState == null || _lessEqualDepthStencilState.IsDisposed)
+            {
+                _lessEqualDepthStencilState = new DepthStencilState(ResourceManager.Device,
+                                                                    new DepthStencilStateDescription
+                                                                        {
+                                                                            IsDepthEnabled = true,
+                                                                            DepthWriteMask = DepthWriteMask.All,
+                                                                            DepthComparison = Comparison.LessEqual,
+                                                                            StencilReadMask = 255,
+                                                                            StencilWriteMask = 255
+                                                                        });
+            }
+
+            return _lessEqualDepthStencilState;
+        }
+    }
 }

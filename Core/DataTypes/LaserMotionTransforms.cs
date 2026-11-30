@@ -45,14 +45,51 @@ public static class LaserMotionTransforms
         if (count <= 0)
             return buffer;
 
-        if (buffer.Length < count)
-            buffer = new LaserPoint[Math.Max(count, 4096)];
-
         // µs per 1000 ILDA units -> samples per unit: one point at the scan rate is
         // 1e6/PPS µs, so a length L needs L·(µs/1000)/(1e6/PPS) = L·µs·PPS/1e9 samples.
         var samplesPerUnit = (double)config.DrawingSpeedUs * config.PointsPerSecond / 1e9;
-        if (samplesPerUnit <= 0)
-            return buffer;
+        if (!double.IsFinite(samplesPerUnit) || samplesPerUnit <= 0)
+        {
+            outputCount = count;
+            return input;
+        }
+
+        // Size for the whole output before writing. Growing only to the input count made every
+        // inserted sample displace a later input point, so a reused buffer silently dropped the
+        // frame tail. The pre-pass measures the exact bounded expansion.
+        var requiredCapacity = (long)count;
+        for (var i = 0; i + 1 < count; i++)
+        {
+            var p = input[i];
+            var next = input[i + 1];
+            if (p.I <= 0 || next.I <= 0)
+                continue;
+
+            var dx = (float)(next.X - p.X);
+            var dy = (float)(next.Y - p.Y);
+            var length = MathF.Sqrt(dx * dx + dy * dy);
+            if (length < 0.5f)
+                continue;
+
+            var wanted = (int)Math.Ceiling(length * samplesPerUnit);
+            if (wanted <= 1)
+                continue;
+
+            requiredCapacity += Math.Min(wanted - 1, MaxUpsample - 1);
+            if (requiredCapacity >= MaxOutputPoints)
+            {
+                requiredCapacity = MaxOutputPoints;
+                break;
+            }
+        }
+
+        var capacity = (int)Math.Max(requiredCapacity, count);
+        if (buffer.Length < capacity)
+            buffer = new LaserPoint[Math.Max(capacity, 4096)];
+
+        // In-place use would overwrite samples the sizing/write pass has not read yet.
+        if (ReferenceEquals(input, buffer))
+            buffer = new LaserPoint[Math.Max(capacity, 4096)];
 
         for (var i = 0; i < count; i++)
         {

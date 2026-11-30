@@ -37,6 +37,22 @@
       "Description": "Selects one of the bundled SDF script collections."
     },
     {
+      "InputId": "6e86c290-7383-578d-b7a3-b086c71325fb"/*E*/,
+      "Position": {
+        "X": -623.259,
+        "Y": -128.50336
+      },
+      "Description": "Added to the stored E value of the entry."
+    },
+    {
+      "InputId": "81cd01b0-2d54-54a3-a552-5ce6f21ff840"/*D*/,
+      "Position": {
+        "X": -623.259,
+        "Y": -173.50336
+      },
+      "Description": "Added to the stored D value of the entry."
+    },
+    {
       "InputId": "de7e613a-1fb9-4939-b423-a15a6a64c328"/*RowSelect*/,
       "Position": {
         "X": -623.259,
@@ -51,22 +67,6 @@
         "Y": -218.50336
       },
       "Description": "Added to the stored C value of the entry."
-    },
-    {
-      "InputId": "81cd01b0-2d54-54a3-a552-5ce6f21ff840"/*D*/,
-      "Position": {
-        "X": -623.259,
-        "Y": -173.50336
-      },
-      "Description": "Added to the stored D value of the entry."
-    },
-    {
-      "InputId": "6e86c290-7383-578d-b7a3-b086c71325fb"/*E*/,
-      "Position": {
-        "X": -623.259,
-        "Y": -128.50336
-      },
-      "Description": "Added to the stored E value of the entry."
     }
   ],
   "SymbolChildUis": [
@@ -127,6 +127,14 @@
       }
     },
     {
+      "ChildId": "41e1c3d9-ce7c-5bcb-b1ad-a481402c56d8",
+      "SymbolName": "Lib.numbers.float.logic.TryParse",
+      "Position": {
+        "X": 229.20715,
+        "Y": 56.493744
+      }
+    },
+    {
       "ChildId": "48e5cd45-7193-474d-861f-ee8d6dd8fb2a",
       "SymbolName": "Lib.numbers.float.logic.TryParse",
       "Position": {
@@ -148,6 +156,22 @@
       "Position": {
         "X": -189.96936,
         "Y": -424.88916
+      }
+    },
+    {
+      "ChildId": "578776bd-d21e-54a8-a141-8f908d3f85cd",
+      "SymbolName": "Lib.numbers.float.logic.TryParse",
+      "Position": {
+        "X": 229.20715,
+        "Y": 226.49374
+      }
+    },
+    {
+      "ChildId": "59db3ca3-88f4-52ce-906f-48b9f33865cf",
+      "SymbolName": "Lib.io.json.GetAttributeFromJsonString",
+      "Position": {
+        "X": 35.207153,
+        "Y": 222.20804
       }
     },
     {
@@ -231,6 +255,14 @@
       }
     },
     {
+      "ChildId": "91be56ef-ac86-522e-9dce-9872c62238b9",
+      "SymbolName": "Lib.io.json.GetAttributeFromJsonString",
+      "Position": {
+        "X": 35.207153,
+        "Y": 52.20804
+      }
+    },
+    {
       "ChildId": "981bc2c4-f823-40b2-9e9b-56951519c852",
       "SymbolName": "Lib.numbers.float.logic.TryParse",
       "Position": {
@@ -244,6 +276,14 @@
       "Position": {
         "X": 881.6144,
         "Y": -240.60657
+      }
+    },
+    {
+      "ChildId": "9cee326d-ac88-55d3-b3d8-5084ee597e48",
+      "SymbolName": "Types.Values.Value",
+      "Position": {
+        "X": -189.96936,
+        "Y": 139.11084
       }
     },
     {
@@ -295,11 +335,27 @@
       }
     },
     {
+      "ChildId": "e148132b-8b97-50af-b03f-22efcc4e3561",
+      "SymbolName": "Types.Values.Value",
+      "Position": {
+        "X": -189.96936,
+        "Y": -30.88916
+      }
+    },
+    {
       "ChildId": "ea6a3606-1be0-4259-8ab6-a31dc3171373",
       "SymbolName": "Lib.numbers.vec3.Vector3Components",
       "Position": {
         "X": -189.96936,
         "Y": -368.88916
+      }
+    },
+    {
+      "ChildId": "ee93478d-e1ad-5ddb-9434-cf3848c678cf",
+      "SymbolName": "Lib.numbers.float.basic.Add",
+      "Position": {
+        "X": 645.47705,
+        "Y": 35.21335
       }
     },
     {
@@ -324,62 +380,6 @@
       "Position": {
         "X": -189.96936,
         "Y": -312.88916
-      }
-    },
-    {
-      "ChildId": "91be56ef-ac86-522e-9dce-9872c62238b9",
-      "SymbolName": "Lib.io.json.GetAttributeFromJsonString",
-      "Position": {
-        "X": 35.207153,
-        "Y": 52.20804
-      }
-    },
-    {
-      "ChildId": "41e1c3d9-ce7c-5bcb-b1ad-a481402c56d8",
-      "SymbolName": "Lib.numbers.float.logic.TryParse",
-      "Position": {
-        "X": 229.20715,
-        "Y": 56.49374400000001
-      }
-    },
-    {
-      "ChildId": "e148132b-8b97-50af-b03f-22efcc4e3561",
-      "SymbolName": "Types.Values.Value",
-      "Position": {
-        "X": -189.96936,
-        "Y": -30.889160000000004
-      }
-    },
-    {
-      "ChildId": "ee93478d-e1ad-5ddb-9434-cf3848c678cf",
-      "SymbolName": "Lib.numbers.float.basic.Add",
-      "Position": {
-        "X": 645.47705,
-        "Y": 35.21334999999999
-      }
-    },
-    {
-      "ChildId": "59db3ca3-88f4-52ce-906f-48b9f33865cf",
-      "SymbolName": "Lib.io.json.GetAttributeFromJsonString",
-      "Position": {
-        "X": 35.207153,
-        "Y": 222.20803999999998
-      }
-    },
-    {
-      "ChildId": "578776bd-d21e-54a8-a141-8f908d3f85cd",
-      "SymbolName": "Lib.numbers.float.logic.TryParse",
-      "Position": {
-        "X": 229.20715,
-        "Y": 226.493744
-      }
-    },
-    {
-      "ChildId": "9cee326d-ac88-55d3-b3d8-5084ee597e48",
-      "SymbolName": "Types.Values.Value",
-      "Position": {
-        "X": -189.96936,
-        "Y": 139.11084
       }
     },
     {
