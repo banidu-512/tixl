@@ -269,6 +269,17 @@ public static class ProtocolInterfaces
         return ResolveAddressForSelection(GetStoredAllowed(protocolKey), CachedUsableInterfaces()) ?? IPAddress.Any;
     }
 
+    /// <summary>
+    /// Starts filling the adapter cache on a worker thread. The editor calls this once after its
+    /// window is up: laser transports resolve their bind from this cache, and the first resolve of a
+    /// session must not enumerate adapters (a call that can stall for hundreds of milliseconds) on a
+    /// render frame.
+    /// </summary>
+    public static void WarmUpAdapters()
+    {
+        ThreadPool.QueueUserWorkItem(_ => CachedUsableInterfaces());
+    }
+
     /// <summary>Re-enumerates this machine's adapters as soon as possible. Adapters normally refresh in
     /// the background every few seconds; the Networking page's Refresh button calls this so a freshly
     /// attached Ethernet interface appears without waiting for the next periodic pass. The enumeration

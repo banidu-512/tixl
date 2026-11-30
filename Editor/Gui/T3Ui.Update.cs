@@ -229,6 +229,11 @@ public static partial class T3Ui
             return;
 
         CompatibleMidiDeviceHandling.InitializeConnectedDevices();
+
+        // Lasers bind their adapter from the protocol matrix's adapter list; fill it once, off the
+        // render thread, instead of letting the first laser pump do the enumeration.
+        T3.Core.Utils.ProtocolInterfaces.WarmUpAdapters();
+
         _initialed = true;
     }
 
