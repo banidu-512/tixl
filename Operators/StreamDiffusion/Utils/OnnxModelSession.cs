@@ -157,6 +157,10 @@ internal sealed class OnnxModelSession : IDisposable
                 }
 
                 Log.Info($"[StreamDiffusion] {name}: ready on {EpLabel(candidate)}");
+
+                // ORT clones the options into the session: the success path used to leak the
+                // native OrtSessionOptions handle (the failure paths already disposed it).
+                options.Dispose();
                 return new OnnxModelSession(session, name, EpLabel(candidate));
             }
             catch (Exception ex) when (candidate != ExecutionProvider.Cpu)

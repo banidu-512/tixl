@@ -27,6 +27,16 @@ internal sealed class LoadVdb : Instance<LoadVdb>
         _job = new BackgroundJob<Key, VdbVolume>(this, nameof(LoadVdb), Load, Volume);
     }
 
+    /** Cached probe of the current address: the file checks run on the evaluation thread and can
+        stall for seconds on a network path that stopped answering. */
+    private string _lastProbeAddress;
+    private string _lastResolvedPath;
+    private long _lastProbeTicks = long.MinValue;
+    private long _lastMtimeTicks;
+
+    /** How often an unchanged address is re-probed for existence and write time. */
+    private const int ProbeIntervalMs = 1000;
+
     private void Update(EvaluationContext context)
     {
         var address = Path.GetValue(context)?.Trim();
@@ -42,7 +52,21 @@ internal sealed class LoadVdb : Instance<LoadVdb>
             return;
         }
 
-        var path = ResolvePath(VdbSequence.Expand(address, frame));
+        // ResolvePath (File.Exists) and the write-time probe run on the evaluation thread and can
+        // stall for seconds on a dead or slow network path. Re-probe an unchanged address at most
+        // once per second; a re-saved file is picked up with up to that much delay, which matches
+        // the worker's own cadence.
+        var expanded = VdbSequence.Expand(address, frame);
+        var now = Environment.TickCount64;
+        if (expanded != _lastProbeAddress || now - _lastProbeTicks >= ProbeIntervalMs)
+        {
+            _lastProbeAddress = expanded;
+            _lastProbeTicks = now;
+            _lastResolvedPath = ResolvePath(expanded);
+            _lastMtimeTicks = _lastResolvedPath != null ? File.GetLastWriteTimeUtc(_lastResolvedPath).Ticks : 0;
+        }
+
+        var path = _lastResolvedPath;
         if (path == null)
         {
             _job.Reset();
@@ -52,7 +76,7 @@ internal sealed class LoadVdb : Instance<LoadVdb>
 
         // Parsing a large file takes seconds; it runs on a worker. The write time makes a file saved again
         // reload, and a sequence played faster than its frames load shows the newest one that finished.
-        var key = new Key(path, gridName, File.GetLastWriteTimeUtc(path).Ticks, scale, zUp, translation);
+        var key = new Key(path, gridName, _lastMtimeTicks, scale, zUp, translation);
         switch (_job.Poll(context, key, out var volume))
         {
             case BackgroundJobOutcome.Ready:

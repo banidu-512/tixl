@@ -132,11 +132,20 @@ public sealed class DepthScan3D : Instance<DepthScan3D>, IStatusProvider, ICusto
             if (_colorPending && _mappedColor == null && !TryMapStaging(ref _colorPending, _colorStaging, ref _colorWaitFrames))
                 return;
 
-            MergeScan(_mappedConf != null, _mappedColor != null);
-            UnmapStaging();
-            _depthPending = false;
-            _confPending = false;
-            _colorPending = false;
+            try
+            {
+                MergeScan(_mappedConf != null, _mappedColor != null);
+            }
+            finally
+            {
+                // A throw here (OOM with multi-million-point lists) must not leave the staging
+                // textures mapped: copying into a still-mapped texture fails, so every later
+                // frame would re-enter the merge and the capture would stay stuck forever.
+                UnmapStaging();
+                _depthPending = false;
+                _confPending = false;
+                _colorPending = false;
+            }
 
             // Capture ended while the copy was in flight: the merge above was valid, now hold.
             if (!capture && !captureOnce && !_recording)
