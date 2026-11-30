@@ -29,4 +29,22 @@
       <ReferenceCopyLocalPaths Include="@(NativeCopyLocalItems)" Condition="'%(NativeCopyLocalItems.TixlSelected)' == 'True'" />
     </ItemGroup>
   </Target>
+
+  <!-- OpenCvSharp does not use the runtimes/<rid>/native lookup: its loader probes only the folder of
+       OpenCvSharp.dll itself (and the CLR directory) for libOpenCvSharpExtern. The NuGet runtime package
+       lands under runtimes/<rid>/native, which that resolver never reads, so any operator package that uses
+       OpenCV dies on the first call with "The type initializer for 'OpenCvSharp.Internal.NativeMethods'
+       threw". Flattening the blob next to the assembly is what makes a Linux or macOS build run. -->
+  <Target Name="FlattenOpenCvSharpNative" AfterTargets="AfterBuild">
+    <ItemGroup>
+      <OpenCvSharpFlatNative Include="$(OutputPath)runtimes/linux-x64/native/libOpenCvSharpExtern.so"
+                             Condition="Exists('$(OutputPath)runtimes/linux-x64/native/libOpenCvSharpExtern.so')" />
+      <OpenCvSharpFlatNative Include="$(OutputPath)runtimes/osx-arm64/native/libOpenCvSharpExtern.dylib"
+                             Condition="Exists('$(OutputPath)runtimes/osx-arm64/native/libOpenCvSharpExtern.dylib')" />
+      <OpenCvSharpFlatNative Include="$(OutputPath)runtimes/osx-x64/native/libOpenCvSharpExtern.dylib"
+                             Condition="Exists('$(OutputPath)runtimes/osx-x64/native/libOpenCvSharpExtern.dylib')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(OpenCvSharpFlatNative)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true"
+          Condition="'@(OpenCvSharpFlatNative)' != ''" />
+  </Target>
 </Project>

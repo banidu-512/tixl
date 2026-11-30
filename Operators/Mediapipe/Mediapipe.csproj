@@ -12,7 +12,7 @@
     <EditorVersion>$(TixlVersion)</EditorVersion>
     <IsEditorOnly>false</IsEditorOnly>
     <DisableTransitiveProjectReferences>true</DisableTransitiveProjectReferences>
-    <TixlCopyLocalPackages>OpenCvSharp4;OpenCvSharp4.runtime.win;Google.Protobuf</TixlCopyLocalPackages>
+    <TixlCopyLocalPackages>OpenCvSharp4;OpenCvSharp4.runtime.win;OpenCvSharp4.official.runtime.linux-x64.slim;OpenCvSharp4.runtime.osx.arm64;OpenCvSharp4.runtime.osx.x64;Google.Protobuf</TixlCopyLocalPackages>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);0108;9084;NU1900</NoWarn>
     <PackageId>fe98a538-31e2-47dc-82a4-62c2e1c29649</PackageId>

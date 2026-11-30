@@ -159,17 +159,6 @@
     <Copy SourceFiles="@(PackageSourceCode)" DestinationFiles="@(PackageSourceCode->'$(OutputPath)/SourceCode/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 
-  <!-- OpenCvSharp does not use the runtimes/<rid>/native lookup: its loader probes only the folder of
-       OpenCvSharp.dll itself (and the CLR directory) for libOpenCvSharpExtern.so. The NuGet runtime package
-       lands under runtimes/linux-x64/native, which that resolver never reads, so DepthAnything's worker dies
-       on start with "The type initializer for 'OpenCvSharp.Internal.NativeMethods' threw". Flattening the
-       Linux blob next to the assembly is what makes a Linux build run. -->
-  <Target Name="FlattenOpenCvSharpNative" AfterTargets="AfterBuild">
-    <ItemGroup>
-      <OpenCvSharpLinuxNative Include="$(OutputPath)runtimes/linux-x64/native/libOpenCvSharpExtern.so" Condition="Exists('$(OutputPath)runtimes/linux-x64/native/libOpenCvSharpExtern.so')" />
-    </ItemGroup>
-    <Copy SourceFiles="@(OpenCvSharpLinuxNative)" DestinationFolder="$(OutputPath)" SkipUnchangedFiles="true" Condition="'@(OpenCvSharpLinuxNative)' != ''" />
-  </Target>
   <ItemGroup>
     <Compile Remove="Examples\**" />
   </ItemGroup>
