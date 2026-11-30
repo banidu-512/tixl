@@ -7,7 +7,7 @@ using Xunit;
 /* Nested types of the catalog (Extension) are used unqualified. */
 using static T3.Editor.ExtensionPackages.ExtensionCatalog;
 
-namespace Core.Tests;
+namespace Editor.IntegrationTests.ExtensionPackages;
 
 /// <summary>
 /// Merge precedence of the extension catalog: the release index wins over feed entries with the same package id,

@@ -39,7 +39,10 @@ internal static class ExtensionCatalog
         string Version,
         Uri PackageUri,
         string? Author = null,
-        bool IsCommunity = false)
+        bool IsCommunity = false,
+        string? Source = null,
+        Uri? FeedUri = null,
+        string? Sha512Hex = null)
     {
         /** No platforms listed means all of them, as for source extensions. */
         public bool IsAvailableHere => Platforms.Length == 0 || Platforms.Contains(InstalledExtensions.CurrentPlatform);
@@ -192,6 +195,23 @@ internal static class ExtensionCatalog
                                  });
     }
 
+    /** Merge precedence: the released and registry entries win over a feed entry with the same
+        package name; feed entries keep the order of their sources. */
+    internal static List<Extension> MergeSources(IReadOnlyList<Extension> catalog, IReadOnlyList<NuGetFeedCatalog.FeedListResult> feedResults)
+    {
+        var merged = new List<Extension>(catalog);
+        foreach (var feedResult in feedResults)
+        {
+            foreach (var extension in feedResult.Extensions)
+            {
+                if (!merged.Exists(e => e.Name == extension.Name))
+                    merged.Add(extension);
+            }
+        }
+
+        return merged;
+    }
+
     /** True when an installed or staged record already matches the catalog entry. Release-index and
         registry entries are pinned by checksum; feed entries list no checksum, so their version decides. */
     internal static bool IsInstalledCurrent(Extension extension, InstalledExtensions.InstalledExtension installedOrStaged)
@@ -234,13 +254,6 @@ internal static class ExtensionCatalog
                 extensions.Add(extension);
         }
 
-        extensions.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
-        if (extensions.Count == 0 && officialError != null && registry.Note != null)
-        {
-            State = new CatalogState(LoadStatus.Failed, [], $"{officialError}\n{registry.Note}");
-            return;
-        }
-
         // The NuGet feeds (nuget.org plus the custom ones) add entries; their failures are
         // per-source notices, never fatal.
         var feedSources = new List<(string Label, string Location)>
@@ -251,22 +264,21 @@ internal static class ExtensionCatalog
             feedSources.Add((FeedSettings.LabelForLocation(feedLocation), feedLocation));
 
         var feedResults = await Task.WhenAll(feedSources.Select(source => NuGetFeedCatalog.ListAsync(source.Location, source.Label)));
-        foreach (var feedResult in feedResults)
-        {
-            foreach (var extension in feedResult.Extensions)
-            {
-                if (!extensions.Exists(e => e.Name == extension.Name))
-                    extensions.Add(extension);
-            }
-        }
+        extensions = MergeSources(extensions, feedResults);
 
         var sourceErrors = feedResults.Select((result, index) => result.Error == null
-                                                                     ? null
-                                                                     : $"{feedSources[index].Label}: {result.Error}")
+                                                                     ? $"{feedSources[index].Label}: {result.Error}"
+                                                                     : null)
                                       .OfType<string>()
                                       .ToList();
 
         extensions.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+        if (extensions.Count == 0 && officialError != null && registry.Note != null)
+        {
+            State = new CatalogState(LoadStatus.Failed, [], $"{officialError}\n{registry.Note}");
+            return;
+        }
+
         string?[] notes = [officialError, registry.Note];
         var note = string.Join('\n', notes.Where(n => n != null));
         State = new CatalogState(LoadStatus.Loaded, extensions, null, note.Length > 0 ? note : null,
@@ -517,7 +529,7 @@ internal static class ExtensionCatalog
 
     /** A project exported with Share Project (ProjectPackageExporter), its files at the archive root. */
     private const string ProjectPackageType = "TixlProject";
-    private const string OfficialIdPrefix = "TiXL.";
+    internal const string OfficialIdPrefix = "TiXL.";
 
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(10) };
 

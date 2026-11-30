@@ -46,15 +46,6 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- The extension catalog and its NuGet feed access have no ImGui dependency, so their pure logic is tested
-             as linked source: merge precedence, compatibility tags, version selection, feed JSON parsing. -->
-        <Compile Include="..\Editor\ExtensionPackages\ExtensionCatalog.cs" Link="ExtensionPackages/ExtensionCatalog.cs" />
-        <Compile Include="..\Editor\ExtensionPackages\InstalledExtensions.cs" Link="ExtensionPackages/InstalledExtensions.cs" />
-        <Compile Include="..\Editor\ExtensionPackages\FeedSettings.cs" Link="ExtensionPackages/FeedSettings.cs" />
-        <Compile Include="..\Editor\ExtensionPackages\NuGetFeedCatalog.cs" Link="ExtensionPackages/NuGetFeedCatalog.cs" />
-    </ItemGroup>
-
-    <ItemGroup>
         <ProjectReference Include="..\Core\Core.csproj" />
         <ProjectReference Include="..\Graphics\Graphics.csproj" />
         <ProjectReference Include="..\Graphics.Compat\Graphics.Compat.csproj" />

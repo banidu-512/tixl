@@ -79,9 +79,22 @@ internal sealed class CsProjectFile
     private string TargetFramework => _projectRootElement.GetOrAddProperty(PropertyType.TargetFramework, ProjectXml.TargetFramework);
     
     /// <summary>
-    /// Earlier versions could archive a project so it wasn't loaded. That feature is gone; this removes the flag
-    /// from a project that is still archived, so it loads like any other. Saves the file and returns true if the
-    /// flag was set. A flag set to false is left alone to avoid rewriting every project file.
+    /// Prevent loading a project
+    /// </summary>
+    public bool IsArchived
+    {
+        get => _projectRootElement.GetOrAddProperty(PropertyType.IsArchived, "false") == "true";
+        set
+        {
+            _projectRootElement.SetOrAddProperty(PropertyType.IsArchived, value ? "true" : "false");
+            UpdateLastModifiedDate(); // This saves the file
+        }
+    }
+
+    /// <summary>
+    /// Removes a stale archived flag from a project that is archived in an old build, so it loads
+    /// like any other. Saves the file and returns true if the flag was set. A flag set to false is
+    /// left alone to avoid rewriting every project file.
     /// </summary>
     public bool TryRemoveArchivedFlag()
     {

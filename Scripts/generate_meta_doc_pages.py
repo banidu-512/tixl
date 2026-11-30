@@ -119,8 +119,12 @@ def main():
         meta_dir.mkdir(exist_ok=True)
         count = 0
         for op_name, cs_path, t3ui_path in find_op_files(package_dir):
+            target = meta_dir / f'{op_name}.md'
+            if target.exists():
+                # Hand-written pages are canonical; the generator only fills gaps.
+                continue
             page = generate_page(op_name, cs_path, t3ui_path)
-            (meta_dir / f'{op_name}.md').write_text(page, encoding='utf-8')
+            target.write_text(page, encoding='utf-8')
             count += 1
         print(f'{package_dir.name}: wrote {count} pages into {meta_dir}')
 
