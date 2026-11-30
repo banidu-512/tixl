@@ -138,7 +138,10 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
 
         var newPort = Port.GetValue(context);
         var portChanged = newPort != _port;
-        if (portChanged || isListeningChanged)
+        // A re-pinned adapter (Settings → Networking) must reach the live socket too: the manager
+        // rebuilds the port group on the next registration when the binding differs.
+        var bindingChanged = _registeredBindingAddress != OscConnectionManager.CurrentBindingAddress;
+        if (portChanged || isListeningChanged || bindingChanged)
         {
             shouldClear = true;
 
@@ -161,6 +164,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
                 // Log.Debug($"Register {newPort}", this);
                 OscConnectionManager.RegisterConsumer(this, newPort);
                 _isConnected = true;
+                _registeredBindingAddress = OscConnectionManager.CurrentBindingAddress;
             }
 
             _port = newPort;
@@ -569,6 +573,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
     private const int UndefinedPortId = -1;
     private int _port = UndefinedPortId;
     private string _address;
+    private string _registeredBindingAddress = "";
 
     private bool _printLogMessages;
 

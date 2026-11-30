@@ -36,6 +36,7 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
     private SacnPacketOptions _packetOptions;
     private readonly byte[] _packetBuffer = new byte[126 + 512];
     private readonly byte[] _universeSequenceNumbers = new byte[65536];
+    private int _lastWarnedUniverse;
 
     // --- MULTI-THREADING OPTIMIZATION: Zero-Allocation Snapshot Architecture ---
     private readonly ConcurrentQueue<FrameData> _dataQueue = new();
@@ -192,12 +193,26 @@ internal sealed class SacnOutput : Instance<SacnOutput>, IStatusProvider, ICusto
 
             buf.CopyTo(frameData.Buffer, currentOffset);
 
-            frameData.Mappings[frameData.MappingCount++] = new InputMapping
+            // sACN universes are 1-63999; an out-of-range value used to index the sequence array out
+            // of bounds in the sender loop, which killed the output with a bogus "Not connected".
+            var startUniverse = universeChannels[i];
+            if (startUniverse is < 1 or > 63999)
             {
-                Offset = currentOffset,
-                Count = buf.Count,
-                StartUniverse = universeChannels[i]
-            };
+                if (_lastWarnedUniverse != startUniverse)
+                {
+                    Log.Warning($"sACN Output: universe {startUniverse} is outside 1-63999 - skipping that input list", this);
+                    _lastWarnedUniverse = startUniverse;
+                }
+            }
+            else
+            {
+                frameData.Mappings[frameData.MappingCount++] = new InputMapping
+                {
+                    Offset = currentOffset,
+                    Count = buf.Count,
+                    StartUniverse = startUniverse
+                };
+            }
 
             currentOffset += buf.Count;
         }

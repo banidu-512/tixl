@@ -80,13 +80,14 @@ public sealed class LocalAdapterResolver
     {
         try
         {
-            // Cached and refreshed off-thread: this is called from the DMX operators' Update whenever the
-            // stored address is not local (the normal case on a second machine), and enumerating adapters
-            // with GetIPProperties stalls for hundreds of milliseconds.
-            return LanInterfaces.GetUsable()
-                                .Select(i => new Adapter(i.Address, i.SubnetMask ?? IPAddress.Parse("255.255.255.255")))
-                                .Prepend(new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0")))
-                                .ToArray();
+            // Through the shared 5 s background cache: this is called from the DMX operators' Update
+            // whenever the stored address is not local (the normal case on a second machine), and
+            // enumerating adapters with GetIPProperties stalls for hundreds of milliseconds — too
+            // much for a per-frame path (the direct call used to hitch the frame every 2 s).
+            return ProtocolInterfaces.CachedUsableInterfaces()
+                                    .Select(i => new Adapter(i.Address, i.SubnetMask ?? IPAddress.Parse("255.255.255.255")))
+                                    .Prepend(new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0")))
+                                    .ToArray();
         }
         catch
         {

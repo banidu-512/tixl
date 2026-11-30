@@ -89,6 +89,10 @@ internal sealed class BoygroupManager
         public int FilesDone;
         public BoygroupDeployer.FileSender? Sender;
         public bool Mirror;
+
+        /** Inventory parts received so far, when the node answers in parts (large projects exceed
+            one frame's payload budget). Null while a single-part answer is expected. */
+        public Dictionary<int, JObject>? InventoryParts;
     }
 
     private readonly List<ClientInfo> _clients = [];
@@ -242,6 +246,8 @@ internal sealed class BoygroupManager
         try
         {
             _password = password ?? "";
+            _pendingSalt = null; // A stale challenge from a previous session must not demand a mac a password-less master won't send.
+            _pendingNonce = null;
             GroupName = group;
             var address = ResolveHost(host);
             if (address == null)
@@ -534,7 +540,16 @@ internal sealed class BoygroupManager
             if (message.IsPresence || message.Json == null)
                 continue;
 
-            HandleMessage(message.Peer, message.Json);
+            // Same containment as the collab drain loop: a throwing handler must not end the
+            // frame or the drain of the remaining messages.
+            try
+            {
+                HandleMessage(message.Peer, message.Json);
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"Boygroup: message from {message.Peer} threw: {e.Message}");
+            }
         }
     }
 
@@ -674,6 +689,24 @@ internal sealed class BoygroupManager
                 break;
 
             case "authOk":
+            {
+                // The master must prove the password with the challenge it sent us, or an impostor
+                // master could commandeer this node (file writes, graph ops, code deploys) by
+                // answering authOk. Skipped when no password was required (no challenge existed).
+                if (_pendingSalt is { } pendingSalt && _pendingNonce is { } pendingNonce)
+                {
+                    var verified = CollabAuth.TryFromHexString(CollabProtocol.GetString(json, "mac"), out var masterMac)
+                                   && CollabAuth.MacsEqual(CollabAuth.ComputeMac(CollabAuth.DeriveKey(_password, pendingSalt), pendingNonce), masterMac);
+                    if (!verified)
+                    {
+                        ErrorText = "The master did not prove the group password — not joining an unverified master (update the master's build)";
+                        Leave();
+                        break;
+                    }
+                }
+
+                _pendingSalt = null;
+                _pendingNonce = null;
                 StatusText = "Joined group";
 
                 // Mark the master connection as trusted so its messages pass the authentication gate.
@@ -686,6 +719,7 @@ internal sealed class BoygroupManager
                 _lastBindingsSent = "";
                 _nextBindingsSendTicks = 0;
                 break;
+            }
 
             case "authFail":
                 ErrorText = "Rejected by server: " + CollabProtocol.GetString(json, "reason", "authentication failed");
@@ -878,7 +912,20 @@ internal sealed class BoygroupManager
     private void CompleteAuth(ClientInfo client)
     {
         client.Peer.IsAuthenticated = true;
-        SendJson(client.Peer, new { t = "authOk", serverName = Environment.MachineName });
+
+        // The client's auth mac only proves the CLIENT knows the password. The master must prove it
+        // too, or any LAN host answering authOk would be handed file writes, graph ops and code
+        // deploys on every node that auto-joins it. No password configured = nothing to prove (the
+        // master's welcome carried no challenge).
+        var authOk = new JObject
+                         {
+                             ["t"] = "authOk",
+                             ["serverName"] = Environment.MachineName,
+                         };
+        if (client.PendingSalt is { } pendingSalt)
+            authOk["mac"] = CollabAuth.ToHexString(CollabAuth.ComputeMac(CollabAuth.DeriveKey(_password, pendingSalt), client.PendingNonce!));
+
+        SendJson(client.Peer, authOk);
 
         // Late joiners must see the show as it runs: the play broadcast only fires when the
         // master's playback state changes, so a client that joined mid-show stayed frozen.
@@ -1039,6 +1086,37 @@ internal sealed class BoygroupManager
     {
         if (client.PendingInventory == null)
             return;
+
+        // Multi-part inventory: accumulate until the last part arrives, then continue with the
+        // merged set. A whole-project inventory exceeds the 1 MiB JSON payload cap on large shows
+        // (receivers silently drop it and the master would re-request forever — deploy deadlock).
+        var totalParts = CollabProtocol.TryGetInt(json, "parts", out var partsValue) && partsValue > 0 ? partsValue : 1;
+        var partIndex = CollabProtocol.TryGetInt(json, "part", out var partValue) && partValue >= 0 ? partValue : 0;
+        if (totalParts > 1 || client.InventoryParts != null)
+        {
+            if (partIndex == 0)
+                client.InventoryParts?.Clear();
+
+            if (partIndex >= totalParts)
+                return;
+
+            client.InventoryParts ??= [];
+            if (json["files"] is JObject partFiles)
+                client.InventoryParts[partIndex] = partFiles;
+
+            if (client.InventoryParts.Count < totalParts)
+                return;
+
+            var merged = new JObject();
+            foreach (var part in Enumerable.Range(0, totalParts))
+            {
+                if (client.InventoryParts.TryGetValue(part, out var files))
+                    merged.Merge(files);
+            }
+
+            client.InventoryParts = null;
+            json["files"] = merged;
+        }
 
         var projectFolder = GetProjectFolder();
         if (string.IsNullOrEmpty(projectFolder))
@@ -1457,7 +1535,9 @@ internal sealed class BoygroupManager
         SendInventoryToMaster(inventory);
     }
 
-    /// <summary>Sends this machine's project inventory, answering the master's requestInventory.</summary>
+    /// <summary>Sends this machine's project inventory, answering the master's requestInventory.
+    /// Split into budgeted parts — one whole-project frame exceeds the JSON payload cap on large
+    /// shows and the master would never see it.</summary>
     private void SendInventoryToMaster(Dictionary<string, BoygroupDeployer.InventoryEntry>? inventory = null)
     {
         var projectFolder = GetProjectFolder();
@@ -1467,13 +1547,26 @@ internal sealed class BoygroupManager
         inventory ??= BoygroupDeployer.BuildInventory(projectFolder,
                                                       Path.GetRelativePath(projectFolder, SetupFiles.FolderIn(projectFolder)));
 
-        SendJson(transport.ServerPeer,
-                 new JObject
-                     {
-                         ["t"] = "inventory",
-                         ["project"] = Path.GetFileName(projectFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
-                         ["files"] = BoygroupDeployer.BuildInventoryMessage(inventory)["files"],
-                     });
+        var allFiles = ((JObject)BoygroupDeployer.BuildInventoryMessage(inventory)["files"]!).Properties().ToList();
+        const int maxFilesPerPart = 4000;
+        var partCount = Math.Max(1, (allFiles.Count + maxFilesPerPart - 1) / maxFilesPerPart);
+        var projectName = Path.GetFileName(projectFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        for (var part = 0; part < partCount; part++)
+        {
+            var chunk = new JObject();
+            foreach (var property in allFiles.Skip(part * maxFilesPerPart).Take(maxFilesPerPart))
+                chunk[property.Name] = property.Value;
+
+            SendJson(transport.ServerPeer,
+                     new JObject
+                         {
+                             ["t"] = "inventory",
+                             ["project"] = projectName,
+                             ["part"] = part,
+                             ["parts"] = partCount,
+                             ["files"] = chunk,
+                         });
+        }
     }
 
     /// <summary>Folder this node is bootstrap-receiving the master's project into (no project was
@@ -1979,7 +2072,7 @@ internal sealed class BoygroupManager
     {
         // The play state itself rides the time anchors (speed 0 vs 1); this only handles the case
         // where a node receives a play control without any anchor yet.
-        var playing = json["playing"]?.Value<bool>() ?? false;
+        var playing = CollabProtocol.TryGetBool(json, "playing", out var playingValue) ? playingValue : false;
         if (Playback.Current != null && _lastSyncStopwatch < 0)
             Playback.Current.PlaybackSpeed = playing ? 1.0 : 0.0;
     }
@@ -2323,7 +2416,9 @@ internal sealed class BoygroupManager
                              {
                                  ServerName = CollabProtocol.GetString(announcement, "server", "boygroup server"),
                                  Address = result.Source.Address.ToString(),
-                                 Port = announcement["port"]?.Value<int>() ?? UserSettings.Config.BoygroupPort,
+                                 Port = CollabProtocol.TryGetInt(announcement, "port", out var announcementPort) && announcementPort is > 0 and <= 65535
+                                            ? announcementPort
+                                            : UserSettings.Config.BoygroupPort,
                              };
 
                 if (announcement["groups"] is JArray groups)

@@ -424,6 +424,10 @@ internal static class CollabBackendWire
         private volatile CollabPeerConnection[] _peerSnapshot = [];
         private int _nextPeerId = 1;
 
+        /** A pending ticket past this age is rejected and dropped; api.php caps ticket lifetime
+            on its side too, so a stalled negotiation must not poll forever. */
+        private const int MaxTicketNegotiationMs = 90_000;
+
         private sealed class HostPeerEntry
         {
             public string TicketId = "";
@@ -434,6 +438,12 @@ internal static class CollabBackendWire
             public BackendRtcLink? Link;
             public CollabPeerConnection? Peer;
             public bool Dead;
+
+            /** TickCount64 when the ticket was first seen; bounds how long it may stay pending. */
+            public readonly long CreatedTicks = Environment.TickCount64;
+
+            /** Consecutive polls the ticket was absent from the server's list. */
+            public int VanishedPolls;
         }
 
         public override IReadOnlyList<CollabPeerConnection> Peers => _peerSnapshot;
@@ -555,6 +565,52 @@ internal static class CollabBackendWire
                     }
                 }
             }
+
+            // Prune the ticket bookkeeping: dead entries leave the list, unlinked tickets the
+            // server no longer returns (evicted by its cap) stop polling, and pending tickets
+            // older than the negotiation window die. An unauthenticated join flood would
+            // otherwise keep one HTTP round-trip per ticket alive forever.
+            List<HostPeerEntry> cancelled;
+            lock (_gate)
+            {
+                var seen = new HashSet<string>();
+                foreach (var ticket in tickets)
+                    seen.Add(ticket.Id);
+
+                var now = Environment.TickCount64;
+                cancelled = [];
+                for (var i = _entries.Count - 1; i >= 0; i--)
+                {
+                    var entry = _entries[i];
+                    if (entry.Dead)
+                    {
+                        _entries.RemoveAt(i);
+                        continue;
+                    }
+
+                    if (entry.Link != null)
+                        continue;
+
+                    if (!seen.Contains(entry.TicketId))
+                    {
+                        entry.VanishedPolls++;
+                        if (entry.VanishedPolls >= 2)
+                        {
+                            _entries.RemoveAt(i);
+                            cancelled.Add(entry);
+                        }
+                    }
+                    else if (now - entry.CreatedTicks > MaxTicketNegotiationMs)
+                    {
+                        _entries.RemoveAt(i);
+                        cancelled.Add(entry);
+                        _ = CollabWebLobby.SetTicketStateAsync(_room, _key, entry.TicketId, "rejected", cancellation);
+                    }
+                }
+            }
+
+            foreach (var entry in cancelled)
+                JoinCancelled?.Invoke(entry.TicketId);
 
             // Approvals that landed between polls flip pending entries to negotiating.
             List<HostPeerEntry> entries;
@@ -809,7 +865,21 @@ internal static class CollabBackendWire
                                        onFailed: reason => OnFailed(reason));
             _link.VideoRtpReceived += rtp => VideoRtpReceived?.Invoke(rtp);
 
-            _ = Task.Run(() => PollLoopAsync(cancellation));
+            // Leave()/Dispose cancel _cancellation; linking it in means a failed join's poll
+            // loop cannot outlive the transport (it used to run on the caller's token, which
+            // JoinViaBackend passes as CancellationToken.None).
+            var linked = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token, cancellation);
+            _ = Task.Run(async () =>
+                             {
+                                 try
+                                 {
+                                     await PollLoopAsync(linked.Token);
+                                 }
+                                 finally
+                                 {
+                                     linked.Dispose();
+                                 }
+                             });
 
             // The channel-open callback completes the handshake; wait for it.
             var deadline = Environment.TickCount64 + 30_000;

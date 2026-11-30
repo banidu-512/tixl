@@ -57,7 +57,8 @@ internal static class BoygroupInputWire
                 if (token is not JArray pair || pair.Count < 2)
                     continue;
 
-                var rawMessage = pair[1]?.Value<int>() ?? 0;
+                // Wrong-typed or non-numeric wire values must be misses, not exceptions out of the frame.
+                var rawMessage = SafeInt(pair[1], 0);
                 if (rawMessage == 0)
                     continue;
 
@@ -81,7 +82,7 @@ internal static class BoygroupInputWire
 
                 try
                 {
-                    osc.Add(new RemoteOscPacket(entry["p"]?.Value<int>() ?? -1, Convert.FromBase64String(base64)));
+                    osc.Add(new RemoteOscPacket(SafeInt(entry["p"], -1), Convert.FromBase64String(base64)));
                 }
                 catch (FormatException)
                 {
@@ -91,5 +92,18 @@ internal static class BoygroupInputWire
         }
 
         return midi.Count > 0 || osc.Count > 0;
+    }
+
+    /** Wrong-typed or non-numeric wire values must be misses, not exceptions out of the frame.
+        Kept local: this file compiles without the collab namespace for the headless tests. */
+    private static int SafeInt(JToken? token, int fallback)
+    {
+        var boxed = (token as JValue)?.Value;
+        return boxed switch
+                   {
+                       int direct => direct,
+                       long wide when wide is >= int.MinValue and <= int.MaxValue => (int)wide,
+                       _ => int.TryParse(token?.ToString(), out var parsed) ? parsed : fallback,
+                   };
     }
 }

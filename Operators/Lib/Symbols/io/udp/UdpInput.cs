@@ -59,6 +59,16 @@ internal sealed class UdpInput : Instance<UdpInput>, IStatusProvider, IDisposabl
         StopListening();
     }
 
+    /** The operator delete path only calls this override, never IDisposable.Dispose —
+        without it a deleted-but-listening op would keep the port bound until restart. */
+    protected override void Dispose(bool disposing)
+    {
+        if (!disposing)
+            return;
+
+        StopListening();
+    }
+
     private void Update(EvaluationContext context)
     {
         _printToLog = PrintToLog.GetValue(context);
@@ -169,18 +179,28 @@ internal sealed class UdpInput : Instance<UdpInput>, IStatusProvider, IDisposabl
                 }
                 catch (SocketException ex)
                 {
-                    if (_runListener)
-                    {
-                        Log.Warning($"UDP Input receive socket error: {ex.Message} (Error Code: {ex.ErrorCode})", this);
-                    }
+                    if (!_runListener)
+                        break;
 
-                    break;
+                    // Retry instead of dying silently: an adapter bounce or buffer overflow
+                    // would otherwise end the listener while the status still claims "Listening".
+                    Log.Warning($"UDP Input receive socket error, retrying: {ex.Message} (Error Code: {ex.ErrorCode})", this);
+                    Thread.Sleep(500);
+                }
+                catch (ObjectDisposedException)
+                {
+                    break; // Socket closed by StopListening.
                 }
                 catch (Exception e)
                 {
                     if (_runListener)
                     {
                         Log.Error($"UDP Input receive error: {e.Message}", this);
+                        Thread.Sleep(200); // An error that repeats every receive must not spin the thread hot.
+                    }
+                    else
+                    {
+                        break;
                     }
                 }
             }

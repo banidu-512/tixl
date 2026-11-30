@@ -3834,18 +3834,59 @@ internal static class DebugServer
 
         public async Task ReadLoopAsync(CancellationToken cancellation)
         {
+            // Framed reads instead of ReadLineAsync so an overlong line can be cut off: a runaway
+            // (or hostile) writer would otherwise grow server memory without bound. Bytes after a
+            // newline stay in this loop's buffer for the next line — nothing is lost.
+            var line = new StringBuilder(256);
+            var buffer = new char[8192];
+            var buffered = 0;
+            var bufferPos = 0;
             try
             {
                 while (!cancellation.IsCancellationRequested)
                 {
-                    var line = await _reader.ReadLineAsync(cancellation);
-                    if (line == null)
-                        break;
+                    line.Clear();
 
-                    if (string.IsNullOrWhiteSpace(line))
-                        continue;
+                    var lineComplete = false;
+                    while (!lineComplete)
+                    {
+                        if (bufferPos >= buffered)
+                        {
+                            buffered = await _reader.ReadAsync(buffer, cancellation);
+                            bufferPos = 0;
+                            if (buffered == 0)
+                            {
+                                // End of stream: a trailing line without its newline still counts.
+                                if (line.Length > 0)
+                                    _requestQueue.Enqueue((this, line.ToString().TrimEnd('\r')));
 
-                    _requestQueue.Enqueue((this, line));
+                                return;
+                            }
+                        }
+
+                        var scanLength = buffered - bufferPos;
+                        var newlineIndex = Array.IndexOf(buffer, '\n', bufferPos, scanLength);
+                        if (newlineIndex >= 0)
+                        {
+                            line.Append(buffer, bufferPos, newlineIndex - bufferPos);
+                            bufferPos = newlineIndex + 1;
+                            lineComplete = true;
+                        }
+                        else
+                        {
+                            line.Append(buffer, bufferPos, scanLength);
+                            bufferPos = buffered;
+                            if (line.Length > MaxLineChars)
+                            {
+                                Log.Debug($"Debug server: request line exceeded {MaxLineChars} chars - disconnecting the client");
+                                return;
+                            }
+                        }
+                    }
+
+                    var request = line.ToString().TrimEnd('\r');
+                    if (request.Length > 0)
+                        _requestQueue.Enqueue((this, request));
                 }
             }
             catch (OperationCanceledException)
@@ -3898,6 +3939,9 @@ internal static class DebugServer
     }
 
     private const int RecentMessageCapacity = 8;
+
+    /** Longest accepted request line; a runaway writer is disconnected instead of growing memory. */
+    private const int MaxLineChars = 1 << 20;
 
     /// <summary>
     /// Every method <see cref="ExecuteMethod"/> handles, reported by getVersion so clients can test for a command

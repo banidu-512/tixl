@@ -14,5 +14,8 @@
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\TiXL.DebugClient\TiXL.DebugClient.csproj" />
+        <!-- Unit tests for editor-assembly helpers (collab wire parsing) run without the
+             editor fixture; the project reference makes CollabProtocol visible to them. -->
+        <ProjectReference Include="..\..\Editor\Editor.csproj" />
     </ItemGroup>
 </Project>

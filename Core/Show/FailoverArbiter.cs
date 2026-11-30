@@ -548,9 +548,19 @@ public static class FailoverArbiter
 
                 length = socket.ReceiveFrom(buffer, ref remote);
             }
+            catch (SocketException e) when (_heartbeatSocket != null)
+            {
+                // A deaf listener is worse than a quiet one: the tick loop keeps sending, so a
+                // transient error (adapter bounce, buffer overflow) must not end receive
+                // permanently — the node would stop hearing peers and the election would go
+                // wrong. Stop()/RebindSockets() null the socket; that closes this loop out.
+                Log.Debug($"Failover: heartbeat receive error, retrying: {e.Message}");
+                Thread.Sleep(500);
+                continue;
+            }
             catch (Exception e) when (e is SocketException or ObjectDisposedException)
             {
-                break;
+                break; // Socket closed by Stop/Rebind — it is null since.
             }
 
             try

@@ -29,6 +29,16 @@ internal sealed class WebServer : Instance<WebServer>, IStatusProvider, IDisposa
         StopServer(); // Stop server and cleanup listener
         _cancellationTokenSource?.Dispose(); // Dispose CancellationTokenSource
     }
+
+    /** The operator delete path only calls this override, never IDisposable.Dispose —
+        without it a deleted-but-serving op would keep the port bound until restart. */
+    protected override void Dispose(bool disposing)
+    {
+        if (!disposing)
+            return;
+
+        Dispose();
+    }
     #endregion
 
     #region Main Update Loop

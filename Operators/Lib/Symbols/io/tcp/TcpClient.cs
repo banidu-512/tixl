@@ -56,6 +56,12 @@ namespace Lib.io.tcp
         private CancellationTokenSource? _cts;
         private bool _disposed;
         private bool _lastConnectState;
+
+        /** TickCount64 deadline of the pending auto-reconnect, 0 while none is pending. */
+        private long _reconnectAtTicks;
+
+        /** Pause between reconnect attempts, so a dead server is not hammered every frame. */
+        private const int ReconnectDelayMs = 3000;
         private string? _lastHost;
         private int _lastPort;
         private string? _lastLocalIp;
@@ -82,6 +88,16 @@ namespace Lib.io.tcp
             _messageHistory.Clear();
         }
 
+        /** The operator delete path only calls this override, never IDisposable.Dispose —
+            without it a deleted op would keep its socket and receive loop. */
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing)
+                return;
+
+            Dispose();
+        }
+
         private void Update(EvaluationContext context)
         {
             if (_disposed)
@@ -96,7 +112,26 @@ namespace Lib.io.tcp
             var settingsChanged = shouldConnect != _lastConnectState || host != _lastHost || port != _lastPort || localIp != _lastLocalIp;
             if (settingsChanged)
             {
+                _reconnectAtTicks = 0;
                 _ = HandleConnectionChange(shouldConnect, host, port, localIp);
+            }
+            else if (shouldConnect && !IsConnected.Value)
+            {
+                // Auto-reconnect: with Connect held on, a dropped link retries after a pause
+                // (it used to sit at "Connecting..." until the user toggled Connect).
+                if (_reconnectAtTicks == 0)
+                {
+                    _reconnectAtTicks = Environment.TickCount64 + ReconnectDelayMs;
+                }
+                else if (Environment.TickCount64 >= _reconnectAtTicks)
+                {
+                    _reconnectAtTicks = 0;
+                    _ = HandleConnectionChange(true, host, port, localIp);
+                }
+            }
+            else
+            {
+                _reconnectAtTicks = 0;
             }
 
             HandleMessageSending(context);

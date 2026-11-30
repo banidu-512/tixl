@@ -262,12 +262,33 @@ internal static class ShowControlBarStatus
     private static string? FirstAddress(IReadOnlyList<BoygroupManager.ClientInfo> clients) =>
         clients.Count > 0 ? clients[0].Peer.RemoteAddress?.ToString() : null;
 
+    /** Memo for the adapter resolve below: enumerating the OS adapters can stall for hundreds of
+        milliseconds, and the status bar draws per frame. UI-thread only. */
+    private static string? _memoAdapterName;
+    private static string? _memoResolved;
+    private static long _memoTicks = long.MinValue;
+
+    private const int AddressMemoMs = 2000;
+
     /// <summary>
     /// The address the serving side is reached on: the adapter pinned for that service (Settings →
     /// Networking), otherwise the local interface a UDP probe toward the first connected peer would
-    /// use — the same route the real show traffic takes.
+    /// use — the same route the real show traffic takes. Resolved at most every 2 s (see memo above).
     /// </summary>
     private static string? LocalAddress(string? towardAddress, string adapterName)
+    {
+        var now = Environment.TickCount64;
+        if (adapterName == _memoAdapterName && now - _memoTicks < AddressMemoMs)
+            return _memoResolved;
+
+        var resolved = ResolveLocalAddress(towardAddress, adapterName);
+        _memoAdapterName = adapterName;
+        _memoResolved = resolved;
+        _memoTicks = now;
+        return resolved;
+    }
+
+    private static string? ResolveLocalAddress(string? towardAddress, string adapterName)
     {
         var pinned = LanInterfaces.ResolveAddress(adapterName)?.ToString();
         if (!string.IsNullOrEmpty(pinned))

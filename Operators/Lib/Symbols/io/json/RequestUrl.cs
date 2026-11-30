@@ -24,24 +24,24 @@ internal sealed class RequestUrl : Instance<RequestUrl>
     }
 
     private bool _triggered;
-        
+
+    /** Shared client: one per trigger used to leak a socket pool (and run with no timeout). */
+    private static readonly HttpClient HttpClient = new(new HttpClientHandler { UseDefaultCredentials = true })
+                                                         {
+                                                             Timeout = TimeSpan.FromSeconds(20),
+                                                         };
+
     private async void Download2(string url)
     {
         try
         {
-            var client = new HttpClient(new HttpClientHandler() { UseDefaultCredentials = true });
-            var request = new HttpRequestMessage
-                              {
-                                  RequestUri = new Uri(url),
-                                  Method = HttpMethod.Get,
-                              };
-            //request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
-            // request.Headers.Add("apikey",
-            //                     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95am9ieXB5b3prdWZyYnJtcW50Iiwicm9sZSI6ImFub24iLCJpYXQiOjE2ODAwMDA4MTUsImV4cCI6MTk5NTU3NjgxNX0.9Km2SmPnOQre_obeKr_DSr2l33PECtMWIF1VuxE1zck");
-            // request.Headers.Add("Authorization",
-            //                     "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im95am9ieXB5b3prdWZyYnJtcW50Iiwicm9sZSI6ImFub24iLCJpYXQiOjE2ODAwMDA4MTUsImV4cCI6MTk5NTU3NjgxNX0.9Km2SmPnOQre_obeKr_DSr2l33PECtMWIF1VuxE1zck");
-            var httpResponseTask = await client.SendAsync(request);
-            Result.Value =await httpResponseTask.Content.ReadAsStringAsync();;
+            using var request = new HttpRequestMessage
+                                    {
+                                        RequestUri = new Uri(url),
+                                        Method = HttpMethod.Get,
+                                    };
+            var response = await HttpClient.SendAsync(request);
+            Result.Value = await response.Content.ReadAsStringAsync();
             Result.DirtyFlag.Invalidate();
         }
         catch (Exception e)

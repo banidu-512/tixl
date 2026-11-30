@@ -54,6 +54,18 @@ internal sealed partial class SettingsWindow
                                              Hosts and joiners must use the same relay. Empty uses the default relay.
                                              """);
 
+        changed |= FormInputs.AddStringInput("Party backend",
+                                             ref config.CollabBackendUrl,
+                                             null,
+                                             null,
+                                             """
+                                             URL of a TiXL party backend (join tickets, session list, remote
+                                             management), e.g. https://example.com/tixl/party.php. Hosts,
+                                             joiners and paired controllers must use the same URL. Empty
+                                             turns backend sessions and remote management off — direct,
+                                             LAN and relay sessions are unaffected.
+                                             """);
+
         changed |= FormInputs.AddStringInput("Password",
                                              ref config.CollabPassword,
                                              null,

@@ -133,25 +133,32 @@ internal static class AiModelDownloadService
         var cancellation = new CancellationTokenSource();
         CancellationByEntryId[entry.Id] = cancellation;
 
-        Task task = null!;
-        task = Task.Run(async () =>
-        {
-            try
-            {
-                await DownloadEntryAsync(entry, status, cancellation.Token);
-            }
-            finally
-            {
-                CancellationByEntryId.TryRemove(entry.Id, out _);
-                cancellation.Dispose();
-
-                // Only remove our own registration; a newer download of the same entry may have started
-                if (RunningTasks.TryGetValue(entry.Id, out var current) && current == task)
-                    RunningTasks.TryRemove(entry.Id, out _);
-            }
-        });
-
+        // Register before the work can run: a download that completes synchronously would
+        // otherwise beat the assignment below, the finally's remove-if-same would never match,
+        // and the entry would stay "running" forever — Start and Remove refuse it from then on.
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var task = completion.Task;
         RunningTasks[entry.Id] = task;
+
+        _ = Task.Run(async () =>
+                         {
+                             try
+                             {
+                                 await DownloadEntryAsync(entry, status, cancellation.Token);
+                             }
+                             finally
+                             {
+                                 CancellationByEntryId.TryRemove(entry.Id, out _);
+                                 cancellation.Dispose();
+
+                                 // Only remove our own registration; a newer download of the same entry may have started
+                                 if (RunningTasks.TryGetValue(entry.Id, out var current) && current == task)
+                                     RunningTasks.TryRemove(entry.Id, out _);
+
+                                 completion.SetResult();
+                             }
+                         });
+
         return task;
     }
 

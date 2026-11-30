@@ -368,7 +368,7 @@ public static class ProtocolInterfaces
     /// call enumerates inline (editor start-up, where the stall is invisible) and later refreshes run
     /// on a worker thread while callers keep using the previous list.
     /// </summary>
-    private static IReadOnlyList<LanInterface> CachedUsableInterfaces()
+    internal static IReadOnlyList<LanInterface> CachedUsableInterfaces()
     {
         var now = Environment.TickCount64;
         if (_adaptersRefreshedTicks >= 0 && now - Volatile.Read(ref _adaptersRefreshedTicks) <= AdapterRefreshIntervalMs)

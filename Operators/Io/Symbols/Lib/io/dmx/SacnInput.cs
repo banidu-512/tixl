@@ -202,18 +202,28 @@ internal sealed class SacnInput : Instance<SacnInput>, IStatusProvider
                 }
                 catch (SocketException ex)
                 {
-                    if (_runListener) // Only log if not intentionally stopping
-                    {
-                        Log.Warning($"sACN Input receive socket error: {ex.Message} (Error Code: {ex.ErrorCode})", this);
-                    }
+                    if (!_runListener)
+                        break;
 
-                    break;
+                    // Retry instead of dying silently: an adapter bounce would otherwise end the
+                    // listener while the show still expects DMX on this universe.
+                    Log.Warning($"sACN Input receive socket error, retrying: {ex.Message} (Error Code: {ex.ErrorCode})", this);
+                    Thread.Sleep(500);
+                }
+                catch (ObjectDisposedException)
+                {
+                    break; // Socket closed by StopListening.
                 }
                 catch (Exception e)
                 {
                     if (_runListener)
                     {
                         Log.Error($"sACN receive error: {e.Message}", this);
+                        Thread.Sleep(200); // An error that repeats every receive must not spin the thread hot.
+                    }
+                    else
+                    {
+                        break;
                     }
                 }
             }

@@ -924,14 +924,18 @@ internal sealed class CollabManager
 
         _ = Task.Run(async () =>
                          {
+                             CollabBackendWire.CollabBackendClientTransport? transport = null;
                              try
                              {
-                                 var transport = new CollabBackendWire.CollabBackendClientTransport(room, TruncateName(LocalIdentity.DisplayName), LocalIdentity.Lang, _joinClaim);
+                                 transport = new CollabBackendWire.CollabBackendClientTransport(room, TruncateName(LocalIdentity.DisplayName), LocalIdentity.Lang, _joinClaim);
                                  await transport.ConnectAsync(CancellationToken.None);
                                  _uiThreadActions.Enqueue(() => CompleteBackendJoin(transport, generation, room));
                              }
                              catch (Exception e)
                              {
+                                 // The transport was never handed to the session: dispose it here,
+                                 // or its signal poll loop and native peer connection leak for good.
+                                 transport?.Dispose();
                                  var message = e.Message;
                                  _uiThreadActions.Enqueue(() =>
                                                           {
@@ -2396,10 +2400,19 @@ internal sealed class CollabManager
             if (message.Peer.SessionClosed && message.IsPresence)
                 continue;
 
-            if (message is { IsPresence: true, Presence: { } presence })
-                HandlePresence(message.Peer, presence);
-            else if (message.Json is { } json)
-                HandleJson(message.Peer, json);
+            // One bad message (a handler bug or an unparseable value from a hostile peer) must
+            // not skip the rest of the frame's messages or escape into the render loop.
+            try
+            {
+                if (message is { IsPresence: true, Presence: { } presence })
+                    HandlePresence(message.Peer, presence);
+                else if (message.Json is { } json)
+                    HandleJson(message.Peer, json);
+            }
+            catch (Exception e)
+            {
+                Log.Warning($"Collab: message from {message.Peer} threw: {e.Message}");
+            }
         }
     }
 
@@ -2685,8 +2698,23 @@ internal sealed class CollabManager
     /// </summary>
     private readonly Dictionary<CollabPeerConnection, PendingHandshake> _pendingAuth = new();
 
+    /** Failed password handshakes tolerated per peer before the host refuses further attempts. */
+    private const int MaxHandshakeFailures = 6;
+
+    /** How long an unauthenticated connection may sit on the host before it is closed, so
+        idle-but-pinging floods cannot hold MaxPeers slots forever. */
+    private const int HandshakeGraceMs = 15_000;
+
     private void HandleHostHello(CollabPeerConnection peer, JObject json)
     {
+        // PBKDF2 runs on the UI thread, and the handshake is reachable pre-auth: a hostile peer
+        // must not be able to mint unlimited challenges or retry wrong passwords forever.
+        if (peer.SessionClosed || peer.HandshakeFailures >= MaxHandshakeFailures)
+        {
+            RejectPeer(peer, "too many failed authentication attempts");
+            return;
+        }
+
         peer.Name = TruncateName(CollabProtocol.GetString(json, "name", "peer"));
         peer.UserId = CollabProtocol.TryGetGuid(json, "userId", out var userId) ? userId : Guid.NewGuid();
         peer.MarkHeardFrom();
@@ -2740,6 +2768,9 @@ internal sealed class CollabManager
 
     private void HandleHostAuth(CollabPeerConnection peer, JObject json)
     {
+        if (peer.SessionClosed)
+            return;
+
         if (!_pendingAuth.TryGetValue(peer, out var pending) || pending.Salt == null || pending.Nonce == null)
         {
             RejectPeer(peer, "no challenge pending");
@@ -2749,6 +2780,7 @@ internal sealed class CollabManager
         if (!CollabAuth.TryFromHexString(CollabProtocol.GetString(json, "mac"), out var mac)
             || mac.Length != CollabAuth.MacSizeBytes)
         {
+            peer.HandshakeFailures++;
             RejectPeer(peer, "malformed authentication response");
             return;
         }
@@ -2757,6 +2789,7 @@ internal sealed class CollabManager
         var expected = CollabAuth.ComputeMac(key, pending.Nonce);
         if (!CollabAuth.MacsEqual(expected, mac))
         {
+            peer.HandshakeFailures++;
             RejectPeer(peer, "wrong password");
             return;
         }
@@ -3972,6 +4005,16 @@ internal sealed class CollabManager
 
         foreach (var peer in Peers)
         {
+            // An unauthenticated connection is a handshake in progress, not a participant. If it
+            // never completes the handshake, it must not hold a MaxPeers slot forever.
+            if (State == SessionState.Hosting && !peer.IsAuthenticated && now - peer.FirstSeenTicks > HandshakeGraceMs)
+            {
+                Log.Info($"Collab: dropped {peer} — no completed handshake within {HandshakeGraceMs / 1000} s");
+                peer.SessionClosed = true;
+                peer.Close();
+                continue;
+            }
+
             if (peer.IsTimedOut)
             {
                 // On a client the host link's death IS the session's death: a relay peer has no
@@ -3979,9 +4022,16 @@ internal sealed class CollabManager
                 // leave the session hanging Connected. End the session here instead.
                 if (State is SessionState.Connected or SessionState.Connecting && _transport?.HostLink == peer)
                 {
-                    Log.Info($"Collab: the host link ({peer}) timed out — ending the session");
-                    Leave();
-                    ErrorText = "Lost connection to the session host";
+                    // A timed-out host link is a connection loss like any other: try to come back
+                    // through the reconnect path instead of ending the session outright (a cable
+                    // pull used to end every client's session even though the host was still up).
+                    Log.Info($"Collab: the host link ({peer}) timed out — trying to reconnect");
+                    if (!TryBeginReconnect("Lost connection to the session host — reconnecting"))
+                    {
+                        Leave();
+                        ErrorText = "Lost connection to the session host";
+                    }
+
                     return;
                 }
 

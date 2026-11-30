@@ -288,6 +288,24 @@ internal static class CollabProtocol
         return rtt is >= 0 and <= 10_000 ? (int)rtt : -1;
     }
 
+    /// <summary>
+    /// Reads an Integer token without throwing. Json.NET's <c>Value&lt;long&gt;()</c> raises
+    /// OverflowException when the literal exceeds long range (it parses oversized literals as
+    /// BigInteger), and these values arrive from unauthenticated peers — a crafted frame must
+    /// be a miss, not an exception out of the frame loop.
+    /// </summary>
+    private static bool TryReadIntegerToken(JToken token, out long value)
+    {
+        if (token is JValue { Value: long directValue })
+        {
+            value = directValue;
+            return true;
+        }
+
+        // BigInteger or otherwise unrepresentable: parse the decimal text (never throws).
+        return long.TryParse(token.ToString(), out value);
+    }
+
     /// <summary>Long read for values that do not fit an int — TickCount64 stamps, for instance.</summary>
     public static bool TryGetLong(JObject json, string property, out long value)
     {
@@ -298,11 +316,17 @@ internal static class CollabProtocol
         switch (token.Type)
         {
             case JTokenType.Integer:
-                value = token.Value<long>();
-                return true;
+                return TryReadIntegerToken(token, out value);
             case JTokenType.Float:
-                value = (long)token.Value<double>();
+            {
+                // Cast of an out-of-range double is unspecified; clamp to something sane.
+                var asDouble = token.Value<double>();
+                if (asDouble is < long.MinValue or >= long.MaxValue)
+                    return false;
+
+                value = (long)asDouble;
                 return true;
+            }
             case JTokenType.String:
                 return long.TryParse(token.Value<string>(), out value);
             default:
@@ -319,8 +343,17 @@ internal static class CollabProtocol
         switch (token.Type)
         {
             case JTokenType.Integer:
-                value = token.Value<int>();
+            {
+                // Value<int>() throws OverflowException on out-of-range integers; read through
+                // long and range-check so an oversized "port" from an unauthenticated peer is a
+                // miss instead of an exception out of the frame loop.
+                if (!TryReadIntegerToken(token, out var asLong) || asLong is < int.MinValue or > int.MaxValue)
+                    return false;
+
+                value = (int)asLong;
                 return true;
+            }
+
             case JTokenType.String:
                 return int.TryParse(token.Value<string>(), out value);
             default:
@@ -337,13 +370,43 @@ internal static class CollabProtocol
         switch (token.Type)
         {
             case JTokenType.Integer:
-                value = token.Value<long>();
+            {
+                if (!TryReadIntegerToken(token, out var asLong))
+                    return false;
+
+                value = asLong;
                 return true;
+            }
             case JTokenType.Float:
                 value = token.Value<double>();
                 return true;
             case JTokenType.String:
                 return double.TryParse(token.Value<string>(), out value);
+            default:
+                return false;
+        }
+    }
+
+    /// <summary>
+    /// Int read for a single token (values that sit in an array, not a named property) — same
+    /// miss-don't-throw contract as the property readers: wrong-typed wire values are misses.
+    /// </summary>
+    public static bool TryGetIntToken(JToken? token, out int value)
+    {
+        value = 0;
+        if (token == null)
+            return false;
+
+        switch (token.Type)
+        {
+            case JTokenType.Integer:
+                if (!TryReadIntegerToken(token, out var asLong) || asLong is < int.MinValue or > int.MaxValue)
+                    return false;
+
+                value = (int)asLong;
+                return true;
+            case JTokenType.String:
+                return int.TryParse(token.Value<string>(), out value);
             default:
                 return false;
         }
@@ -366,8 +429,7 @@ internal static class CollabProtocol
                 return true;
             case JTokenType.Integer:
             {
-                var number = token.Value<long>();
-                if (number is < 0 or > 1)
+                if (!TryReadIntegerToken(token, out var number) || number is < 0 or > 1)
                     return false;
 
                 value = number == 1;

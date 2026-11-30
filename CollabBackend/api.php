@@ -47,7 +47,7 @@ const MAX_WHISPERS_PER_ROOM = 40;
 const MAX_NAME = 48;
 const MAX_TEXT = 256;
 const MAX_TICKETS_PER_ROOM = 16;
-const MAX_MSGS_PER_TICKET = 32;
+const MAX_MSGS_PER_TICKET = 128;
 const MAX_TITLE = 64;
 const MAX_PURPOSE = 24;
 const MAX_PROJECT = 64;
@@ -858,7 +858,11 @@ function op_signal_put(array $input): void
                 $msgs = array_slice($msgs, -MAX_MSGS_PER_TICKET);
             }
 
+            // Absolute write counter: trimming moves the array start, but clients address
+            // messages by the absolute offset of everything ever appended. Without it, a
+            // negotiation past the cap desyncs and the answer is never applied.
             $tickets[$index]['msgs'] = $msgs;
+            $tickets[$index]['next'] = ($ticket['next'] ?? count($msgs)) + 1;
             save_tickets($room, $tickets);
             $foundTicket = true;
             return;
@@ -888,8 +892,21 @@ function op_ticket_get(array $input): void
             continue;
         }
 
-        $msgs = array_slice($ticket['msgs'] ?? [], $since);
-        respond_ok(['msgs' => $msgs, 'state' => $ticket['state'] ?? 'pending']);
+        $msgs = $ticket['msgs'] ?? [];
+        // Slice by absolute sequence: the array start moves when trimming kicks in, so an
+        // offset into the raw array would skip or repeat messages past the cap.
+        $next = (int)($ticket['next'] ?? 0);
+        if ($next < count($msgs)) {
+            $next = count($msgs); // Legacy room written before the counter existed.
+        }
+        $firstSeq = $next - count($msgs);
+        $out = [];
+        foreach ($msgs as $index => $msg) {
+            if ($firstSeq + $index >= $since) {
+                $out[] = $msg;
+            }
+        }
+        respond_ok(['msgs' => $out, 'state' => $ticket['state'] ?? 'pending']);
     }
 
     respond_error('ticket not found');

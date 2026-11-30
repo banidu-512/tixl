@@ -518,19 +518,28 @@ internal class CollabRelayHostTransport : CollabTransport
         {
             Log.Debug($"Collab relay: host link ended: {e.Message}");
         }
-
-        _cancellation.Cancel();
-        _keepAliveTimer.Dispose();
-        lock (_peers)
+        catch (Exception e)
         {
-            foreach (var peer in _peers)
-                peer.SessionClosed = true;
-
-            _peers.Clear();
-            _peerSnapshot = [];
+            // A non-IO exception (a bad value from a buggy relay) used to fault the task and
+            // skip the cleanup below: the link stayed open and the keepalive kept writing into
+            // the void while the session hung. Treat it as a link loss like any other.
+            Log.Warning($"Collab relay: host link failed: {e.Message}");
         }
+        finally
+        {
+            _cancellation.Cancel();
+            _keepAliveTimer.Dispose();
+            lock (_peers)
+            {
+                foreach (var peer in _peers)
+                    peer.SessionClosed = true;
 
-        OnPeerDisconnected(new CollabPeerConnection(Stream.Null, int.MaxValue, null));
+                _peers.Clear();
+                _peerSnapshot = [];
+            }
+
+            OnPeerDisconnected(new CollabPeerConnection(Stream.Null, int.MaxValue, null));
+        }
     }
 
     private async Task<string> ReadRestOfLineAsync(byte firstByte, CancellationToken cancellation)

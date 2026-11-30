@@ -394,7 +394,7 @@ internal static class BoygroupDeployer
 
                 // Restore the server's write time so the next inventory diff sees the file as equal
                 // (SetLastWriteTimeUtc is supported on all platforms).
-                var masterTicks = message["m"]?.Value<long>() ?? 0;
+                var masterTicks = CollabProtocol.TryGetLong(message, "m", out var receivedTicks) ? receivedTicks : 0;
                 if (masterTicks != 0)
                     File.SetLastWriteTimeUtc(fullPath, new DateTime(masterTicks, DateTimeKind.Utc));
 

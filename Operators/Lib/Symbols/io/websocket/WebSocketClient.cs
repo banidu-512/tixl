@@ -1,5 +1,6 @@
 #nullable enable
 using System.Globalization;
+using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Threading;
@@ -21,6 +22,8 @@ namespace Lib.io.websocket
     [Guid("8E9F0A1B-2C3D-4E5F-6A7B-8C9D0E1F2A3B")] // Updated GUID
     internal sealed class WebSocketClient : Instance<WebSocketClient>, IStatusProvider, ICustomDropdownHolder, IDisposable
     {
+        /** Longest accepted message; larger ones are dropped instead of queued. */
+        private const int MaxMessageBytes = 1 << 20;
         private readonly List<string> _messageHistory = new();
         private readonly ConcurrentQueue<string> _receivedQueue = new();
         private readonly object _socketLock = new();
@@ -79,6 +82,12 @@ namespace Lib.io.websocket
         private readonly List<float> _currentReceivedParts = new();
         private bool _disposed;
         private bool _lastConnectState;
+
+        /** TickCount64 deadline of the pending auto-reconnect, 0 while none is pending. */
+        private long _reconnectAtTicks;
+
+        /** Pause between reconnect attempts, so a dead server is not hammered every frame. */
+        private const int ReconnectDelayMs = 3000;
         private string? _lastSentMessage;
         private string? _lastUrl;
         private bool _printToLog;
@@ -105,6 +114,16 @@ namespace Lib.io.websocket
             _messageHistory.Clear();
         }
 
+        /** The operator delete path only calls this override, never IDisposable.Dispose —
+            without it a deleted op would keep its socket and receive loop. */
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing)
+                return;
+
+            Dispose();
+        }
+
         private void Update(EvaluationContext context)
         {
             if (_disposed)
@@ -121,7 +140,26 @@ namespace Lib.io.websocket
             var settingsChanged = shouldConnect != _lastConnectState || url != _lastUrl;
             if (settingsChanged)
             {
+                _reconnectAtTicks = 0;
                 _ = HandleConnectionChange(shouldConnect, url);
+            }
+            else if (shouldConnect && !IsConnected.Value)
+            {
+                // Auto-reconnect: with Connect held on, a dropped link retries after a pause
+                // (it used to sit at "Connecting..." until the user toggled Connect).
+                if (_reconnectAtTicks == 0)
+                {
+                    _reconnectAtTicks = Environment.TickCount64 + ReconnectDelayMs;
+                }
+                else if (Environment.TickCount64 >= _reconnectAtTicks)
+                {
+                    _reconnectAtTicks = 0;
+                    _ = HandleConnectionChange(true, url);
+                }
+            }
+            else
+            {
+                _reconnectAtTicks = 0;
             }
 
             HandleMessageSending(context);
@@ -396,6 +434,8 @@ namespace Lib.io.websocket
         private async Task ReceiveLoop()
         {
             var buffer = new byte[8192];
+            // Fragment accumulator: a message larger than one read arrives as several frames.
+            var message = new MemoryStream();
             try
             {
                 while (true)
@@ -423,21 +463,38 @@ namespace Lib.io.websocket
                         break;
                     }
 
-                    if (result.MessageType == WebSocketMessageType.Text)
+                    // Accumulate fragments: a message larger than one read used to surface as one
+                    // truncated + one bogus message.
+                    message.Write(buffer, 0, result.Count);
+                    if (!result.EndOfMessage)
                     {
-                        var msg = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                        if (_printToLog)
+                        if (message.Length > MaxMessageBytes)
                         {
-                            Log.Debug($"WS Client ← '{msg}'", this);
+                            SetStatus($"Dropping a message over {MaxMessageBytes / 1024} KiB.", IStatusProvider.StatusLevel.Warning);
+                            message.SetLength(0);
                         }
 
-                        _receivedQueue.Enqueue(msg);
-                        ReceivedString.DirtyFlag.Invalidate();
-                        ReceivedLines.DirtyFlag.Invalidate();
-                        WasTrigger.DirtyFlag.Invalidate();
-                        ReceivedDictionary.DirtyFlag.Invalidate();
-                        ReceivedParts.DirtyFlag.Invalidate();
+                        continue;
                     }
+
+                    var msg = result.MessageType == WebSocketMessageType.Text && message.Length <= MaxMessageBytes
+                                  ? Encoding.UTF8.GetString(message.ToArray())
+                                  : null;
+                    message.SetLength(0);
+                    if (msg == null)
+                        continue;
+
+                    if (_printToLog)
+                    {
+                        Log.Debug($"WS Client ← '{msg}'", this);
+                    }
+
+                    _receivedQueue.Enqueue(msg);
+                    ReceivedString.DirtyFlag.Invalidate();
+                    ReceivedLines.DirtyFlag.Invalidate();
+                    WasTrigger.DirtyFlag.Invalidate();
+                    ReceivedDictionary.DirtyFlag.Invalidate();
+                    ReceivedParts.DirtyFlag.Invalidate();
                 }
             }
             catch (Exception ex)

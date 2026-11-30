@@ -471,9 +471,32 @@ internal static class NuGetFeedCatalog
     /** GETs a JSON document from the feed. */
     private static async Task<JsonDocument> ReadJsonAsync(string url)
     {
-        var json = await _http.GetStringAsync(url);
-        return JsonDocument.Parse(json);
+        // One retry on a transient failure: the listing walks several requests per source, and a
+        // single flaky request used to empty that feed's entries for the whole Extensions page.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                var json = await _http.GetStringAsync(url);
+                return JsonDocument.Parse(json);
+            }
+            catch (Exception e) when (attempt == 1 && IsTransientHttpError(e))
+            {
+                await Task.Delay(500);
+            }
+        }
     }
+
+    /** Connection-level failures and server-side errors are worth one retry; timeouts are not
+        (the client timeout is 30 s, and retrying a dead feed would double every page load). */
+    private static bool IsTransientHttpError(Exception exception) => exception switch
+        {
+            HttpRequestException { StatusCode: null } => true,
+            HttpRequestException { StatusCode: HttpStatusCode.RequestTimeout } => true,
+            HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests } => true,
+            HttpRequestException { StatusCode: { } code } => (int)code >= 500,
+            _ => false,
+        };
 
     /** Turns a feed problem into the per-source notice shown on the Extensions page. */
     private static string DescribeError(Exception exception)

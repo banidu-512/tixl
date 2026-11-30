@@ -58,6 +58,16 @@ internal sealed class UdpOutput : Instance<UdpOutput>, IStatusProvider, IDisposa
         CloseSocket();
     }
 
+    /** The operator delete path only calls this override, never IDisposable.Dispose —
+        without it a deleted op would keep its socket. */
+    protected override void Dispose(bool disposing)
+    {
+        if (!disposing)
+            return;
+
+        CloseSocket();
+    }
+
     public IStatusProvider.StatusLevel GetStatusLevel()
     {
         return _lastStatusLevel;

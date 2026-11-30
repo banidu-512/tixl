@@ -76,6 +76,13 @@ internal sealed class CollabPeerConnection
     public volatile bool SessionClosed;
     public volatile bool IsAuthenticated = false;
 
+    /** TickCount64 when the connection appeared; drives the host's handshake grace period. */
+    public readonly long FirstSeenTicks = Environment.TickCount64;
+
+    /** Failed password handshakes (malformed or wrong MAC). Past the cap, the host refuses
+        further attempts — PBKDF2 runs on the UI thread and must not be spammable. */
+    public int HandshakeFailures;
+
     public Guid UserId { get; set; }
     public string Name { get; set; } = "";
 
@@ -205,6 +212,31 @@ internal abstract class CollabTransport : IDisposable
     /// <summary>Drained by <see cref="CollabManager"/> on the UI thread.</summary>
     public readonly ConcurrentQueue<InboundMessage> Inbound = new();
 
+    /// <summary>
+    /// The consumer drains at most a few hundred messages per frame, so a peer that produces small
+    /// frames faster than that must not grow memory without bound. Once full, further frames from
+    /// anyone are dropped and counted; a flood then costs frames, not memory.
+    /// </summary>
+    private const int MaxQueuedInbound = 4096;
+
+    private int _droppedInbound;
+
+    /** Caps the inbound queue; returns false when the frame was dropped. */
+    private bool EnqueueInbound(InboundMessage message)
+    {
+        if (Inbound.Count < MaxQueuedInbound)
+        {
+            Inbound.Enqueue(message);
+            return true;
+        }
+
+        var dropped = Interlocked.Increment(ref _droppedInbound);
+        if (dropped % 2048 == 1)
+            Log.Warning($"Collab: inbound queue full ({MaxQueuedInbound}) — dropped {dropped} message(s); a peer is sending faster than the session consumes");
+
+        return false;
+    }
+
     /// <summary>Raised on a network thread when a peer disconnected. The manager removes it on the UI thread.</summary>
     public event Action<CollabPeerConnection>? PeerDisconnected;
 
@@ -244,12 +276,28 @@ internal abstract class CollabTransport : IDisposable
 
     public void SendJson(CollabPeerConnection peer, object message)
     {
-        SendToPeer(peer, CollabProtocol.FrameType.Json, CollabProtocol.EncodeJson(message));
+        var payload = CollabProtocol.EncodeJson(message);
+        // One locally built oversized command must not read as a dead peer (the write would
+        // throw, and receivers drop 1–4 MiB payloads silently anyway): refuse it here instead.
+        if (payload.Length > CollabProtocol.MaxJsonPayload)
+        {
+            Log.Warning($"Collab: refusing to send a {payload.Length / 1024} KiB JSON message (limit {CollabProtocol.MaxJsonPayload / 1024} KiB) — the producing op should split it");
+            return;
+        }
+
+        SendToPeer(peer, CollabProtocol.FrameType.Json, payload);
     }
 
     public void BroadcastJson(IEnumerable<CollabPeerConnection> peers, object message, CollabPeerConnection? except = null)
     {
         var payload = CollabProtocol.EncodeJson(message);
+        // Same refusal as SendJson: a locally built oversized command must not poison the session.
+        if (payload.Length > CollabProtocol.MaxJsonPayload)
+        {
+            Log.Warning($"Collab: refusing to broadcast a {payload.Length / 1024} KiB JSON message (limit {CollabProtocol.MaxJsonPayload / 1024} KiB) — the producing op should split it");
+            return;
+        }
+
         foreach (var peer in peers)
         {
             if (peer == except || !peer.IsAuthenticated)
@@ -350,7 +398,7 @@ internal abstract class CollabTransport : IDisposable
         {
             case CollabProtocol.FrameType.Json:
                 if (CollabProtocol.TryDecodeJson(payload, out var json))
-                    Inbound.Enqueue(new InboundMessage(peer, json));
+                    EnqueueInbound(new InboundMessage(peer, json));
                 else
                     Log.Warning($"Collab: dropped malformed JSON frame from {peer}");
                 break;
@@ -358,7 +406,7 @@ internal abstract class CollabTransport : IDisposable
             case CollabProtocol.FrameType.Presence:
                 // Presence is advisory display data; silently drop garbage instead of spamming the log.
                 if (PresencePacket.TryDecode(payload, out var presence))
-                    Inbound.Enqueue(new InboundMessage(peer, presence));
+                    EnqueueInbound(new InboundMessage(peer, presence));
                 break;
 
             case CollabProtocol.FrameType.Heartbeat:

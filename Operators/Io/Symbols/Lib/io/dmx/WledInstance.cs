@@ -273,6 +273,16 @@ internal sealed class WledInstance : Instance<WledInstance>, IStatusProvider, IC
         if (_wasDiscovering) StopWledDiscovery();
     }
 
+    /** The operator delete path only calls this override, never IDisposable.Dispose —
+        without it a deleted op would stay in the discovery group. */
+    protected override void Dispose(bool disposing)
+    {
+        if (!disposing)
+            return;
+
+        Dispose();
+    }
+
     #region IStatusProvider
     private string? _statusMessage;
     private IStatusProvider.StatusLevel _statusLevel = IStatusProvider.StatusLevel.Notice;

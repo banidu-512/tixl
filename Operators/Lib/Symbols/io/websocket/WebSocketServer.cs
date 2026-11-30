@@ -1,4 +1,5 @@
 ﻿#nullable enable
+using System.IO;
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using System.Threading;
@@ -13,6 +14,8 @@ namespace Lib.io.websocket
     [Guid("9B4E3C2D-A1F0-4567-89BC-DEF012345678")] // Updated GUID
     public sealed class WebSocketServer : Instance<WebSocketServer>, IStatusProvider, ICustomDropdownHolder, IDisposable
     {
+        /** Longest accepted message; larger ones are dropped instead of queued. */
+        private const int MaxMessageBytes = 1 << 20;
         [Output(Guid = "2A4C9B5E-3D7F-41B0-80F5-1F92D7E0B4C8")]
         public readonly Slot<Command> Result = new();
 
@@ -333,6 +336,9 @@ namespace Lib.io.websocket
         private async Task HandleClient(Guid clientId, WebSocket webSocket)
         {
             var buffer = new byte[8192];
+            // A message larger than one read arrives as several fragments: accumulate until
+            // EndOfMessage, or a >8 KB payload would surface as one truncated + one bogus message.
+            var message = new MemoryStream();
             try
             {
                 while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource!.IsCancellationRequested)
@@ -344,20 +350,36 @@ namespace Lib.io.websocket
                         break;
                     }
 
-                    if (result.MessageType == WebSocketMessageType.Text)
+                    message.Write(buffer, 0, result.Count);
+                    if (!result.EndOfMessage)
                     {
-                        var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
-                        if (_printToLog)
+                        // A message larger than the read buffer: drop it once it passes the cap.
+                        if (message.Length > MaxMessageBytes)
                         {
-                            Log.Debug($"WS Server ← '{message}' from client {clientId}", this);
+                            Log.Warning($"WS Server: dropped a message over {MaxMessageBytes / 1024} KiB from client {clientId}", this);
+                            message.SetLength(0);
                         }
-                        _receivedClientQueue.Enqueue(message);
-                        LastReceivedClientString.DirtyFlag.Invalidate();
-                        LastReceivedClientParts.DirtyFlag.Invalidate();
-                        LastReceivedClientDictionary.DirtyFlag.Invalidate();
-                        ClientMessageWasTrigger.DirtyFlag.Invalidate();
-                        // ExtractedFloat.DirtyFlag.Invalidate(); // Removed
+
+                        continue;
                     }
+
+                    // Complete message: publish text, discard anything else (binary etc.).
+                    var text = result.MessageType == WebSocketMessageType.Text && message.Length <= MaxMessageBytes
+                                   ? Encoding.UTF8.GetString(message.ToArray())
+                                   : null;
+                    message.SetLength(0);
+                    if (text == null)
+                        continue;
+                    if (_printToLog)
+                    {
+                        Log.Debug($"WS Server ← '{text}' from client {clientId}", this);
+                    }
+                    _receivedClientQueue.Enqueue(text);
+                    LastReceivedClientString.DirtyFlag.Invalidate();
+                    LastReceivedClientParts.DirtyFlag.Invalidate();
+                    LastReceivedClientDictionary.DirtyFlag.Invalidate();
+                    ClientMessageWasTrigger.DirtyFlag.Invalidate();
+                    // ExtractedFloat.DirtyFlag.Invalidate(); // Removed
                 }
             }
             catch (OperationCanceledException) { }
@@ -394,16 +416,19 @@ namespace Lib.io.websocket
 
             foreach (var client in clientsToBroadcast)
             {
-                if (client.State == WebSocketState.Open)
+                if (client.State != WebSocketState.Open)
+                    continue;
+
+                try
                 {
-                    try
-                    {
-                        await client.SendAsync(messageBuffer, WebSocketMessageType.Text, true, CancellationToken.None);
-                    }
-                    catch (Exception e)
-                    {
-                        Log.Warning($"WS Server: Failed to send message to a client: {e.Message}", this);
-                    }
+                    // A stalled client must not hold the broadcast — and every later one — hostage;
+                    // the send gets 5 s, then the client fails like any other.
+                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await client.SendAsync(messageBuffer, WebSocketMessageType.Text, true, timeout.Token);
+                }
+                catch (Exception e)
+                {
+                    Log.Warning($"WS Server: Failed to send message to a client: {e.Message}", this);
                 }
             }
         }
@@ -445,6 +470,16 @@ namespace Lib.io.websocket
             Task.Run(StopListening);
             _cancellationTokenSource?.Dispose();
             _listener?.Close();
+        }
+
+        /** The operator delete path only calls this override, never IDisposable.Dispose —
+            without it a deleted-but-listening op would keep the port bound until restart. */
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing)
+                return;
+
+            Dispose();
         }
 
         public IStatusProvider.StatusLevel GetStatusLevel() => _statusLevel;

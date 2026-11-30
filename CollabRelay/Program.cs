@@ -56,6 +56,15 @@ internal static class Program
     private const int MaxListedRooms = 200;
     private const int DiscordCacheMinutes = 10;
 
+    /** Socket budget of the relay process and the per-source share, so one address cannot
+        occupy every connection with idle sockets. */
+    private const int MaxConnections = 512;
+    private const int MaxConnectionsPerAddress = 64;
+
+    private static int _activeConnections;
+    private static int _rejectedConnections;
+    private static readonly ConcurrentDictionary<IPAddress, int> ConnectionsPerAddress = new();
+
     /// <summary>With --require-discord, peers without a valid Discord token are turned away.</summary>
     private static bool _requireDiscord;
 
@@ -104,11 +113,38 @@ internal static class Program
             catch (SocketException e)
             {
                 Console.WriteLine($"accept failed: {e.Message}");
+                await Task.Delay(500); // A sticky listener error must not spin the loop hot.
+                continue;
+            }
+
+            // Bounds: one listener failure mode per cap — total socket budget, per-IP flood.
+            var remoteAddress = (client.Client.RemoteEndPoint as IPEndPoint)?.Address;
+            if (Volatile.Read(ref _activeConnections) >= MaxConnections
+                || (remoteAddress != null && ConnectionsPerAddress.GetOrAdd(remoteAddress, 0) >= MaxConnectionsPerAddress))
+            {
+                Interlocked.Increment(ref _rejectedConnections);
+                client.Close();
                 continue;
             }
 
             client.NoDelay = true;
-            _ = Task.Run(() => HandleConnectionAsync(client));
+            Interlocked.Increment(ref _activeConnections);
+            if (remoteAddress != null)
+                ConnectionsPerAddress.AddOrUpdate(remoteAddress, 1, (_, count) => count + 1);
+
+            _ = Task.Run(async () =>
+                             {
+                                 try
+                                 {
+                                     await HandleConnectionAsync(client);
+                                 }
+                                 finally
+                                 {
+                                     Interlocked.Decrement(ref _activeConnections);
+                                     if (remoteAddress != null)
+                                         ConnectionsPerAddress.AddOrUpdate(remoteAddress, 0, (_, count) => count - 1);
+                                 }
+                             });
         }
     }
 
@@ -490,18 +526,22 @@ internal static class Program
             return;
 
         // Register as a listener; the connection then reads (and discards) anything the client
-        // sends so a closed socket is noticed and the listener is dropped.
+        // sends so a closed socket is noticed and the listener is dropped. The reply is written
+        // before taking the room lock: blocking IO under a lock stalls every frame route.
+        var listenerSlotsFree = false;
         lock (room.Gate)
         {
-            if (room.WhisperListeners.Count >= MaxWhisperListenersPerRoom)
-            {
-                // Full: still tell the client ok so it does not retry a storm; replies just won't arrive.
-                WriteLineAsync(client, "{\"ok\":true,\"listening\":false}").Wait(1000);
-                client.Close();
-                return;
-            }
+            listenerSlotsFree = room.WhisperListeners.Count < MaxWhisperListenersPerRoom;
+            if (listenerSlotsFree)
+                room.WhisperListeners.Add(new WhisperListener(client, request.Name));
+        }
 
-            room.WhisperListeners.Add(new WhisperListener(client, request.Name));
+        if (!listenerSlotsFree)
+        {
+            // Full: still tell the client ok so it does not retry a storm; replies just won't arrive.
+            await WriteLineAsync(client, "{\"ok\":true,\"listening\":false}");
+            client.Close();
+            return;
         }
 
         Console.WriteLine($"whisper listener '{request.Name}' on {room.Code}");
@@ -642,10 +682,11 @@ internal static class Program
 
         lock (found.Gate)
         {
+            // Set before the cap check so a full room answers "room full", not "room not found".
+            room = found;
             if (found.Members.Count >= MaxMembersPerRoom)
                 return false;
 
-            room = found;
             slot = found.AllocateSlot();
             found.Members.Add(slot, client);
             found.MemberIdentities[slot] = identity;
@@ -790,23 +831,34 @@ internal static class Program
 
                 if (targetSlot == BroadcastSlot)
                 {
+                    // Send to all members concurrently: one member that stopped reading (suspended
+                    // laptop, dead Wi-Fi) must not stall the host's whole routing loop, and the
+                    // sequential form once stalled it once per dead member, 10 s each. Per-member
+                    // order is kept by each member's write gate; a member that still stalls its
+                    // full window is dropped and rejoins.
+                    var sends = new List<Task>();
                     foreach (var member in room.MembersSnapshot())
                     {
                         if (!member.Value.Connected)
                             continue;
 
-                        // One member that stopped reading (suspended laptop, dead Wi-Fi) must not
-                        // stall the broadcast for everyone else - drop it and let it rejoin.
-                        try
-                        {
-                            await WriteFrameAsync(member.Value, payloadLength, payload);
-                        }
-                        catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
-                        {
-                            Console.WriteLine($"slot {member.Key} stalled ({e.GetType().Name}), dropping");
-                            member.Value.Close();
-                        }
+                        var memberClient = member.Value;
+                        var memberSlot = member.Key;
+                        sends.Add(Task.Run(async () =>
+                                               {
+                                                   try
+                                                   {
+                                                       await WriteFrameAsync(memberClient, payloadLength, payload);
+                                                   }
+                                                   catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
+                                                   {
+                                                       Console.WriteLine($"slot {memberSlot} stalled ({e.GetType().Name}), dropping");
+                                                       memberClient.Close();
+                                                   }
+                                               }));
                     }
+
+                    await Task.WhenAll(sends);
                 }
                 else if (room.TryGetMember(targetSlot, out var target) && target.Connected)
                 {

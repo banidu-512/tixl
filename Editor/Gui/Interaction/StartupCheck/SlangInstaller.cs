@@ -19,6 +19,19 @@ namespace T3.Editor.Gui.Interaction.StartupCheck;
 /// </remarks>
 internal static class SlangInstaller
 {
+    /// <summary>
+    /// SHA-256 of the pinned release assets (from the GitHub release metadata), so the compiler
+    /// download is pinned like every other automated fetch: this installer writes an executable
+    /// that later compiles all shaders, and a corrupted or substituted archive must not run.
+    /// Update together with <see cref="SlangShaderCompiler.PinnedVersion"/>.
+    /// </summary>
+    private static readonly Dictionary<string, string> PinnedSha256 = new(StringComparer.Ordinal)
+                                                                         {
+                                                                             ["slang-2026.18-windows-x86_64.zip"] = "6ffa4827b519fd0a85b38407049d87ab0c1f045fe2289cb1e6831f965169f8a1",
+                                                                             ["slang-2026.18-macos-x86_64.tar.gz"] = "8d27b7020b102beecaa769c1ff7342dd2534c14cfae505a36e1b71d595208739",
+                                                                             ["slang-2026.18-linux-x86_64-glibc-2.27.tar.gz"] = "e45ea4f117d51b8c1e84fa49f562081e73a9f29d02bd4f7fad20678603282829",
+                                                                             ["slang-2026.18-linux-aarch64-glibc-2.28.tar.gz"] = "5ab662d24241a963ccf7433198d8b89483721407398f035102a8dad5fc6dd501",
+                                                                         };
     /// <summary>True when there is a release build for this platform and architecture.</summary>
     public static bool CanInstall => AssetName != null;
 
@@ -39,7 +52,10 @@ internal static class SlangInstaller
 
         var url = $"https://github.com/shader-slang/slang/releases/download/v{SlangShaderCompiler.PinnedVersion}/{assetName}";
         var staging = TargetDirectory + ".incoming";
-        var archive = Path.Combine(Path.GetTempPath(), assetName);
+        // A unique archive path: a predictable one could be planted by another process between
+        // download and extract, and two editors installing at once would fight over the file.
+        var archive = Path.Combine(Path.GetTempPath(), $"tixl-slang-{Guid.NewGuid():N}-{assetName}");
+        var expectedHash = PinnedSha256.GetValueOrDefault(assetName);
 
         try
         {
@@ -50,6 +66,23 @@ internal static class SlangInstaller
                 response.EnsureSuccessStatusCode();
                 using var target = File.Create(archive);
                 response.Content.CopyToAsync(target).GetAwaiter().GetResult();
+            }
+
+            // The archive is about to become an executable on this machine: verify it against the
+            // pinned hash before anything unpacks it. Refuses to install when the hash is unknown
+            // (a new pinned release must ship with its digest).
+            if (expectedHash == null)
+            {
+                return $"No pinned checksum for {assetName} — refusing to install an unverified archive.";
+            }
+
+            using (var stream = File.OpenRead(archive))
+            {
+                var actualHash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(stream));
+                if (!string.Equals(actualHash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                {
+                    return $"The downloaded archive of {assetName} does not match its pinned checksum — refusing to install it.";
+                }
             }
 
             if (Directory.Exists(staging))

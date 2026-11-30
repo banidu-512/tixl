@@ -41,6 +41,10 @@ namespace Lib.io.tcp
 
         private CancellationTokenSource? _cancellationTokenSource;
         private bool _disposed;
+        private int _broadcastInProgress;
+
+        /** Bounds each per-client broadcast write; a client that stops reading must not hang the next send forever. */
+        private const int SendTimeoutMs = 5000;
 
         private bool _lastListenState;
         private string? _lastLocalIp;
@@ -64,6 +68,16 @@ namespace Lib.io.tcp
             _disposed = true;
 
             Task.Run(StopListening);
+        }
+
+        /** The operator delete path only calls this override, never IDisposable.Dispose —
+            without it a deleted-but-listening op would keep the port bound until restart. */
+        protected override void Dispose(bool disposing)
+        {
+            if (!disposing)
+                return;
+
+            Dispose();
         }
 
         public IStatusProvider.StatusLevel GetStatusLevel()
@@ -195,6 +209,8 @@ namespace Lib.io.tcp
                     }
 
                     var clientId = Guid.NewGuid();
+                    // A client that stops reading must not hang every later broadcast forever.
+                    client.SendTimeout = SendTimeoutMs;
                     _clients[clientId] = client;
                     ConnectionCount.DirtyFlag.Invalidate();
                     if (_printToLog)
@@ -275,20 +291,26 @@ namespace Lib.io.tcp
 
         private async Task BroadcastMessageAsync(string message)
         {
-            if (_clients.IsEmpty) return;
+            // Skips an overlapping broadcast instead of queueing tasks behind a stalled client;
+            // the next SendTrigger/SendOnChange wins.
+            if (_clients.IsEmpty || Interlocked.CompareExchange(ref _broadcastInProgress, 1, 0) != 0)
+                return;
 
-            var data = Encoding.UTF8.GetBytes(message);
-            var clientsToBroadcast = _clients.Values.ToList();
-
-            if (_printToLog)
+            try
             {
-                Log.Debug($"TCP Server → Broadcast '{message}' to {clientsToBroadcast.Count} clients", this);
-            }
+                var data = Encoding.UTF8.GetBytes(message);
+                var clientsToBroadcast = _clients.Values.ToList();
 
-            foreach (var client in clientsToBroadcast)
-            {
-                if (client.Connected)
+                if (_printToLog)
                 {
+                    Log.Debug($"TCP Server → Broadcast '{message}' to {clientsToBroadcast.Count} clients", this);
+                }
+
+                foreach (var client in clientsToBroadcast)
+                {
+                    if (!client.Connected)
+                        continue;
+
                     try
                     {
                         var stream = client.GetStream();
@@ -302,6 +324,10 @@ namespace Lib.io.tcp
                         Log.Warning($"TCP Server: Failed to send to a client: {e.Message}", this);
                     }
                 }
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _broadcastInProgress, 0);
             }
         }
 
