@@ -28,7 +28,9 @@ internal sealed class CollabWindow : Window
     {
         Config.Title = "Collab";
         Config.Visible = false;
-        WindowSizeOverride = new Vector2(640, 660);
+        // Wide enough for the whole tab strip (seven pills) - a clipped last tab would hide Setup
+        // and with it the Discord login.
+        WindowSizeOverride = new Vector2(800, 680);
     }
 
     internal override IReadOnlyList<Window> GetInstances() => [this];
@@ -162,8 +164,25 @@ internal sealed class CollabWindow : Window
     private static void DrawTabLine()
     {
         ImGui.SetCursorPosX(ImGui.GetCursorPosX() + PanelLayout.SpaceS * T3Ui.UiScaleFactor);
-        CustomComponents.SegmentedButton(ref _selectedTab);
+
+        // Short labels keep the seven pills inside the window; the tooltips carry the full names.
+        var index = (int)_selectedTab;
+        if (CustomComponents.SegmentedButton(_tabLabels, ref index, tooltips: _tabTooltips))
+            _selectedTab = (Tab)index;
     }
+
+    private static readonly string[] _tabLabels = ["Chat", "Matching", "Manage", "Remote", "Boygroup", "Failover", "Setup"];
+
+    private static readonly string[] _tabTooltips =
+        [
+            "Session and whisper chat",
+            "Host a party or join a listed session",
+            "The running session: roster, join requests, leave",
+            "Pair this computer and manage your other installations",
+            "Boygrouping: master server, client join and deployment",
+            "Failover: active/standby pairing of two machines",
+            "Identity (Discord login) and hosting defaults",
+        ];
 
     // ---------------------------------------------------------------------------------------
     // Party matching tab: the session browser plus the hosting controls
@@ -260,6 +279,22 @@ internal sealed class CollabWindow : Window
         // -- Form the party.
         PanelLayout.Space(PanelLayout.SpaceL);
         var wantOnline = UserSettings.Config.CollabPartyOnline;
+        if (wantOnline)
+        {
+            var listed = UserSettings.Config.CollabListSession;
+            if (FormInputs.AddCheckBox("List in session browser", ref listed,
+                                       """
+                                       Shows the party in Open sessions so others can find and join it.
+                                       Off: the party still accepts joiners by room code, but it never
+                                       appears in anybody's matching list.
+                                       """,
+                                       false))
+            {
+                UserSettings.Config.CollabListSession = listed;
+                UserSettings.Save();
+            }
+        }
+
         var canForm = !wantOnline || CollabWebLobby.IsConfigured;
         var projectName = ProjectView.Focused?.OpenedProject.Package.DisplayName ?? "";
 

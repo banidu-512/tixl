@@ -511,6 +511,11 @@ internal static class CollabBackendWire
 
         private async Task PollOnceAsync(CancellationToken cancellation)
         {
+            // The register call is fire-and-forget; asking for tickets before it landed answers
+            // "room not found" for a room that is about to exist.
+            if (!CollabWebLobby.IsRegistered(_room))
+                return;
+
             var (tickets, error) = await CollabWebLobby.FetchTicketsAsync(_room, _key, cancellation);
             if (error != null)
             {

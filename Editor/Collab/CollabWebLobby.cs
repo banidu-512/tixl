@@ -186,13 +186,26 @@ internal static class CollabWebLobby
         payload["members"] = 1;
         payload["max"] = 18;
 
+        _registeredRoom = "";
         _ = Task.Run(async () =>
                          {
                              var (_, error) = await PostAsync("register", payload, CancellationToken.None);
                              if (error != null)
+                             {
                                  Log.Debug($"Collab backend: register failed: {error}");
+                                 return;
+                             }
+
+                             _registeredRoom = room;
                          });
     }
+
+    /** The room this client's register call has completed for; empty until the backend answered. */
+    private static volatile string _registeredRoom = "";
+
+    /** False between session start and the register call landing: heartbeat and ticket polling
+     * wait for it instead of asking about a room the backend does not know yet. */
+    public static bool IsRegistered(string room) => _registeredRoom == room;
 
     /// <summary>The platform this editor runs on, as the party table's "race" column shows it.</summary>
     public static string HostPlatform()
@@ -222,7 +235,7 @@ internal static class CollabWebLobby
     /// Also carries the spectator-mode flag so the table's "type" column stays current.</summary>
     public static void Heartbeat(string room, string key, int members, bool editable)
     {
-        if (!IsConfigured)
+        if (!IsConfigured || !IsRegistered(room))
             return;
 
         var payload = RoomPayload(room, key);
@@ -239,7 +252,7 @@ internal static class CollabWebLobby
     /// <summary>Change entry: title/purpose/visibility of the running session.</summary>
     public static void Update(string room, string key, string title, string purpose, string project, bool listed, bool? editable = null)
     {
-        if (!IsConfigured)
+        if (!IsConfigured || !IsRegistered(room))
             return;
 
         var payload = RoomPayload(room, key);
