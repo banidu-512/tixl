@@ -187,6 +187,7 @@ internal static class CollabWebLobby
         payload["max"] = 18;
 
         _registeredRoom = "";
+        var generation = Interlocked.Increment(ref _registrationGeneration);
         _ = Task.Run(async () =>
                          {
                              // Everything guest-facing (listing, tickets, heartbeats) waits for this
@@ -197,7 +198,10 @@ internal static class CollabWebLobby
                                  var (_, error) = await PostAsync("register", payload, CancellationToken.None);
                                  if (error == null)
                                  {
-                                     _registeredRoom = room;
+                                     // A session that ended (or was replaced) while the retries ran
+                                     // must not leave its room registered.
+                                     if (generation == Volatile.Read(ref _registrationGeneration))
+                                         _registeredRoom = room;
                                      return;
                                  }
 
@@ -209,6 +213,9 @@ internal static class CollabWebLobby
                                          + "end and re-host the session to try again.");
                          });
     }
+
+    /** Incremented whenever a register starts or a session unregisters, so late retries can tell. */
+    private static int _registrationGeneration;
 
     /** The room this client's register call has completed for; empty until the backend answered. */
     private static volatile string _registeredRoom = "";
@@ -288,6 +295,8 @@ internal static class CollabWebLobby
 
         if (_registeredRoom == room)
             _registeredRoom = "";
+
+        Interlocked.Increment(ref _registrationGeneration);
 
         _ = Task.Run(async () =>
                          {
