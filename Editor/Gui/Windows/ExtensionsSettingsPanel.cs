@@ -364,7 +364,10 @@ internal static class ExtensionsSettingsPanel
             if (_rows.Any(r => r.Name == name))
                 continue;
 
-            _rows.Add(CreateRow(name, extension.Title, $"Version {extension.Version}", "", true, installed.ContainsKey(name), pending, false));
+            var description = string.IsNullOrWhiteSpace(extension.Description)
+                                  ? $"Version {extension.Version}"
+                                  : extension.Description;
+            _rows.Add(CreateRow(name, extension.Title, description, "", true, installed.ContainsKey(name), pending, false));
         }
     }
 

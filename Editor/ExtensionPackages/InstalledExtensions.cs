@@ -17,7 +17,7 @@ namespace T3.Editor.ExtensionPackages;
 /// </summary>
 internal static class InstalledExtensions
 {
-    internal sealed record InstalledExtension(string Id, string Title, string Version, string Sha256);
+    internal sealed record InstalledExtension(string Id, string Title, string Version, string Sha256, string? Description = null);
 
     /** An extension ready to load: its package folder, the folder with its assembly, and how to read it. */
     internal readonly record struct LoadableExtension(string Folder, string AssemblyDirectory, bool IsSource);

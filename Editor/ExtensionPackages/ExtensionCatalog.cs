@@ -105,7 +105,7 @@ internal static class ExtensionCatalog
                                      var stagedSha256 = await DownloadAndStageAsync(extension);
                                      var pending = InstalledExtensions.ReadPending();
                                      pending.Install[name] = new InstalledExtensions.InstalledExtension(extension.Id, extension.Title, extension.Version,
-                                                                                                        stagedSha256);
+                                                                                                        stagedSha256, extension.Description);
                                      pending.Remove.Remove(name);
                                      InstalledExtensions.WritePending(pending);
                                  });
@@ -136,7 +136,7 @@ internal static class ExtensionCatalog
 
                                          var stagedSha256 = await DownloadAndStageAsync(extension);
                                          stagedNow[extension.Name] = new InstalledExtensions.InstalledExtension(extension.Id, extension.Title, extension.Version,
-                                                                                                                 stagedSha256);
+                                                                                                                 stagedSha256, extension.Description);
                                      }
 
                                      foreach (var (name, extension) in stagedNow)
@@ -178,7 +178,7 @@ internal static class ExtensionCatalog
         return RunOperationAsync(() =>
                                  {
                                      Operation = new OperationState(true, $"Unpacking {Path.GetFileName(path)}...", false);
-                                     var (id, title, version, platforms, _, _) = ReadPackageIdentity(path);
+                                     var (id, title, version, platforms, description, _) = ReadPackageIdentity(path);
                                      if (platforms.Length > 0 && !platforms.Contains(InstalledExtensions.CurrentPlatform))
                                          throw new InvalidDataException($"{title} is built for {string.Join(", ", platforms)}, not for {InstalledExtensions.CurrentPlatform}.");
 
@@ -188,7 +188,7 @@ internal static class ExtensionCatalog
                                      using var stream = File.OpenRead(path);
                                      var sha256 = Convert.ToHexStringLower(SHA256.HashData(stream));
                                      var pending = InstalledExtensions.ReadPending();
-                                     pending.Install[name] = new InstalledExtensions.InstalledExtension(id, title, version, sha256);
+                                     pending.Install[name] = new InstalledExtensions.InstalledExtension(id, title, version, sha256, description);
                                      pending.Remove.Remove(name);
                                      InstalledExtensions.WritePending(pending);
                                      return Task.CompletedTask;
