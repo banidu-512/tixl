@@ -97,6 +97,17 @@ public sealed class LaserVectorizeSession
         /// <summary>Shapes longer than this percentage are dropped (runaway background strokes).
         /// 0 = off.</summary>
         public float MaxPathLengthPct;
+
+        /// <summary>What happens when more shapes than <see cref="MaxPaths"/> were traced:
+        /// FirstCome keeps the trace order, KeepLongest/KeepShortest rank by traced length.</summary>
+        public PathLimitModes PathLimitMode;
+    }
+
+    public enum PathLimitModes
+    {
+        FirstCome,
+        KeepLongest,
+        KeepShortest,
     }
 
     /// <summary>The emitted frame — valid up to <see cref="Count"/> after <see cref="Run"/>.</summary>
@@ -313,6 +324,8 @@ public sealed class LaserVectorizeSession
         cap = Math.Min(cap, DefaultPointCap);
         EnsureOut(cap);
         _params = p;
+        _shapeRanges.Clear();
+        _selectShapes = p.PathLimitMode != PathLimitModes.FirstCome && p.MaxPaths > 0;
         // The path-length filter's percentages base on the working image's larger dimension.
         _params.WorkingMaxDimension = Math.Max(_workW, _workH);
 
@@ -341,11 +354,57 @@ public sealed class LaserVectorizeSession
             }
         }
 
+        if (_selectShapes)
+            SelectShapes(p);
+
         Stats.WorkWidth = _workW;
         Stats.WorkHeight = _workH;
         Stats.Shapes = _shapes;
         Stats.Points = _outCount;
         Stats.OverBudget = _outCount >= _out.Length && _out.Length > 0;
+    }
+
+    /// <summary>Compacts the emitted buffer to the MaxPaths shapes the mode favours: longest
+    /// or shortest first, ties in trace order. Ranges keep their spatial order, so the tour
+    /// stays local instead of jumping across the frame.</summary>
+    private void SelectShapes(in Params p)
+    {
+        if (_shapeRanges.Count <= p.MaxPaths)
+            return;
+
+        var keepLongest = p.PathLimitMode == PathLimitModes.KeepLongest;
+        var order = new List<int>(_shapeRanges.Count);
+        for (var i = 0; i < _shapeRanges.Count; i++)
+            order.Add(i);
+
+        order.Sort((a, b) =>
+                   {
+                       var cmp = _shapeRanges[a].Length.CompareTo(_shapeRanges[b].Length);
+                       if (cmp != 0)
+                           return keepLongest ? -cmp : cmp;
+                       return a.CompareTo(b);
+                   });
+
+        var keep = new bool[_shapeRanges.Count];
+        for (var i = 0; i < p.MaxPaths && i < order.Count; i++)
+            keep[order[i]] = true;
+
+        var write = 0;
+        var keptShapes = 0;
+        for (var i = 0; i < _shapeRanges.Count; i++)
+        {
+            if (!keep[i])
+                continue;
+
+            var range = _shapeRanges[i];
+            for (var k = 0; k < range.Count && write < _out.Length; k++)
+                _out[write++] = _out[range.Start + k];
+            keptShapes++;
+        }
+
+        Stats.ShapesClipped += _shapeRanges.Count - keptShapes;
+        _shapes = keptShapes;
+        _outCount = write;
     }
 
     private readonly Action<List<float>, bool> EmitPathAction;
@@ -919,12 +978,13 @@ public sealed class LaserVectorizeSession
             }
         }
 
-        if (_shapes >= p.MaxPaths)
+        if (!_selectShapes && _shapes >= p.MaxPaths)
         {
             Stats.ShapesClipped++;
             return;
         }
 
+        var recordStart = _selectShapes ? _outCount : -1;
         _shapes++;
 
         var spacing = MathF.Max(0.5f, p.PointSpacing);
@@ -989,6 +1049,9 @@ public sealed class LaserVectorizeSession
                 EmitLit(endX, endY, level);
             }
         }
+
+        if (_selectShapes)
+            _shapeRanges.Add((recordStart, _outCount - recordStart, length));
     }
 
     private static float SegmentLen(float aX, float aY, float bX, float bY)
@@ -1025,7 +1088,7 @@ public sealed class LaserVectorizeSession
             return;
         }
 
-        if (_shapes >= p.MaxPaths)
+        if (!_selectShapes && _shapes >= p.MaxPaths)
         {
             Stats.ShapesClipped++;
             return;
@@ -1034,6 +1097,7 @@ public sealed class LaserVectorizeSession
         if (_outCount + 2 > _out.Length)
             return;
 
+        var dotStart = _selectShapes ? _outCount : -1;
         _shapes++;
         MapPixel(x, y, out var sx, out var sy);
         _out[_outCount++] = LaserPoint.CreateBlanked(sx, sy);
@@ -1048,6 +1112,9 @@ public sealed class LaserVectorizeSession
         EnsureOut(_outCount + dwell);
         for (var d = 0; d < dwell && _outCount < _out.Length; d++)
             _out[_outCount++] = new LaserPoint(sx, sy, r, g, b, 65535);
+
+        if (_selectShapes)
+            _shapeRanges.Add((dotStart, _outCount - dotStart, 0f));
     }
 
     /// <summary>Working pixel coordinate → ILDA field point: aspect-fit into the square field,
@@ -1278,6 +1345,12 @@ public sealed class LaserVectorizeSession
     private LaserPoint[] _out = [];
     private int _outCount;
     private int _shapes;
+
+    // Two-phase path limiting: when the caller wants Keep Longest/Shortest, shapes trace
+    // uncapped while their buffer ranges are recorded; Run() then compacts the buffer to the
+    // selected set. Plain FirstCome keeps the streaming gate (cheaper).
+    private readonly List<(int Start, int Count, float Length)> _shapeRanges = [];
+    private bool _selectShapes;
 
     private readonly List<int> _toDelete = [];
     private List<float> _pathFloats = [];

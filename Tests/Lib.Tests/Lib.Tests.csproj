@@ -33,6 +33,7 @@
         <Compile Include="..\..\Operators\Physics\Utils\PhysicsDecomposition.cs" Link="Utils\PhysicsDecomposition.cs" />
         <Compile Include="..\..\Operators\Lib\Utils\MeshBuffersToGeometry.cs" Link="Utils\MeshBuffersToGeometry.cs" />
         <Compile Include="..\..\Operators\Volume\Utils\BackgroundJob.cs" Link="Utils\BackgroundJob.cs" />
+        <Compile Include="..\..\Operators\Lib\Utils\LaserVectorize.cs" Link="Utils\LaserVectorize.cs" />
     </ItemGroup>
 
     <ItemGroup>

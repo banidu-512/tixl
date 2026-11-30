@@ -140,8 +140,14 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         if (CameraReference.HasInputConnections && !_hasCameraReference)
             return "Camera reference is not usable - using this op's own aim.";
 
+        // A mesh whose edges all cull reads as an empty output - tell the user why instead of
+        // leaving them to guess (usually the camera ended up inside the object, or the crease
+        // slider sits above every fold in the mesh).
+        if (_diagEdgesSeen > 0 && _diagHiddenCulled + _diagFlatCulled >= _diagEdgesSeen && _lastPointCount == 0)
+            return $"All {_diagEdgesSeen} mesh edges culled - the camera is likely inside the object, or CreaseAngle is above every fold.";
+
         if (_overBudget)
-            return $"Over budget: the frame is capped at {_lastCap:N0} points - the excess is dropped. Raise MaxEdgeStep or cull with BackfaceCulling / CreaseAngle.";
+            return $"Over budget: the frame is capped at {_lastCap:N0} points - the excess is dropped. Raise MaxEdgeStep or raise CreaseAngle.";
 
         if (OutputRef.Value == Guid.Empty)
             return "Not routed to a laser output. Drop it on one in the Output Setup.";
@@ -233,11 +239,17 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
             // Second pass for content the vertex capture cannot see (raymarched fields, volumes):
             // a small real render of the scene with this camera's lens, whose depth is lifted back
-            // to world-space dots. Costs a second scene evaluation per pump while enabled.
+            // to world-space dots. Costs a second scene evaluation per pump while enabled. Toggling
+            // it off drops the cache at once - ConvertAndPublish appends whatever dots the cache
+            // still holds, so stale dots would otherwise stream forever.
             if (DepthLiftCapture.GetValue(context))
             {
                 TryRunDepthLiftPass(context);
                 UpdateDepthLiftCache(context);
+            }
+            else if (_depthLiftCount != 0)
+            {
+                _depthLiftCount = 0;
             }
 
             // The vectorize stage runs its own offscreen render pass and caches its shapes for
@@ -347,8 +359,11 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
         var creaseAngle = CreaseAngle.GetValue(context);
         creaseAngle = float.IsFinite(creaseAngle) ? Math.Clamp(creaseAngle, 0f, 180f) : DefaultCreaseAngle;
-        var creaseCosine = MathF.Cos(creaseAngle.ToRadians());
-        var cullBackfaces = BackfaceCulling.GetValue(context);
+        // Coplanar seams are dropped no matter where the slider sits: the effective crease is the
+        // slider's angle or the default, whichever culls more. A drifted slider value cannot
+        // resurrect every quad's triangle diagonal as an X across the face.
+        var creaseCosine = MathF.Min(MathF.Cos(creaseAngle.ToRadians()),
+                                     MathF.Cos(DefaultCreaseAngle.ToRadians()));
         var cameraWorldPosition = GetViewOrigin(WorldToCamera);
 
         _overBudget = false;
@@ -356,8 +371,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
         // Scene capture content changes silently from the GPU's point of view, so it reconverts
         // every frame.
+        _diagEdgesSeen = _diagFlatCulled = _diagHiddenCulled = _diagUnknownNormals = 0;
+
         var combined = WorldToCamera * CameraToClipSpace;
-        var count = AppendCaptured(captured, combined, dotDwell, maxEdgeStep, cap, creaseCosine, cullBackfaces, cameraWorldPosition, out var stats);
+        var count = AppendCaptured(captured, combined, dotDwell, maxEdgeStep, cap, creaseCosine, cameraWorldPosition, out var stats);
 
         // Depth-lift dots (raymarched fields, volumes): projected from the world-space cache,
         // one pump behind the scene. Cap-limited like the captured sources.
@@ -385,6 +402,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         Log.Debug($"LaserCamera: captured sources {stats.Sources}, dots {stats.Dots}, segments {stats.Segments}, wireframe edges {stats.Edges}, output {count} (scene {_lastEvalMs:0.0}ms, readback {_lastReadMs:0.0}ms, data age {_lastDataAgeMs:0.0}ms, {_lastStaleReads} stale reads){(_overBudget ? " OVER BUDGET" : "")}",
                   this);
 
+        if (stats.Edges > 0 || _diagEdgesSeen > 0)
+            Log.Debug($"LaserCamera: mesh edges seen {_diagEdgesSeen}, flat-culled {_diagFlatCulled}, hidden-culled {_diagHiddenCulled}, unknown-normals {_diagUnknownNormals}, emitted {stats.Edges}"
+                      + $" | crease {CreaseAngle.GetValue(default):0.0}", this);
+
         // Logged even for a collapsed frame: a broken aim (unresolved reference, NaN projection) is
         // exactly what an empty output needs to be told apart from a scene that captured nothing.
         var def = _cameraDefinition;
@@ -392,6 +413,49 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                   + $" view[{WorldToCamera.M11:0.00} {WorldToCamera.M22:0.00} {WorldToCamera.M33:0.00} | {WorldToCamera.M41:0.00} {WorldToCamera.M42:0.00} {WorldToCamera.M43:0.00}]"
                   + $" proj[{CameraToClipSpace.M11:0.000} {CameraToClipSpace.M22:0.000}]"
                   + (_hasCameraReference ? " (aim from camera reference)" : " (own aim)"), this);
+
+        if (_lastVectorizeMode != 0)
+        {
+            var brightest = 0;
+            var brightestAlpha = 0;
+            for (var i = 0; i < _vectorizeColorScratch.Length; i++)
+            {
+                var v = _vectorizeColorScratch[i];
+                if (i % 4 == 3)
+                {
+                    if (v > brightestAlpha)
+                        brightestAlpha = v;
+                }
+                else if (v > brightest)
+                {
+                    brightest = v;
+                }
+            }
+
+            var w = _vectorizeColor?.Description.Width ?? 0;
+            var center = w > 0 ? (w / 2 + w / 2 * w) * 4 : 0;
+            var cr = w > 0 ? _vectorizeColorScratch[center] : 0;
+            var cg = w > 0 ? _vectorizeColorScratch[center + 1] : 0;
+            var cb = w > 0 ? _vectorizeColorScratch[center + 2] : 0;
+            var ca = w > 0 ? _vectorizeColorScratch[center + 3] : 0;
+
+            var depthMin = 1f;
+            var depthMax = 0f;
+            if (_vectorizeDepth is { IsDisposed: false } && w > 0
+                                                   && _vectorizeDepthDiagStaging.TryRead(_vectorizeDepth, w, w, _vectorizeDepthScratch))
+            {
+                foreach (var d in _vectorizeDepthScratch)
+                {
+                    if (d < depthMin) depthMin = d;
+                    if (d > depthMax) depthMax = d;
+                }
+            }
+
+            Log.Debug($"LaserCamera: vectorize mode {_lastVectorizeMode} readFailed {_lastVectorizeReadFailed}"
+                      + $" rgb {brightest}/255 alpha {brightestAlpha}/255 shapes {_vectorizeCount}"
+                      + $" center {cr},{cg},{cb},{ca} target {w}"
+                      + $" depth [{depthMin:0.000}..{depthMax:0.000}]", this);
+        }
 
         if (count <= 0)
             return;
@@ -668,7 +732,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// is the only place that decides what is drawn (Draw ops and their capture inputs).
     /// </summary>
     private int AppendCaptured(CapturedScene? captured, Matrix4x4 viewClip, int dotDwell, float maxEdgeStep, int cap,
-                               float creaseCosine, bool cullBackfaces, Vector3 cameraWorldPosition, out EncodeStats stats)
+                               float creaseCosine, Vector3 cameraWorldPosition, out EncodeStats stats)
     {
         stats = default;
         var count = 0;
@@ -700,15 +764,12 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                     break;
 
                 case GeometryPrimitiveKind.Mesh:
-                    // Backface culling needs the eye point in the source's own space; a singular
+                    // Hidden-line culling needs the eye point in the source's own space; a singular
                     // object transform just leaves its edges drawn.
                     var objectCameraPosition = default(Vector3);
-                    var cull = false;
-                    if (cullBackfaces && Matrix4x4.Invert(source.ObjectToWorld, out var worldToObject))
-                    {
-                        cull = true;
+                    var cull = Matrix4x4.Invert(source.ObjectToWorld, out var worldToObject);
+                    if (cull)
                         objectCameraPosition = Vector3.Transform(cameraWorldPosition, worldToObject);
-                    }
 
                     count = AppendMeshWireframe(source.Vertices, source.EdgeIndices, source.EdgeIndexCount, source.EdgeNormals,
                                                 objectToClip, objectCameraPosition, cull, creaseCosine, maxEdgeStep, cap, count, out var edges);
@@ -959,12 +1020,13 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// Mesh content: each unique triangle edge becomes an isolated lit run - blanked
     /// approach, then straight-line samples from start to end. The edges were welded and
     /// deduplicated once when the capture was read (shared by all cameras), so this only
-    /// culls and projects: a seam both faces fold into flat is the interior of one surface,
-    /// and an edge all of whose faces look away from the camera sits on the object's hidden
-    /// side.
+    /// culls and projects: a seam both faces fold into flat is the interior of one surface
+    /// (the triangle diagonal inside a quad face), and an edge all of whose faces look away
+    /// from the camera sits on the object's hidden side. Both culls are unconditional - the
+    /// scanner draws faces, never triangle splits or see-through interiors.
     /// </summary>
     private int AppendMeshWireframe(PbrVertex[] vertices, int[] edgeIndices, int edgeIndexCount, Vector3[] edgeNormals, Matrix4x4 objectToClip,
-                                    Vector3 cameraPositionObject, bool cullBackfaces, float creaseCosine, float maxEdgeStep, int cap, int count,
+                                    Vector3 cameraPositionObject, bool cull, float creaseCosine, float maxEdgeStep, int cap, int count,
                                     out int edgesEmitted)
     {
         edgesEmitted = 0;
@@ -980,11 +1042,21 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
             var n0 = edgeNormals[e];
             var n1 = edgeNormals[e + 1];
+            _diagEdgesSeen++;
             if (IsFlatSeam(n0, n1, creaseCosine))
+            {
+                _diagFlatCulled++;
                 continue;
+            }
 
-            if (cullBackfaces && IsEdgeHidden(n0, n1, vertices[i0].Position, cameraPositionObject))
+            if (!(float.IsFinite(Vector3.Dot(n0, n1)) && float.IsFinite(n0.X + n0.Y + n0.Z + n1.X + n1.Y + n1.Z)))
+                _diagUnknownNormals++;
+
+            if (cull && IsEdgeHidden(n0, n1, vertices[i0].Position, cameraPositionObject))
+            {
+                _diagHiddenCulled++;
                 continue;
+            }
 
             // Clipped, not clamped: an edge that leaves the frame is cut at the border; one
             // entirely outside the camera is not drawn at all.
@@ -1024,26 +1096,29 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// projects. Edges match across split-vertex seams: they are keyed by welded vertex position,
     /// so a cube with per-face normals does not draw every edge of its six faces as an independent
     /// border. Alongside each edge it keeps the normals of its two adjacent faces (NaN where
-    /// unknown), what the per-camera crease and backface culls in AppendMeshWireframe read.
+    /// unknown), what the per-camera crease and hidden-line culls in AppendMeshWireframe read.
     /// Returns true when <see cref="MaxEdges"/> was reached and further edges were dropped.</summary>
     private bool CollectMeshEdges(Int3[] faces, int faceCount, PbrVertex[] vertices, int vertexCount, CapturedSource target)
     {
         if (_vertexRemap.Length < vertexCount)
             _vertexRemap = new int[Math.Max(vertexCount, _vertexRemap.Length * 2)];
 
-        // Map every vertex to the first vertex sharing its exact position; non-finite positions
-        // never weld (NaN never equals).
+        // Map every vertex to the first vertex sharing its position, quantized to a fine grid:
+        // per-face cube corners are computed per face and differ in the last float bits, and an
+        // exact-position weld misses them - every boundary edge then draws twice (once per face)
+        // with unknown normals, which disables both the crease and the backface culls. Non-finite
+        // positions never weld.
         _positionToVertex.Clear();
         for (var i = 0; i < vertexCount; i++)
         {
             var position = vertices[i].Position;
-            if (_positionToVertex.TryGetValue(position, out var first))
+            if (_positionToVertex.TryGetValue(QuantizePosition(position), out var first))
             {
                 _vertexRemap[i] = first;
             }
             else
             {
-                _positionToVertex[position] = i;
+                _positionToVertex[QuantizePosition(position)] = i;
                 _vertexRemap[i] = i;
             }
         }
@@ -1127,18 +1202,25 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     }
 
     /// <summary>True when every face recorded for the edge faces away from the camera: the edge
-    /// lies on the hidden side of the surface and a backface-culling caller drops it. NaN
-    /// normals keep the edge drawn.</summary>
+    /// lies on the object's hidden side and is never drawn - the scanner shows surfaces, not
+    /// see-through interiors. NaN normals keep the edge drawn.</summary>
     private static bool IsEdgeHidden(Vector3 normal0, Vector3 normal1, Vector3 edgePosition, Vector3 cameraPosition)
     {
         var toCamera = cameraPosition - edgePosition;
         return FacesAway(normal0, toCamera) && FacesAway(normal1, toCamera);
     }
 
+    /// <summary>Faces tilted more than ~6° past edge-on count as hidden. At exactly edge-on the
+    /// dot crosses zero and a face flips visible/hidden every frame of a rotation - its exclusive
+    /// edges then flicker as a tangle of near-parallel lines at the silhouette. The small bias
+    /// keeps those grazing faces culled; silhouette edges survive (their other face is solidly
+    /// visible and draws them anyway).</summary>
+    private const float GrazingFaceDotBias = 0.1f;
+
     private static bool FacesAway(Vector3 normal, Vector3 toCamera)
     {
         var dot = Vector3.Dot(normal, toCamera);
-        return float.IsFinite(dot) && dot <= 0f;
+        return float.IsFinite(dot) && dot <= GrazingFaceDotBias * toCamera.Length();
     }
 
     /// <summary>Unit normal of a triangle, or false when it is degenerate or references missing
@@ -1553,6 +1635,29 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         return true;
     }
 
+    /** The slots one offscreen-pass force-dirty walk has already visited. */
+    private readonly HashSet<ISlot> _forcedSlots = new();
+
+    /** Force-dirties every slot the scene chain reaches, so the offscreen pass re-issues the
+     * draw calls even for a fully quiet graph - a clearing pass must redraw, not re-serve cache. */
+    private void ForceSceneChainDirty()
+    {
+        _forcedSlots.Clear();
+        if (Scene.TryGetFirstConnection(out var source))
+            ForceChainDirty(source);
+        ((ISlot)Scene).DirtyFlag.ForceInvalidate();
+    }
+
+    private void ForceChainDirty(ISlot slot)
+    {
+        if (!_forcedSlots.Add(slot))
+            return;
+
+        slot.DirtyFlag.ForceInvalidate();
+        if (slot.TryGetFirstConnection(out var upstream))
+            ForceChainDirty(upstream);
+    }
+
     /// <summary>
     /// Renders the scene with this camera's lens into the given targets: rasterize, don't
     /// register - the vertex capture already ran, and the draws must draw for real into OUR
@@ -1568,27 +1673,84 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         try
         {
             deviceContext.Rasterizer.SetViewport(new T3.Graphics.Viewport(0, 0, width, height, 0f, 1f));
+            // The scissor inherits from the last real view pass - a tight rectangle elsewhere
+            // would clip every pixel of this pass to nothing.
+            deviceContext.Rasterizer.SetScissorRectangle(0, 0, width, height);
+            // The state inherits from the last real view pass too - a Back cull rejects the
+            // quads' winding and every sprite draws zero pixels (VS runs, nothing rasterizes).
+            // The scene may contain mirrored or crossed quads, so cull nothing.
+            deviceContext.Rasterizer.State = DefaultRenderingStates.CullNoneRasterizerState;
+            // Same inheritance risk for blend/depth: a write-mask-0 blend or a rejecting depth
+            // func from the editor's last pass silences color or depth exactly the same way.
+            // Opaque blending + a less-EQUAL depth test keep this pass hermetic - LessEqual
+            // because 2D layers legitimately sit at the far plane, where strict Less rejects
+            // them against the cleared 1.0 and they rasterize to zero pixels.
+            deviceContext.OutputMerger.BlendState = DefaultRenderingStates.DefaultBlendState;
+            deviceContext.OutputMerger.DepthStencilState = DefaultRenderingStates.LessEqualDepthStencilState;
+            // Texture-drawing ops sample through pixel-shader sampler slots; in this pass no
+            // resource system has bound them, and D3D returns black for an unbound sampler.
+            // Pre-bind the default sampler over the slots the scene's shaders read, and clear
+            // the slots again in the finally below - the state groups don't track samplers.
+            var sampler = DefaultRenderingStates.DefaultSamplerState;
+            for (var slot = 0; slot < 8; slot++)
+                deviceContext.PixelShader.SetSampler(slot, sampler);
             deviceContext.OutputMerger.SetTargets(dsv, rtvs);
             deviceContext.ClearRenderTargetView(rtv!, clearColor);
             deviceContext.ClearDepthStencilView(dsv!, DepthStencilClearFlags.Depth, 1f, 0);
 
             // Rasterize, don't register: the vertex capture already ran, and the draws must draw
             // for real into OUR targets. GeometryCapture stays off so Draw ops do not double-
-            // register their buffers; CaptureOnlyDraws off so they rasterize.
+            // register their buffers; CaptureOnlyDraws off so they rasterize. The draws take the
+            // view from the context - set THIS camera's lens, or the scene rasterizes with the
+            // pump context's stale matrices and nothing lands in the target (a black readback).
+            // ForegroundColor opaque and RequestedResolution like [RenderTarget]: sprites size
+            // themselves from it, and a transparent foreground would blend every draw invisible.
             var prevCapture = context.GeometryCapture;
             var prevCaptureOnly = context.CaptureOnlyDraws;
+            var prevView = context.WorldToCamera;
+            var prevClip = context.CameraToClipSpace;
+            var prevResolution = context.RequestedResolution;
+            var prevForeground = context.ForegroundColor;
+            var prevObjectToWorld = context.ObjectToWorld;
             context.GeometryCapture = null;
             context.CaptureOnlyDraws = false;
+            context.WorldToCamera = WorldToCamera;
+            context.CameraToClipSpace = CameraToClipSpace;
+            context.RequestedResolution = new Int2(width, height);
+            context.ForegroundColor = Vector4.One;
+            // The shared context carries whatever the previous consumer left in ObjectToWorld -
+            // Reset() never restores it. A stale zero matrix collapses every quad to a point.
+            context.ObjectToWorld = System.Numerics.Matrix4x4.Identity;
             try
             {
-                // Commands re-run on every pull, so the scene draws for real here even though the
-                // capture pass just evaluated it; data ops upstream stay frozen by the dirty flags.
+                // Re-run the scene's draw commands HERE. A quiet command chain serves cached
+                // slots on a plain GetValue - the capture can live with that (its GPU buffers
+                // are unchanged), but this pass CLEARS its target first, so cached commands
+                // would leave nothing but the clear color. Force the connected command slot
+                // itself dirty and re-run it directly, so the draws re-issue.
+                ForceSceneChainDirty();
                 Scene.GetValue(context);
+                if (PrintToLog.GetValue(context))
+                {
+                    // A second pass purely for the draw-level diagnostics: the commands re-issue
+                    // on every GetValue, so this doubles the pass's rasterization cost and only
+                    // pays for itself while someone is reading the log.
+                    Lib.render._dx11.api.Draw.LogOffscreenDrawStats = true;
+                    Scene.GetValue(context);
+                    Lib.render._dx11.api.Draw.LogOffscreenDrawStats = false;
+                }
             }
             finally
             {
                 context.GeometryCapture = prevCapture;
                 context.CaptureOnlyDraws = prevCaptureOnly;
+                context.WorldToCamera = prevView;
+                context.CameraToClipSpace = prevClip;
+                context.RequestedResolution = prevResolution;
+                context.ForegroundColor = prevForeground;
+                context.ObjectToWorld = prevObjectToWorld;
+                for (var slot = 0; slot < 8; slot++)
+                    deviceContext.PixelShader.SetSampler(slot, null);
             }
         }
         finally
@@ -1735,6 +1897,9 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             _depthLiftColor = CreateLaserTargetTexture(Format.R8G8B8A8_UNorm, BindFlags.RenderTarget | BindFlags.ShaderResource, resolution);
             _depthLiftDepth = CreateLaserTargetTexture(Format.R32_Typeless, BindFlags.DepthStencil | BindFlags.ShaderResource, resolution);
             _depthLiftRtv = new RenderTargetView(device, _depthLiftColor);
+            // Same as the vectorize targets: SetTargets reads this array - an unassigned entry
+            // leaves the RTV slot null and the pass draws nowhere.
+            _depthLiftRtvs[0] = _depthLiftRtv;
             _depthLiftDsv = new DepthStencilView(device, _depthLiftDepth,
                                                  new DepthStencilViewDescription
                                                      {
@@ -1902,8 +2067,12 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
         RunSceneRenderPass(context, _vectorizeRtv, _vectorizeDsv, _vectorizeRtvs, resolution, resolution, LaserClearColor);
         if (!_vectorizeColorStaging.TryReadBytes(_vectorizeColor!, resolution, resolution, _vectorizeColorScratch))
+        {
+            _lastVectorizeReadFailed = true;
             return;
+        }
 
+        _lastVectorizeReadFailed = false;
         var width = _vectorizeColor!.Description.Width;
         var height = _vectorizeColor.Description.Height;
 
@@ -1924,17 +2093,18 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                                   Threshold = Math.Clamp(VectorizeThreshold.GetValue(context), 0f, 1f),
                                   Thickness = 1,
                                   BlurSize = 1,
-                                  Denoise = 2,
-                                  MaxPaths = 256,
+                                  Denoise = Math.Clamp(VectorizeDenoise.GetValue(context), 0, 64),
+                                  MaxPaths = Math.Clamp(VectorizeMaxPaths.GetValue(context), 1, 4096),
                                   PointSpacing = Math.Clamp(VectorizePointSpacing.GetValue(context), 0.5f, 64f),
                                   UseColor = VectorizeUseColor.GetValue(context),
                                   Brightness = Math.Clamp(VectorizeBrightness.GetValue(context), 0f, 1f),
                                   PointCap = cap,
-                                  EndRepeat = 2,
-                                  InFade = 0f,
-                                  OutFade = 0f,
-                                  MinPathLengthPct = 0f,
-                                  MaxPathLengthPct = 0f,
+                                  EndRepeat = Math.Clamp(VectorizeEndRepeat.GetValue(context), 0, 16),
+                                  InFade = Math.Clamp(VectorizeInFade.GetValue(context), 0f, 1f),
+                                  OutFade = Math.Clamp(VectorizeOutFade.GetValue(context), 0f, 1f),
+                                  MinPathLengthPct = Math.Clamp(VectorizeMinPathLength.GetValue(context), 0f, 100f),
+                                  MaxPathLengthPct = Math.Clamp(VectorizeMaxPathLength.GetValue(context), 0f, 1000f),
+                                  PathLimitMode = (LaserVectorizeSession.PathLimitModes)Math.Clamp(VectorizePathLimitMode.GetValue(context), 0, 2),
                               });
 
         _vectorizeBuffer = _vectorizeSession.Buffer;
@@ -1955,6 +2125,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             _vectorizeColor = CreateLaserTargetTexture(Format.R8G8B8A8_UNorm, BindFlags.RenderTarget | BindFlags.ShaderResource, resolution);
             _vectorizeDepth = CreateLaserTargetTexture(Format.R32_Typeless, BindFlags.DepthStencil | BindFlags.ShaderResource, resolution);
             _vectorizeRtv = new RenderTargetView(device, _vectorizeColor);
+            // SetTargets binds from this array - the view itself is not enough, an unassigned
+            // entry leaves the RTV slot null and every draw of the pass writes nowhere (the
+            // Clear* calls bypass the binding, which masked this for a long time).
+            _vectorizeRtvs[0] = _vectorizeRtv;
             _vectorizeDsv = new DepthStencilView(device, _vectorizeDepth,
                                                  new DepthStencilViewDescription
                                                      {
@@ -1962,6 +2136,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                                                          Dimension = DepthStencilViewDimension.Texture2D
                                                      });
             _vectorizeColorScratch = new byte[resolution * resolution * 4];
+            _vectorizeDepthScratch = new float[resolution * resolution];
             return true;
         }
         catch (Exception e)
@@ -2304,11 +2479,19 @@ private readonly int[] _copyOffsetElements = new int[2];
     private DepthStencilView? _vectorizeDsv;
     private readonly RenderTargetView?[] _vectorizeRtvs = new RenderTargetView[1];
     private readonly StagingTexture _vectorizeColorStaging = new();
+    private readonly StagingTexture _vectorizeDepthDiagStaging = new();
+    private float[] _vectorizeDepthScratch = [];
     private byte[] _vectorizeColorScratch = [];
     private readonly LaserVectorizeSession _vectorizeSession = new();
     private LaserPoint[]? _vectorizeBuffer;
     private int _vectorizeCount;
     private int _lastVectorizeMode;
+
+    /** The vectorize stage's last readback outcome, for the PrintToLog diagnostics. */
+    private bool _lastVectorizeReadFailed;
+
+    /** Wireframe edge-cull counters for the PrintToLog diagnostics (reset per frame). */
+    private int _diagEdgesSeen, _diagFlatCulled, _diagHiddenCulled, _diagUnknownNormals;
 
     /// <summary>The frame tick and wall-clock of the last capture+encode pass - the repeat-
     /// evaluation guard's memory (see RunPipeline).</summary>
@@ -2317,7 +2500,7 @@ private readonly int[] _copyOffsetElements = new int[2];
 
     /// <summary>Black clear color of both offscreen render passes: the vectorizer reads the
     /// render's brightness, so the background must drop out of it.</summary>
-    private static readonly Vector4 LaserClearColor = new(0f, 0f, 0f, 0f);
+    private static readonly Vector4 LaserClearColor = new(0f, 0f, 0f, 1f);
 
     /// <summary>Per-capture edge table: welded edge plus its two adjacent face normals. Reused
     /// across captures (cleared, capacity kept) so a wireframe pass allocates no per-edge
@@ -2327,6 +2510,14 @@ private readonly int[] _copyOffsetElements = new int[2];
     /// <summary>Vertex position to its first occurrence, and the weld remap it fills - what
     /// makes edge keys match across split-vertex seams.</summary>
     private readonly Dictionary<Vector3, int> _positionToVertex = new();
+
+    /** Positions quantized to ~1e-4 mesh units for the weld: per-face computed corners that
+     * should coincide differ in the last float bits, and an exact weld misses them. */
+    private static Vector3 QuantizePosition(Vector3 position)
+    {
+        const float gridScale = 10000f;
+        return new Vector3(MathF.Round(position.X * gridScale), MathF.Round(position.Y * gridScale), MathF.Round(position.Z * gridScale));
+    }
     private int[] _vertexRemap = [];
 
     private struct EdgeRecord
@@ -2346,9 +2537,9 @@ private readonly int[] _copyOffsetElements = new int[2];
     /** The budget the last published frame was built against, for the status message. */
     private int _lastCap = MaxOutputPoints;
 
-    /// <summary>Interior edges whose faces fold less than this (in degrees) count as one flat
-    /// surface - the seam cull that keeps a quad's triangle diagonal from turning every face
-    /// into an X. The CreaseAngle input raises it.</summary>
+    /// <summary>The crease cull always drops seams folding less than this (in degrees) - the
+    /// floor that keeps a quad's triangle diagonal from turning every face into an X even when
+    /// the slider sits below it. The CreaseAngle input can only cull more, never less.</summary>
     private const float DefaultCreaseAngle = 1f;
 
     /// <summary>Hard cap on generated points (1M points = 24 MB scratch) - bounds damage
@@ -2387,24 +2578,8 @@ private readonly int[] _copyOffsetElements = new int[2];
     /** Capture passes an unused staging pair keeps its GPU buffers before they are released. */
     private const int IdlePassesBeforeRelease = 240;
 
-    [Input(Guid = "4F55D55B-B51D-4A29-8788-E1AE21A80960")]
-    public readonly InputSlot<float> MaxEdgeStep = new(DefaultMaxEdgeStep);
-
-    /// <summary>Minimum angle in degrees between a mesh edge's faces for the edge to be drawn;
-    /// seams that fold less read as one surface. The default keeps a quad's triangle diagonal
-    /// out; higher values sketch only the folds and silhouette of a curved mesh, which also
-    /// saves points.</summary>
-    [Input(Guid = "5B629016-9618-4B4B-82E9-B266F330355D")]
-    public readonly InputSlot<float> CreaseAngle = new(DefaultCreaseAngle);
-
-    /// <summary>Drops wireframe edges whose faces all face away from the camera - the hidden
-    /// side of a closed mesh. Needs consistent triangle winding; leave off for meshes with
-    /// unknown winding.</summary>
-    [Input(Guid = "EF444CD1-F58E-4D92-A09A-8B6A93487DD9")]
-    public readonly InputSlot<bool> BackfaceCulling = new();
-
-    [Input(Guid = "0C48ED58-1242-4F8B-869A-7396CB055931")]
-    public readonly InputSlot<int> DotDwellPoints = new(8);
+    [Input(Guid = "6475CA9C-6ED6-4659-87D2-A602813C823C")]
+    public readonly InputSlot<Command> Scene = new();
 
     /// <summary>The laser output of the active output setup this camera's frame is routed to;
     /// empty = not routed.</summary>
@@ -2416,6 +2591,40 @@ private readonly int[] _copyOffsetElements = new int[2];
     [Input(Guid = "2F4B9989-7E26-4DE9-A6E0-804704344DF3")]
     public readonly InputSlot<bool> Update = new(true);
 
+    /// <summary>Reference output of another camera ([Camera], [OrbitCamera], a rig's master
+    /// [LaserCamera], ...). Connected: that camera's view and lens drive the projection and this
+    /// op's own Position/Target/Rotation/FieldOfView are ignored. Empty: the op aims itself.</summary>
+    [Input(Guid = "24AF02C5-0683-4986-91AC-2BA3FA0579CC")]
+    public readonly InputSlot<Object> CameraReference = new();
+
+    /// <summary>Camera position in world units when the camera aims itself (no CameraReference connected).</summary>
+    [Input(Guid = "1C513C59-CC3A-4A8E-B963-D21658CC9D43")]
+    public readonly InputSlot<Vector3> Position = new(new Vector3(0, 0, 2.4141f));
+
+    /// <summary>Aim point in world units; the camera looks from Position towards Target when Use Rotation is off.</summary>
+    [Input(Guid = "42BCABAD-7B49-48D1-95A3-9B0FC2E4EB91")]
+    public readonly InputSlot<Vector3> Target = new();
+
+    /// <summary>Up vector of the camera - tilts the horizon when the scene needs it.</summary>
+    [Input(Guid = "1683DC5C-A279-44D5-9FE9-8EF5134067C9")]
+    public readonly InputSlot<Vector3> Up = new(new Vector3(0, 1, 0));
+
+    /// <summary>Vertical lens angle in degrees (like the [Camera] op). Narrow compresses, wide distorts.</summary>
+    [Input(Guid = "9CE8F8F8-25A0-44C0-952C-D74EA4E22CE5")]
+    public readonly InputSlot<float> FieldOfView = new(45f);
+
+    /// <summary>Roll angle in degrees around the view axis - tilts the captured horizon.</summary>
+    [Input(Guid = "5544EC6E-0F90-4853-9AF0-69DA0F213C22")]
+    public readonly InputSlot<float> Roll = new();
+
+    /// <summary>Pixel aspect of the lens; -1 = square. The laser field is square, so 1:1 keeps lines straight.</summary>
+    [Input(Guid = "D62B1D2F-8B69-4F58-A8CB-9F9EB89A831D")]
+    public readonly InputSlot<float> AspectRatio = new(-1f);
+
+    /// <summary>Near/far clip distances; content outside is not captured.</summary>
+    [Input(Guid = "3F7695E3-6FE2-4034-8337-B4A98C3A4489")]
+    public readonly InputSlot<Vector2> ClipPlanes = new(new Vector2(0.01f, 1000f));
+
     /// <summary>When on, the camera aims by the Rotation angles (Pitch°/Yaw°/Roll° around the
     /// Position) and the Target vector is ignored.</summary>
     [Input(Guid = "8E5C3A71-2D94-4B6F-A0C8-51E97B3D62F4")]
@@ -2426,14 +2635,20 @@ private readonly int[] _copyOffsetElements = new int[2];
     [Input(Guid = "7B2D9F04-63A8-4C51-9E2B-D84F06A73C18")]
     public readonly InputSlot<Vector3> Rotation = new();
 
-    [Input(Guid = "73241494-C686-4013-96C0-EF40D5932F7F")]
-    public readonly InputSlot<bool> PrintToLog = new();
+    /// <summary>Samples held per isolated dot - the dot's brightness. More = brighter, heavier frame.</summary>
+    [Input(Guid = "0C48ED58-1242-4F8B-869A-7396CB055931")]
+    public readonly InputSlot<int> DotDwellPoints = new(8);
 
-    /// <summary>Editor gizmo only: when on, this camera's view gizmo draws the beam styling - the
-    /// glowing beam to the landing frame plus the corner fan. When off it falls back to the plain
-    /// aim lines, for rigs where the glow of many cameras is too busy.</summary>
-    [Input(Guid = "4236C5E7-5665-45F6-B761-C70708E91B00")]
-    public readonly InputSlot<bool> BeamGizmo = new(true);
+    /// <summary>Largest gap in working pixels a wireframe edge is resampled at - the line-quality dial. Lower = denser, smoother lines (more points); higher = a lighter frame.</summary>
+    [Input(Guid = "4F55D55B-B51D-4A29-8788-E1AE21A80960")]
+    public readonly InputSlot<float> MaxEdgeStep = new(DefaultMaxEdgeStep);
+
+    /// <summary>Minimum angle in degrees between a mesh edge's faces for the edge to be drawn;
+    /// seams that fold less read as one surface. Coplanar triangle seams (a quad's diagonal)
+    /// are always dropped even below this value; higher values sketch only the folds and
+    /// silhouette of a curved mesh, which also saves points.</summary>
+    [Input(Guid = "5B629016-9618-4B4B-82E9-B266F330355D")]
+    public readonly InputSlot<float> CreaseAngle = new(DefaultCreaseAngle);
 
     /// <summary>Optional second render pass for content the vertex capture cannot see (raymarched
     /// fields, volumes, and other raster-only draws): a small offscreen render of the scene with
@@ -2452,12 +2667,56 @@ private readonly int[] _copyOffsetElements = new int[2];
     [Input(Guid = "A942CB01-CB02-4487-83D3-71BFBFAB012B")]
     public readonly InputSlot<int> DepthLiftStride = new(2);
 
+    /// <summary>Extra lit samples repeated at each traced shape's end, so the scanner settles
+    /// on the real endpoint instead of rounding it off.</summary>
+    [Input(Guid = "A3425DFE-C337-415D-8418-2389DCDC071F")]
+    public readonly InputSlot<int> VectorizeEndRepeat = new(2);
+
+    /// <summary>0..1 - ramps a shape's first samples up from this dim level: the scanner is
+    /// still catching up when a path starts, which otherwise blooms the start point.</summary>
+    [Input(Guid = "AE2DE83E-B67C-41F6-B9AD-CA82FFA9A115")]
+    public readonly InputSlot<float> VectorizeInFade = new(0f);
+
+    /// <summary>0..1 - ramps the end-repeat samples down, so finishing a shape doesn't leave
+    /// a bright dot where the beam pauses.</summary>
+    [Input(Guid = "41FE42D0-1230-4E96-8156-8E0823C0D3C5")]
+    public readonly InputSlot<float> VectorizeOutFade = new(0f);
+
+    /// <summary>Shapes shorter than this percentage of the working image's larger dimension
+    /// are dropped (noise specks that would cost a blank jump each). 0 = off.</summary>
+    [Input(Guid = "140AAC2F-28AA-496A-B78E-B0EA6905419B")]
+    public readonly InputSlot<float> VectorizeMinPathLength = new(0f);
+
+    /// <summary>Shapes longer than this percentage of the working image's larger dimension
+    /// are dropped (runaway background strokes). 0 = off.</summary>
+    [Input(Guid = "ADA2CF09-0EB3-4D1C-AAD5-5C418CF8F95B")]
+    public readonly InputSlot<float> VectorizeMaxPathLength = new(0f);
+
+    /// <summary>Upper bound on traced shapes per frame; further shapes are dropped.</summary>
+    [Input(Guid = "76CFA614-79AD-46F7-90BE-FB62DE071BEE")]
+    public readonly InputSlot<int> VectorizeMaxPaths = new(256);
+
+    /// <summary>Traced shapes shorter than this many working pixels are dropped before
+    /// filtering - the noise speckle cut.</summary>
+    [Input(Guid = "395D7237-47B5-4973-BEDD-BAC94A121A44")]
+    public readonly InputSlot<int> VectorizeDenoise = new(2);
+
+    /// <summary>What the Max shapes cap drops when more shapes were traced: the first traced,
+    /// or a ranking by length (longest / shortest kept).</summary>
+    [Input(Guid = "971F7975-931E-4E6D-B368-CF5A1BA9D56C")]
+    public readonly InputSlot<int> VectorizePathLimitMode = new();
+
     /// <summary>How raster content (raymarched fields, volumes, video textures) that the vertex
     /// capture cannot see is vectorized: an offscreen render of the scene with this camera's lens
     /// is read back and run through the ImageToLaserPoints pipeline, and its shapes merge into
     /// the laser frame under the transport budget. Costs one more scene evaluation per pump.</summary>
     [Input(Guid = "5498b950-55fa-41ed-b098-e8f89026b6c1", MappedType = typeof(LaserCameraVectorizeMode))]
     public readonly InputSlot<int> VectorizeMode = new();
+
+    /// <summary>Resolution of the square vectorize render (64..1024). Higher = finer detail in
+    /// the vectorized shapes at the cost of the render, readback and vectorize.</summary>
+    [Input(Guid = "d71f032b-5144-415a-8003-669af281129f")]
+    public readonly InputSlot<int> VectorizeResolution = new(256);
 
     /// <summary>Brightness a rendered pixel needs to count as content (0..1). Compression noise
     /// sits above zero - raise until the background drops out. FindContours: how strong an edge
@@ -2479,38 +2738,13 @@ private readonly int[] _copyOffsetElements = new int[2];
     [Input(Guid = "b1251dc5-c80f-412d-aad8-b269a303e275")]
     public readonly InputSlot<float> VectorizeBrightness = new(1f);
 
-    /// <summary>Resolution of the square vectorize render (64..1024). Higher = finer detail in
-    /// the vectorized shapes at the cost of the render, readback and vectorize.</summary>
-    [Input(Guid = "d71f032b-5144-415a-8003-669af281129f")]
-    public readonly InputSlot<int> VectorizeResolution = new(256);
+    /// <summary>Editor gizmo only: when on, this camera's view gizmo draws the beam styling - the
+    /// glowing beam to the landing frame plus the corner fan. When off it falls back to the plain
+    /// aim lines, for rigs where the glow of many cameras is too busy.</summary>
+    [Input(Guid = "4236C5E7-5665-45F6-B761-C70708E91B00")]
+    public readonly InputSlot<bool> BeamGizmo = new(true);
 
-    [Input(Guid = "6475CA9C-6ED6-4659-87D2-A602813C823C")]
-    public readonly InputSlot<Command> Scene = new();
-
-    /// <summary>Reference output of another camera ([Camera], [OrbitCamera], a rig's master
-    /// [LaserCamera], ...). Connected: that camera's view and lens drive the projection and this
-    /// op's own Position/Target/Rotation/FieldOfView are ignored. Empty: the op aims itself.</summary>
-    [Input(Guid = "24AF02C5-0683-4986-91AC-2BA3FA0579CC")]
-    public readonly InputSlot<Object> CameraReference = new();
-
-    [Input(Guid = "1C513C59-CC3A-4A8E-B963-D21658CC9D43")]
-    public readonly InputSlot<Vector3> Position = new(new Vector3(0, 0, 2.4141f));
-
-    [Input(Guid = "42BCABAD-7B49-48D1-95A3-9B0FC2E4EB91")]
-    public readonly InputSlot<Vector3> Target = new();
-
-    [Input(Guid = "1683DC5C-A279-44D5-9FE9-8EF5134067C9")]
-    public readonly InputSlot<Vector3> Up = new(new Vector3(0, 1, 0));
-
-    [Input(Guid = "9CE8F8F8-25A0-44C0-952C-D74EA4E22CE5")]
-    public readonly InputSlot<float> FieldOfView = new(45f);
-
-    [Input(Guid = "5544EC6E-0F90-4853-9AF0-69DA0F213C22")]
-    public readonly InputSlot<float> Roll = new();
-
-    [Input(Guid = "D62B1D2F-8B69-4F58-A8CB-9F9EB89A831D")]
-    public readonly InputSlot<float> AspectRatio = new(-1f);
-
-    [Input(Guid = "3F7695E3-6FE2-4034-8337-B4A98C3A4489")]
-    public readonly InputSlot<Vector2> ClipPlanes = new(new Vector2(0.01f, 1000f));
+    /// <summary>Logs the capture/encode breakdown to the log for diagnosing point counts.</summary>
+    [Input(Guid = "73241494-C686-4013-96C0-EF40D5932F7F")]
+    public readonly InputSlot<bool> PrintToLog = new();
 }

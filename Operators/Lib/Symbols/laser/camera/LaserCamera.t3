@@ -11,6 +11,10 @@
       "DefaultValue": 8
     },
     {
+      "Id": "140aac2f-28aa-496a-b78e-b0ea6905419b"/*VectorizeMinPathLength*/,
+      "DefaultValue": 0.0
+    },
+    {
       "Id": "1683dc5c-a279-44d5-9fe9-8ef5134067c9"/*Up*/,
       "DefaultValue": {
         "X": 0.0,
@@ -35,11 +39,23 @@
       "DefaultValue": true
     },
     {
+      "Id": "395d7237-47b5-4973-bedd-bac94a121a44"/*VectorizeDenoise*/,
+      "DefaultValue": 2
+    },
+    {
+      "Id": "971f7975-931e-4e6d-b368-cf5a1ba9d56c"/*VectorizePathLimitMode*/,
+      "DefaultValue": 0
+    },
+    {
       "Id": "3f7695e3-6fe2-4034-8337-b4a98c3a4489"/*ClipPlanes*/,
       "DefaultValue": {
         "X": 0.01,
         "Y": 1000.0
       }
+    },
+    {
+      "Id": "41fe42d0-1230-4e96-8156-8e0823c0d3c5"/*VectorizeOutFade*/,
+      "DefaultValue": 0.0
     },
     {
       "Id": "4236c5e7-5665-45f6-b761-c70708e91b00"/*BeamGizmo*/,
@@ -82,6 +98,10 @@
       "DefaultValue": false
     },
     {
+      "Id": "76cfa614-79ad-46f7-90be-fb62de071bee"/*VectorizeMaxPaths*/,
+      "DefaultValue": 256
+    },
+    {
       "Id": "7b2d9f04-63a8-4c51-9e2b-d84f06a73c18"/*Rotation*/,
       "DefaultValue": {
         "X": 0.0,
@@ -98,8 +118,20 @@
       "DefaultValue": 45.0
     },
     {
+      "Id": "a3425dfe-c337-415d-8418-2389dcdc071f"/*VectorizeEndRepeat*/,
+      "DefaultValue": 2
+    },
+    {
       "Id": "a942cb01-cb02-4487-83d3-71bfbfab012b"/*DepthLiftStride*/,
       "DefaultValue": 2
+    },
+    {
+      "Id": "ada2cf09-0eb3-4d1c-aad5-5c418cf8f95b"/*VectorizeMaxPathLength*/,
+      "DefaultValue": 0.0
+    },
+    {
+      "Id": "ae2de83e-b67c-41f6-b9ad-ca82ffa9a115"/*VectorizeInFade*/,
+      "DefaultValue": 0.0
     },
     {
       "Id": "aeaaf98d-e98a-4b52-b675-6ba138db7381"/*VectorizeUseColor*/,
@@ -114,6 +146,10 @@
       "DefaultValue": 0.2
     },
     {
+      "Id": "d62b1d2f-8b69-4f58-a8cb-9f9eb89a831d"/*AspectRatio*/,
+      "DefaultValue": -1.0
+    },
+    {
       "Id": "d71f032b-5144-415a-8003-669af281129f"/*VectorizeResolution*/,
       "DefaultValue": 256
     },
@@ -122,16 +158,8 @@
       "DefaultValue": 4.0
     },
     {
-      "Id": "d62b1d2f-8b69-4f58-a8cb-9f9eb89a831d"/*AspectRatio*/,
-      "DefaultValue": -1.0
-    },
-    {
       "Id": "e7a2c41d-9b58-4c0f-a3d6-8e41f2b7c5a9"/*OutputRef*/,
       "DefaultValue": "00000000-0000-0000-0000-000000000000"
-    },
-    {
-      "Id": "ef444cd1-f58e-4d92-a09a-8b6a93487dd9"/*BackfaceCulling*/,
-      "DefaultValue": false
     }
   ],
   "Children": [],

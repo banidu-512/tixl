@@ -1,7 +1,7 @@
 {
   "FormatVersion": 3,
   "Id": "2ccc2f86-fe71-42ff-b91d-812763f5c6cf"/*LaserCamera*/,
-  "Description": "Geometry-to-laser converter and a standard camera in one: it aims with its own lens (Position/Target or Use Rotation angles, FieldOfView — camera dropdown, mouse control, gizmo) or borrows the lens of a camera wired into CameraReference, and every point/line/mesh drawn inside the Scene connected to it is captured and encoded into a laser frame — dots, line segments and mesh wireframes merged, with Group/transform scopes applied.\n\nThe Command output renders NOTHING — the only thing it carries is the gizmo. Laser data leaves exclusively through LaserPoints: route it via OutputRef to a laser output of the active output setup, whose driver streams it to the bound device. Each camera keeps its own viewpoint, so multiple cameras stay separate, and the scene is captured once per laser pump on the pump's budget — never per rendered frame.\n\nAll positions are projected into ILDA 16-bit (depth/|NDC| culling), colors from the source geometry, 16-bit.\n\nMesh wireframes can be culled: CreaseAngle skips edges between faces that fold less than the angle, BackfaceCulling drops the mesh's hidden side. When the scene needs more points than the frame budget, the op's status line reports the drop.\n\nOptimization and safety settings are managed in the Output Setup; the app bar's LASER button is the master enable.\n\nLike SendToOutput it lists as content in the Output Setup, where Update freezes the camera on its last frame.\n\nRaster content the vertex capture cannot see (raymarched fields, volumes, video textures) is handled by the optional vectorize stage (VectorizeMode): an offscreen render of the scene with the same lens is read back and run through the [ImageToLaserPoints] pipeline, and its shapes merge into the same frame under the transport budget - each shape is emitted whole, vectorized content yields to captured content. Costs one more scene evaluation per pump while enabled, one pump behind the render like the depth lift.",
+  "Description": "Geometry-to-laser converter and a standard camera in one: it aims with its own lens (Position/Target or Use Rotation angles, FieldOfView — camera dropdown, mouse control, gizmo) or borrows the lens of a camera wired into CameraReference, and every point/line/mesh drawn inside the Scene connected to it is captured and encoded into a laser frame — dots, line segments and mesh wireframes merged, with Group/transform scopes applied.\n\nThe Command output renders NOTHING — the only thing it carries is the gizmo. Laser data leaves exclusively through LaserPoints: route it via OutputRef to a laser output of the active output setup, whose driver streams it to the bound device. Each camera keeps its own viewpoint, so multiple cameras stay separate, and the scene is captured once per laser pump on the pump's budget — never per rendered frame.\n\nAll positions are projected into ILDA 16-bit (depth/|NDC| culling), colors from the source geometry, 16-bit.\n\nMesh wireframes draw as faces: coplanar triangle seams (a quad's diagonal) and the mesh's hidden side are always dropped - the CreaseAngle input only decides which folds count as one flat surface. When the scene needs more points than the frame budget, the op's status line reports the drop.\n\nOptimization and safety settings are managed in the Output Setup; the app bar's LASER button is the master enable.\n\nLike SendToOutput it lists as content in the Output Setup, where Update freezes the camera on its last frame.\n\nRaster content the vertex capture cannot see (raymarched fields, volumes, video textures) is handled by the optional vectorize stage (VectorizeMode): an offscreen render of the scene with the same lens is read back and run through the [ImageToLaserPoints] pipeline, and its shapes merge into the same frame under the transport budget - each shape is emitted whole, vectorized content yields to captured content. Costs one more scene evaluation per pump while enabled, one pump behind the render like the depth lift.",
   "InputUis": [
     {
       "InputId": "0bdac069-cad2-4f54-a600-5db4463121db"/*DepthLiftResolution*/,
@@ -17,11 +17,20 @@
         "X": -200.0,
         "Y": 0.0
       },
+      "GroupTitle": "Capture",
       "Description": "Lit repeats per dot (1..64). More repeats = brighter, more stable dots at the cost of frame budget; stays under the laser output's static-dwell limiter.",
       "Min": 1,
       "Max": 64,
       "ClampMin": true,
       "ClampMax": true
+    },
+    {
+      "InputId": "140aac2f-28aa-496a-b78e-b0ea6905419b"/*VectorizeMinPathLength*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1325.0
+      },
+      "Description": "Shapes shorter than this percentage of the working image's larger dimension are dropped (noise specks that would cost a blank jump each). 0 = off."
     },
     {
       "InputId": "1683dc5c-a279-44d5-9fe9-8ef5134067c9"/*Up*/,
@@ -46,6 +55,7 @@
         "X": -200.0,
         "Y": -150.0
       },
+      "GroupTitle": "Lens",
       "Description": "Reference output of another camera, e.g. [Camera], [OrbitCamera] or a rig's master [LaserCamera]. Connected: that camera's view and lens drive the projection, and this op's own Position/Target/Rotation/FieldOfView are ignored (its gizmo handles disappear). Empty: the op aims itself."
     },
     {
@@ -54,7 +64,24 @@
         "X": -200.0,
         "Y": 225.0
       },
-      "Description": "When off, the camera holds its last laser frame and stops evaluating its scene. Also switchable from the content card in the Output Setup."
+      "Description": "When off, the camera holds its last laser frame and stops evaluating its scene. Also switchable from the content card in the Output Setup.",
+      "AddPadding": "True"
+    },
+    {
+      "InputId": "395d7237-47b5-4973-bedd-bac94a121a44"/*VectorizeDenoise*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1475.0
+      },
+      "Description": "Traced shapes shorter than this many working pixels are dropped before filtering - the noise speckle cut."
+    },
+    {
+      "InputId": "971f7975-931e-4e6d-b368-cf5a1ba9d56c"/*VectorizePathLimitMode*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1525.0
+      },
+      "Description": "What the Max shapes cap drops when more shapes were traced: the first traced, or a ranking by length (longest / shortest kept)."
     },
     {
       "InputId": "3f7695e3-6fe2-4034-8337-b4a98c3a4489"/*ClipPlanes*/,
@@ -65,11 +92,20 @@
       "Description": "Near/far clip planes of the projection matrix."
     },
     {
+      "InputId": "41fe42d0-1230-4e96-8156-8e0823c0d3c5"/*VectorizeOutFade*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1275.0
+      },
+      "Description": "0..1 - ramps the end-repeat samples down, so finishing a shape doesn't leave a bright dot where the beam pauses."
+    },
+    {
       "InputId": "4236c5e7-5665-45f6-b761-c70708e91b00"/*BeamGizmo*/,
       "Position": {
         "X": -200.0,
         "Y": 175.0
       },
+      "GroupTitle": "Debug",
       "Description": "Editor gizmo only: draws the glowing laser beam and corner fan on this camera's view gizmo. When off, the gizmo falls back to plain aim lines - useful when the glow of a big rig is too busy."
     },
     {
@@ -98,6 +134,7 @@
         "X": -200.0,
         "Y": 875.0
       },
+      "GroupTitle": "Vectorize",
       "Description": "How raster content (raymarched fields, volumes, video textures) that the vertex capture cannot see becomes laser shapes: Off keeps the camera to captured geometry and depth-lift dots. FindPaths vectorizes an offscreen render of the scene: bright strokes become lit centerlines, blobs wider than Threshold become region outlines, isolated bright pixels become dwell dots. FindContours traces the render's Canny edges as thin paths. Shapes merge into the laser frame under the transport budget; costs one more scene evaluation per pump while enabled."
     },
     {
@@ -117,7 +154,7 @@
         "X": -200.0,
         "Y": 125.0
       },
-      "Description": "Wireframe only: minimum angle in degrees between a mesh edge's faces for the edge to be drawn - seams that fold less read as one surface. The default 1° keeps a quad's triangle diagonal out; raise it to sketch only the folds and silhouette of a curved mesh, which also saves points.",
+      "Description": "Wireframe only: minimum angle in degrees between a mesh edge's faces for the edge to be drawn - seams that fold less read as one surface. Coplanar triangle seams (a quad's diagonal) are always dropped even at 0, and hidden-side edges are culled automatically - this only tunes how much more is folded away. The default 1° keeps faces clean; raise it to sketch curved meshes down to their folds and silhouette, which also saves points.",
       "Min": 0.0,
       "Max": 180.0,
       "ClampMin": true,
@@ -130,6 +167,7 @@
         "X": -200.0,
         "Y": 250.0
       },
+      "GroupTitle": "Depth lift",
       "Description": "Optional second render pass for content the vertex capture cannot see (raymarched SDF fields, volumes): a small offscreen render of the scene with this camera's lens, whose depth is lifted back to world-space dots colored by the scene. Costs a second scene evaluation per pump while on."
     },
     {
@@ -149,12 +187,21 @@
       "Description": "Logs per-source counts (captured sources / dots / segments / wireframe edges) on every update."
     },
     {
+      "InputId": "76cfa614-79ad-46f7-90be-fb62de071bee"/*VectorizeMaxPaths*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1425.0
+      },
+      "Description": "Upper bound on traced shapes per frame; further shapes are dropped."
+    },
+    {
       "InputId": "7b2d9f04-63a8-4c51-9e2b-d84f06a73c18"/*Rotation*/,
       "Position": {
         "X": -200.0,
         "Y": 425.0
       },
-      "Description": "The aim angles in degrees, used when Use Rotation is on (same order as the transform ops): X = Pitch°, Y = Yaw°, Z = Roll°. The gizmo's target drag converts back into these angles."
+      "Description": "The aim angles in degrees, used when Use Rotation is on (same order as the transform ops): X = Pitch°, Y = Yaw°, Z = Roll°. The gizmo's target drag converts back into these angles.",
+      "AddPadding": "True"
     },
     {
       "InputId": "8e5c3a71-2d94-4b6f-a0c8-51e97b3d62f4"/*UseRotation*/,
@@ -178,12 +225,37 @@
       "Format": "{0:0.0}°"
     },
     {
+      "InputId": "a3425dfe-c337-415d-8418-2389dcdc071f"/*VectorizeEndRepeat*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1175.0
+      },
+      "Description": "Extra lit samples repeated at each traced shape's end, so the scanner settles on the real endpoint instead of rounding it off."
+    },
+    {
       "InputId": "a942cb01-cb02-4487-83d3-71bfbfab012b"/*DepthLiftStride*/,
       "Position": {
         "X": -200.0,
         "Y": 325.0
       },
-      "Description": "Samples every Nth pixel of the depth-lift readback. Higher values trade dot density (and point budget) for fewer dots."
+      "Description": "Samples every Nth pixel of the depth-lift readback. Higher values trade dot density (and point budget) for fewer dots.",
+      "AddPadding": "True"
+    },
+    {
+      "InputId": "ada2cf09-0eb3-4d1c-aad5-5c418cf8f95b"/*VectorizeMaxPathLength*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1375.0
+      },
+      "Description": "Shapes longer than this percentage of the working image's larger dimension are dropped (runaway background strokes). 0 = off."
+    },
+    {
+      "InputId": "ae2de83e-b67c-41f6-b9ad-ca82ffa9a115"/*VectorizeInFade*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1225.0
+      },
+      "Description": "0..1 - ramps a shape's first samples up from this dim level: the scanner is still catching up when a path starts, which otherwise blooms the start point."
     },
     {
       "InputId": "aeaaf98d-e98a-4b52-b675-6ba138db7381"/*VectorizeUseColor*/,
@@ -199,7 +271,8 @@
         "X": -200.0,
         "Y": 1075.0
       },
-      "Description": "Global color multiplier (0..1) on the vectorized points."
+      "Description": "Global color multiplier (0..1) on the vectorized points.",
+      "AddPadding": "True"
     },
     {
       "InputId": "ccc53bdc-1fe1-4462-b759-cc6bc98b6546"/*VectorizeThreshold*/,
@@ -208,6 +281,15 @@
         "Y": 925.0
       },
       "Description": "Brightness a rendered pixel needs to count as content (0..1). Compression noise sits above zero - raise until the background drops out. FindContours: how strong an edge must be."
+    },
+    {
+      "InputId": "d62b1d2f-8b69-4f58-a8cb-9f9eb89a831d"/*AspectRatio*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 750.0
+      },
+      "Description": "Aspect ratio of the projection. -1 = square scanner field (the laser frame is square). Set explicitly only for anamorphic framing - any other value squeezes the picture to match.",
+      "Format": "{0:0.00}"
     },
     {
       "InputId": "d71f032b-5144-415a-8003-669af281129f"/*VectorizeResolution*/,
@@ -226,15 +308,6 @@
       "Description": "A lit sample every N working pixels along a vectorized stroke - smaller = smoother, brighter lines, more points."
     },
     {
-      "InputId": "d62b1d2f-8b69-4f58-a8cb-9f9eb89a831d"/*AspectRatio*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 750.0
-      },
-      "Description": "Aspect ratio of the projection. -1 = square scanner field (the laser frame is square). Set explicitly only for anamorphic framing - any other value squeezes the picture to match.",
-      "Format": "{0:0.00}"
-    },
-    {
       "InputId": "e7a2c41d-9b58-4c0f-a3d6-8e41f2b7c5a9"/*OutputRef*/,
       "Position": {
         "X": -200.0,
@@ -242,14 +315,6 @@
       },
       "Description": "Routes this op's laser frame to a laser output of the active output setup (the output's driver streams it to the bound device). The projection is always this op's own aim - Position/Target or Use Rotation angles, FieldOfView. New cameras attach themselves to a free laser output automatically.",
       "Usage": "OutputSetupEntities"
-    },
-    {
-      "InputId": "ef444cd1-f58e-4d92-a09a-8b6a93487dd9"/*BackfaceCulling*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 100.0
-      },
-      "Description": "Wireframe only: drops mesh edges whose faces all face away from the camera - the hidden side of a closed mesh. Needs consistent triangle winding (the mesh operators' standard); leave off for meshes with unknown winding."
     }
   ],
   "SymbolChildUis": [],

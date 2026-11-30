@@ -103,6 +103,12 @@ internal sealed class _ProcessLayer2d : Instance<_ProcessLayer2d>
             
 
 
+        if (Lib.render._dx11.api.Draw.LogOffscreenDrawStats && Environment.TickCount64 - _lastOffscreenLogTick > 2000)
+        {
+            _lastOffscreenLogTick = Environment.TickCount64;
+            Log.Debug($"ProcessLayer2d offscreen: scale {scale.X:0.00},{scale.Y:0.00} posZ {posZ:0.00} mode {mode}", this);
+        }
+
         var t = new Vector3(posXy.X, posXy.Y, posZ);
         var objectToParentObject = GraphicsMath.CreateTransformationMatrix(scalingCenter: Vector3.Zero, scalingRotation: Quaternion.Identity, scaling: new Vector3(scale.X, scale.Y, 1), rotationCenter: Vector3.Zero,
                                                                            rotation: Quaternion.CreateFromYawPitchRoll(yaw, pitch, roll), translation: new Vector3(t.X, t.Y, t.Z));
@@ -141,6 +147,8 @@ internal sealed class _ProcessLayer2d : Instance<_ProcessLayer2d>
     [Input(Guid = "39122251-DBC0-449E-8A56-5305CBBC3DAA")]
     public readonly InputSlot<Texture2D> ImageTexture = new ();
         
+    private static long _lastOffscreenLogTick = -10000;
+
     public enum ScaleModes
     {
         FitHeight,

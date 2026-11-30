@@ -1,4 +1,5 @@
 #nullable enable
+using System.Numerics;
 using Lib.Utils;
 using T3.Core.Animation;
 using T3.Core.Rendering;
@@ -76,6 +77,20 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
         PrevBuffer.Value = buffers.Previous;
         Buffer.DirtyFlag.Clear();
         PrevBuffer.DirtyFlag.Clear();
+
+        // Laser offscreen diagnostics: the quad VS positions with ObjectToClipSpace from THIS cb -
+        // log its corner coverage so a degenerate object transform is visible at draw time.
+        if (Lib.render._dx11.api.Draw.LogOffscreenDrawStats && Environment.TickCount64 - _lastOffscreenLogTick > 2000)
+        {
+            _lastOffscreenLogTick = Environment.TickCount64;
+            var o2c = Matrix4x4.Transpose(data.ObjectToClipSpace); // storage holds the transpose
+            var c0 = Vector4.Transform(new Vector4(-1, -1, 0, 1), o2c);
+            var c2 = Vector4.Transform(new Vector4(1, 1, 0, 1), o2c);
+            Log.Debug($"TransformsCB offscreen: obj {context.ObjectToWorld.M41:0.00},{context.ObjectToWorld.M42:0.00},{context.ObjectToWorld.M43:0.00}"
+                      + $" scale {context.ObjectToWorld.M11:0.00},{context.ObjectToWorld.M22:0.00},{context.ObjectToWorld.M33:0.00}"
+                      + $" corners {c0.X / MathF.Abs(c0.W):0.00},{c0.Y / MathF.Abs(c0.W):0.00} .. {c2.X / MathF.Abs(c2.W):0.00},{c2.Y / MathF.Abs(c2.W):0.00}"
+                      + $" w {c0.W:0.00}/{c2.W:0.00}", this);
+        }
     }
 
     private static TransformBuffers CreateTransformBuffers()
@@ -98,6 +113,8 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
                        DebugName = nameof(_TransformsCBuffer) + "_" + suffix
                    };
     }
+
+    private static long _lastOffscreenLogTick = -10000;
 
     private bool TryGetCamera(EvaluationContext context, [NotNullWhen(true)] out ICameraPropertiesProvider? camera)
     {

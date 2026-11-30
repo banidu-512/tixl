@@ -48,6 +48,18 @@ internal sealed class Draw : Instance<Draw>, IRenderStatsProvider
 
         _complainedOnce = false;
 
+        // Laser offscreen diagnostics: the laser camera flips this on around its offscreen raster
+        // passes, so a scene that rasterizes nothing there can be told apart - a draw call with
+        // vertexCount 0 is a silent GPU no-op.
+        if (LogOffscreenDrawStats && Environment.TickCount64 - _lastOffscreenLogTick > 2000)
+        {
+            _lastOffscreenLogTick = Environment.TickCount64;
+            var vp = deviceContext.Rasterizer.GetViewport();
+            Log.Debug($"Draw offscreen: vertexCount {vertexCount} start {startVertexLocation}"
+                      + $" viewport {vp.Width:0}x{vp.Height:0}+{vp.X:0},{vp.Y:0}"
+                      + $" captureOnly {context.CaptureOnlyDraws} captured {context.GeometryCapture != null}", this);
+        }
+
         // During a geometry capture pass the draw is replaced by its registration (below): the
         // capture reads buffers, and rasterizing would paint into whatever target is bound.
         if (!context.CaptureOnlyDraws)
@@ -109,6 +121,11 @@ internal sealed class Draw : Instance<Draw>, IRenderStatsProvider
     private bool _complainedOnce;
     private static int _vertexCount;
     private static int _drawCallCount;
+
+    /// <summary>Set by the laser camera around its offscreen raster passes: Draw calls log their
+    /// vertex counts (throttled) so a scene that rasterizes nothing can be diagnosed.</summary>
+    internal static bool LogOffscreenDrawStats;
+    private static long _lastOffscreenLogTick = -10000;
     private static bool _registeredForStats;
     private static readonly Dictionary<string, int> _statResults = new();
     private static readonly object _lock = new ();
