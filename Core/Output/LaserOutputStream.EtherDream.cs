@@ -57,12 +57,12 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly LaserPlug _plug;
         private readonly string _plugAddress;
 
-        // Read per chunk by the send loop, so a settings edit applies without a reconnect.
+        /** Read per chunk by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
 
-        // Library instances / connection state
+        /** Library instances / connection state */
         private Dac? _dac;
         private CancellationTokenSource? _connectionCts;
         private Task? _connectionTask;
@@ -70,7 +70,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly List<LaserPoint> _chunk = new(4096);
         private const int SessionApproachPoints = 6;   // dark ramp from park into the first frame
 
-        // Timing / retry tuning (operator-proven values)
+        /** Timing / retry tuning (operator-proven values) */
         private const int SendRetryDelayMs = 250;
         private const int WarmupRetryDelayMs = 500;
         private const int MaxWarmupRetries = 120;      // ~60s for the light engine to become ready
@@ -1002,7 +1002,7 @@ private void HandleConnectionStateChanged(bool isConnected)
             _status = new StatusInfo(message, level);
         }
 
-        // State (send/connection threads write, UI reads)
+        /** State (send/connection threads write, UI reads) */
         private volatile StatusInfo _status = new("Disconnected", IStatusProvider.StatusLevel.Notice);
         private int _disposed;
         private volatile bool _isConnected;

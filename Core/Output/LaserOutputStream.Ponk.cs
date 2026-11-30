@@ -37,7 +37,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private const string HeaderString = "PONK-UDP";
         private static readonly byte[] HeaderMagicBytes = Encoding.ASCII.GetBytes(HeaderString);
         private const byte ProtocolVersion = 0;
-        // 8 magic + 1 version + 4 sender id + 32 name + 1 frame + 1 chunk count + 1 chunk number + 4 crc.
+        /** 8 magic + 1 version + 4 sender id + 32 name + 1 frame + 1 chunk count + 1 chunk number + 4 crc. */
         private const int HeaderSize = 52;
         private const byte DataFormatXyF32RgbU8 = 1; // Mandatory minimum receivers must support
         private const int MaxChunkPayload = 1472 - HeaderSize;
@@ -103,9 +103,9 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly string _targetAddress;
         private readonly int _port;
 
-        // Sender identity persisted on the plug: receivers (MadMapper keys its Ponk inputs on
-        // this int) must recognize the plug across editor restarts instead of seeing a new
-        // sender per session. 0 (old plugs) = generated once and written back to the device.
+        /** Sender identity persisted on the plug: receivers (MadMapper keys its Ponk inputs on
+         *  this int) must recognize the plug across editor restarts instead of seeing a new
+         *  sender per session. A plug that reports 0 gets an id generated once and written back. */
         private readonly int _senderId;
 
         private readonly LaserPointQueue _pointQueue = new(MaxQueuedFrames);
@@ -118,7 +118,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private volatile bool _isSending;
         private volatile StatusInfo _status = new("Disconnected", IStatusProvider.StatusLevel.Notice);
 
-        // Fixed 32-byte header field, encoded once instead of once per chunk.
+        /** Fixed 32-byte header field, encoded once instead of once per chunk. */
         private readonly byte[] _senderNameBytes = new byte[MaxSenderNameBytes];
 
         public bool IsConnected => _isSending;

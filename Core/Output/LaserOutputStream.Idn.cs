@@ -59,7 +59,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly string _localAddress;
         private readonly int _serviceId;
 
-        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
@@ -75,8 +75,8 @@ public sealed partial class LaserOutputStream : IDisposable
         private LaserPoint[] _padScratch = Array.Empty<LaserPoint>();
         private LaserPoint[] _blankScratch = Array.Empty<LaserPoint>();
 
-        // Session state: the sequence counts up across packets, the timestamp tracks the µs the
-        // receiver has been playing (chunks chain onto it).
+        /** Session state: the sequence counts up across packets, the timestamp tracks the µs the
+         *  receiver has been playing (chunks chain onto it). */
         private ushort _sequence;
         private uint _timestampUs;
         private bool _configDue = true;

@@ -258,9 +258,13 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             // Occlusion reuses the same depth pass: when depth lift already ran this pump its
             // depth target is current, otherwise the pass runs here at the occlusion resolution.
             if (content.OccludeWithDepth)
+            {
                 UpdateOcclusionDepth(context);
+            }
             else
+            {
                 _occlusionValid = false;
+            }
 
             // The vectorize stage runs its own offscreen render pass and caches its shapes for
             // ConvertAndPublish to append under the transport budget.

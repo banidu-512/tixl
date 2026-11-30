@@ -936,9 +936,13 @@ internal static class LaserDriver
     public static void SetContentOverride(Guid outputId, LaserPoint[]? frame)
     {
         if (frame == null || frame.Length == 0)
+        {
             _contentOverrides.Remove(outputId);
+        }
         else
+        {
             _contentOverrides[outputId] = frame;
+        }
     }
 
     public static bool HasContentOverride(Guid outputId) => _contentOverrides.ContainsKey(outputId);

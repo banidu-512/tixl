@@ -53,7 +53,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly LaserPlug _plug;
         private readonly string _plugName;
 
-        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;

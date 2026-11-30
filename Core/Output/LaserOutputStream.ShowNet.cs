@@ -56,7 +56,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly string _plugAddress;
         private readonly string _localAddress;
 
-        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
@@ -68,7 +68,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly ShowNetSessionInfo _session = new();
         private byte[] _bitstream = Array.Empty<byte>();
 
-        // Per-session counters, the reference's semantics.
+        /** Per-session counters, the reference's semantics. */
         private int _sequenceId = 1000;
         private int _frameId;
         private int _packetId;

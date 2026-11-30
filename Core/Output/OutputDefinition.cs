@@ -392,14 +392,14 @@ public sealed class OutputDefinition
 
     /// <summary>
     /// Optimizer + safety settings for a laser output, applied by the laser output driver before streaming.
-    /// Null on laser outputs from older setups; consumers fall back to <see cref="LaserProcessingSettings.Default"/>
+    /// Null on laser outputs saved without this section; consumers fall back to <see cref="LaserProcessingSettings.Default"/>
     /// (uncalibrated — only the alignment rectangle streams).
     /// </summary>
     public LaserProcessingSettings? LaserProcessing;
 
     /// <summary>
     /// How the routed content turns into laser points (dwell, edge density, crease, culling,
-    /// depth lift, vectorization). Null on older setups; the camera falls back to
+    /// depth lift, vectorization). Null on outputs saved without this section; the camera falls back to
     /// <see cref="LaserContentSettings"/> defaults.
     /// </summary>
     public LaserContentSettings? LaserContent;

@@ -58,7 +58,7 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly string _plugAddress;
         private readonly string _localAddress;
 
-        // Read per frame by the send loop, so a settings edit applies without a reconnect.
+        /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
@@ -72,13 +72,13 @@ public sealed partial class LaserOutputStream : IDisposable
         private readonly LaserPointQueue _pointQueue = new(MaxQueuedFrames);
         private volatile LaserPoint[]? _lastFrame = DarkFrame;
 
-        // Flow-control bookkeeping, the reference client's semantics: _queuedNotSent are samples
-        // accepted but not yet on the wire; a reply's free space minus them is the usable estimate.
+        /** Flow-control bookkeeping, the reference client's semantics: _queuedNotSent are samples
+         *  accepted but not yet on the wire; a reply's free space minus them is the usable estimate. */
         private long _estimatedFree;
         private long _queuedNotSent;
 
-        // Burst state: at most 20 packets per burst, then a recovery pause until the device
-        // reports buffer space (or the fixed recovery delay passes).
+        /** Burst state: at most 20 packets per burst, then a recovery pause until the device
+         *  reports buffer space (or the fixed recovery delay passes). */
         private readonly List<byte[]> _burstPackets = new(LaserCubeProtocol.MaxPacketsPerBurst);
         private readonly List<int> _burstSampleCounts = new(LaserCubeProtocol.MaxPacketsPerBurst);
         private int _burstPacketsQueued;

@@ -203,8 +203,8 @@ internal static class CollabWebLobby
     /** The room this client's register call has completed for; empty until the backend answered. */
     private static volatile string _registeredRoom = "";
 
-    /** False between session start and the register call landing: heartbeat and ticket polling
-     * wait for it instead of asking about a room the backend does not know yet. */
+    /// <summary>False between session start and the register call landing: heartbeat and ticket polling
+    /// wait for it instead of asking about a room the backend does not know yet.</summary>
     public static bool IsRegistered(string room) => _registeredRoom == room;
 
     /// <summary>The platform this editor runs on, as the party table's "race" column shows it.</summary>
