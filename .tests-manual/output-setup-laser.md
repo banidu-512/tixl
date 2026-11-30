@@ -90,7 +90,8 @@ Add a second laser output (`+` on **OUTPUTS** → **Laser**), then drag it onto 
 
 **Expected:**
 - Both laser outputs stay listed under that plug - the first one is not unbound.
-- The plug reports one connection; each output keeps its own frame (**Laser frame** differs per output).
+- The plug reports one connection.
+- The first bound output owns the physical stream; the second output still shows its own **Laser frame** preview but does not alternate frames onto the device. The log names the duplicate binding once instead of silently flickering between shows.
 
 ## Step: A dense frame stays real time
 

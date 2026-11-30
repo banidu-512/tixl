@@ -24,6 +24,21 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
         }
     }
 
+    private static readonly System.Collections.Generic.List<_TransformsCBuffer> _liveInstances = new();
+
+    /// <summary>Forces every live transform cbuffer to re-fill on its next GetValue. The laser
+    /// offscreen depth pass calls this: these ops are not part of the re-issued Scene command
+    /// chain, so without it the draws would bind constant buffers filled with another camera's
+    /// matrices.</summary>
+    internal static void ForceAllDirty()
+    {
+        foreach (var instance in _liveInstances)
+        {
+            instance.Buffer.DirtyFlag.ForceInvalidate();
+            instance.PrevBuffer.DirtyFlag.ForceInvalidate();
+        }
+    }
+
     [Output(Guid = "7A76D147-4B8E-48CF-AA3E-AAC3AA90E888", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<Buffer?> Buffer = new();
 
@@ -41,6 +56,9 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
     {
         // Loop iterations, motion blur passes, cube map faces and other windows evaluate this op several times per
         // frame. Each evaluation keeps its own history, so Prev is the same evaluation one frame earlier.
+        if (!_liveInstances.Contains(this))
+            _liveInstances.Add(this);
+
         var hasSlot = _history.TryGetSlot(context, out var buffers, out var isFirstEvaluation, out var previousSeenFrame);
         if (!hasSlot)
         {
@@ -119,6 +137,12 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
     private bool TryGetCamera(EvaluationContext context, [NotNullWhen(true)] out ICameraPropertiesProvider? camera)
     {
         camera = null;
+        // The laser offscreen depth pass pins the view to the laser camera's context matrices;
+        // a wired CameraReference (e.g. the template demo's orbit camera) would rasterize the
+        // pass from the wrong viewpoint.
+        if (Lib.render._dx11.api.Draw.SuppressCameraReference)
+            return false;
+
         if (!CameraReference.HasInputConnections)
         {
             CameraReference.DirtyFlag.Clear();

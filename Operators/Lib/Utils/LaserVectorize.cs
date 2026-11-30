@@ -373,19 +373,20 @@ public sealed class LaserVectorizeSession
             return;
 
         var keepLongest = p.PathLimitMode == PathLimitModes.KeepLongest;
-        var order = new List<int>(_shapeRanges.Count);
+        var order = _shapeOrder;
+        order.Clear();
+        if (order.Capacity < _shapeRanges.Count)
+            order.Capacity = _shapeRanges.Count;
         for (var i = 0; i < _shapeRanges.Count; i++)
             order.Add(i);
 
-        order.Sort((a, b) =>
-                   {
-                       var cmp = _shapeRanges[a].Length.CompareTo(_shapeRanges[b].Length);
-                       if (cmp != 0)
-                           return keepLongest ? -cmp : cmp;
-                       return a.CompareTo(b);
-                   });
+        order.Sort(keepLongest ? _compareLongest : _compareShortest);
 
-        var keep = new bool[_shapeRanges.Count];
+        if (_shapeKeep.Length < _shapeRanges.Count)
+            _shapeKeep = new bool[_shapeRanges.Count];
+        else
+            Array.Clear(_shapeKeep, 0, _shapeRanges.Count);
+        var keep = _shapeKeep;
         for (var i = 0; i < p.MaxPaths && i < order.Count; i++)
             keep[order[i]] = true;
 
@@ -408,10 +409,28 @@ public sealed class LaserVectorizeSession
     }
 
     private readonly Action<List<float>, bool> EmitPathAction;
+    private readonly List<int> _shapeOrder = [];
+    private bool[] _shapeKeep = [];
+    private readonly Comparison<int> _compareLongest;
+    private readonly Comparison<int> _compareShortest;
 
     public LaserVectorizeSession()
     {
         EmitPathAction = EmitPath;
+        _compareLongest = CompareLongest;
+        _compareShortest = CompareShortest;
+    }
+
+    private int CompareLongest(int a, int b)
+    {
+        var cmp = _shapeRanges[a].Length.CompareTo(_shapeRanges[b].Length);
+        return cmp != 0 ? -cmp : a.CompareTo(b);
+    }
+
+    private int CompareShortest(int a, int b)
+    {
+        var cmp = _shapeRanges[a].Length.CompareTo(_shapeRanges[b].Length);
+        return cmp != 0 ? cmp : a.CompareTo(b);
     }
 
     private Params _params;

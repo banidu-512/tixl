@@ -660,6 +660,38 @@ public class LaserSafetyTransformTests
     }
 
     [Fact]
+    public void Masks_LevelOneChangesNothing()
+    {
+        var points = Points(Lit(0, 0), Lit(5000, 5000));
+        var config = LaserSafetyTransforms.Config.Default;
+        config.MaskCorners = CenterQuad();
+        config.MaskAllowOnlyInside = [false];
+        config.MaskLevels = [1f];
+        config.MaskCount = 1;
+
+        var stats = new LaserSafetyTransforms.Stats();
+        LaserSafetyTransforms.Apply(points, in config, ref stats);
+
+        Assert.Equal(65535, points[0].R);
+        Assert.Equal(65535, points[0].I);
+        Assert.Equal(0, stats.MaskedPoints);
+    }
+
+    [Fact]
+    public void SafetyConfigFingerprint_TracksEveryProtectiveField()
+    {
+        var baseline = new LaserProcessingSettings().Safety.ToConfig().ComputeFingerprint();
+        var safety = new LaserProcessingSettings.SafetySettings();
+        safety.SafeZoneWidth = 1000f;
+        Assert.NotEqual(baseline, safety.ToConfig().ComputeFingerprint());
+
+        safety = new LaserProcessingSettings.SafetySettings();
+        safety.Masks.Add(LaserProcessingSettings.SafetySettings.MaskQuad.Centered());
+        safety.MasksChanged();
+        Assert.NotEqual(baseline, safety.ToConfig().ComputeFingerprint());
+    }
+
+    [Fact]
     public void ApplyColorLevels_GainsAndMinimumsShapeTheFrame()
     {
         // Gain lifts a weak channel; the minimum cuts a diode below its emission threshold;
@@ -761,7 +793,7 @@ public class LaserSafetyTransformTests
     }
 
     [Fact]
-    public void ApplyColorTimeShift_DoesNotWrapAroundTheFrame()
+    public void ApplyColorTimeShift_WrapsAcrossTheFrameSeam()
     {
         var points = Points(Lit(0, 0, 0, 65535, 0), Lit(100, 0, 65535, 0, 0));
         var config = LaserSafetyTransforms.Config.Default;
@@ -769,10 +801,26 @@ public class LaserSafetyTransformTests
 
         LaserSafetyTransforms.ApplyColorTimeShift(points, in config);
 
-        // Red from the last point does not reappear on the first one, it is dropped past the end.
-        Assert.Equal(0, points[0].R);
+        // The frame is the DAC's loop, so the first point takes the red that wraps around from the
+        // last one - dropping it would open a dark gap at the seam for one delay period.
+        Assert.Equal(65535, points[0].R);
         Assert.Equal(65535, points[0].G);
         Assert.Equal(0, points[1].R);
+    }
+
+    [Fact]
+    public void ApplyColorTimeShift_KeepsTheOwnColorWhenTheSourceIsBlank()
+    {
+        var points = Points(LaserPoint.CreateBlanked(0, 0), Lit(100, 0, 65535, 0, 0));
+        var config = LaserSafetyTransforms.Config.Default;
+        config.ColorShiftR = 1;
+
+        LaserSafetyTransforms.ApplyColorTimeShift(points, in config);
+
+        // A delay only has meaning between lit samples: shifting onto blank travel keeps the
+        // stroke's own color, so a delayed stroke start does not lose its light.
+        Assert.True(points[1].I > 0);
+        Assert.Equal(65535, points[1].R);
     }
 
     [Fact]
@@ -918,5 +966,73 @@ public class LaserSafetyTransformTests
         // Level 0 means nothing is written.
         safety.Safety.RenderShapesLevel = 0f;
         Assert.Equal(0, LaserPipeline.BuildSafetyShapes(safety.Safety, target));
+    }
+
+    [Fact]
+    public void BuildSafetyShapes_RespectTheShowBrightnessCeiling()
+    {
+        var safety = new LaserProcessingSettings.SafetySettings
+                         {
+                             RenderShapesLevel = 0.5f,
+                             MaxBrightness = 0.5f,
+                         };
+
+        var target = new LaserPoint[512];
+        Assert.True(LaserPipeline.BuildSafetyShapes(safety, target) > 0);
+        Assert.Equal((int)(65535 * 0.25f), target[1].G);
+    }
+
+    [Fact]
+    public void BuildSafetyShapes_DrawsTheActualSafeZoneNotTheSetupRectangle()
+    {
+        var safety = new LaserProcessingSettings.SafetySettings
+                         {
+                             RenderShapesLevel = 0.5f,
+                             SafeZoneCenterX = 1000f,
+                             SafeZoneWidth = 2000f,
+                             SafeZoneHeight = 1000f,
+                             SetupCenterX = 0.5f,
+                             SetupCenterY = 0.5f,
+                             SetupWidth = 0.02f,
+                             SetupHeight = 0.02f,
+                         };
+
+        var target = new LaserPoint[512];
+        var count = LaserPipeline.BuildSafetyShapes(safety, target);
+
+        Assert.True(count > 0);
+        Assert.Equal(0, target[0].X);
+        Assert.Equal(-500, target[0].Y);
+        Assert.Equal(0, target[0].I);
+    }
+
+    /// <summary>
+    /// The uncalibrated aim rectangle is streamed through the same safety door as content. A
+    /// regression here makes the alignment shape invisible on the wall: the whole frame reads
+    /// blank while the pipeline preview still shows it.
+    /// </summary>
+    [Fact]
+    public void SetupRectangle_SurvivesTheSafetyDoor()
+    {
+        var rectangle = LaserPipeline.BuildSetupRectangle(0, 0, 32767, 32767);
+        var settings = new LaserProcessingSettings();
+        settings.Safety.MaxStaticPoints = 3;
+        settings.Safety.MaxBrightness = 1f;
+
+        var work = new List<LaserPoint>(rectangle);
+        var stats = default(LaserSafetyTransforms.Stats);
+        var config = settings.Safety.ToConfig();
+        var result = LaserSafetyTransforms.Apply(work, in config, ref stats);
+
+        var lit = 0;
+        foreach (var point in result)
+        {
+            if (point.I > 0)
+                lit++;
+        }
+
+        Assert.True(lit > rectangle.Length / 2,
+                    $"only {lit}/{rectangle.Length} points lit after the safety door " +
+                    $"(staticBlanked={stats.StaticBlanked}, clamped={stats.ClampedPoints}, masked={stats.MaskedPoints})");
     }
 }

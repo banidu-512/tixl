@@ -244,6 +244,8 @@ internal sealed partial class SetupOutputView
                 var frameMax = _boardProjection.CanvasToScreen(new Vector2(max.X, min.Y));
                 SetupStrokes.SnapRect(ref frameMin, ref frameMax);
                 LaserOutputPreview.DrawFrame(dl, frameMin, frameMax, LaserOutputPreview.GetFrame(output), _boardLayerFade);
+                if (LaserDebugDraw.Enabled)
+                    LaserDebugDraw.Draw(dl, frameMin, frameMax, output, LaserOutputPreview.GetFrame(output), _boardLayerFade);
             }
 
             // The pixel map over the card's composite, as on the output canvas, so patches are placed against it here too.

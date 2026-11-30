@@ -1,0 +1,36 @@
+{
+  "Id": "3e2b155e-52cd-4a58-9b7c-602d7a36e19c",
+  "Variations": [
+    {
+      "Id": "d490cd9e-0505-4489-b91e-dec249739684",
+      "IsPreset": true,
+      "ActivationIndex": 1,
+      "Title": "Capture",
+      "PosOnCanvas": {
+        "X": 0.0,
+        "Y": 0.0
+      },
+      "ParameterSetsForChildIds": {
+        "00000000-0000-0000-0000-000000000000": {
+          "537605b3-5d85-4989-bf95-3324107b34c7": "Artonurban.Test:csv/test-data.csv",
+          "d8311eeb-ab1e-4d51-bb6c-3a416868a4a5": true,
+          "20802e48-71d9-4636-b47a-dc0d3271306a": 0,
+          "e03929c8-b50f-4c46-b283-74b76d1fcc58": "Rotation X",
+          "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26": true,
+          "a1037cf2-10db-432e-a65d-526e2cd58583": "Rotation Y",
+          "25e7cb49-2364-4d41-bce9-9cf5affcc17f": true,
+          "074a03c5-08a8-4edc-9906-edef98dbb754": "Rotation Z",
+          "0133a57c-dd33-43ab-bec0-961f72d44333": false,
+          "79a8e58f-3d99-46ff-b717-562cf41995c6": {
+            "X": 0.0,
+            "Y": 0.0,
+            "Z": 0.0
+          },
+          "4d04391e-b271-4617-8328-0655bc8e4065": false,
+          "c0c0058d-d19f-4785-9608-313bddad9be2": false,
+          "615c1c23-ec00-401b-8dca-1e42f8b4b542": true
+        }
+      }
+    }
+  ]
+}

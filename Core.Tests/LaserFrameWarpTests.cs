@@ -193,4 +193,36 @@ public class LaserFrameWarpTests
         Assert.Equal(-16384, points[1].X);
         Assert.Equal(16384, points[1].Y);
     }
+
+    [Fact]
+    public void BuildSetupQuad_ClosesTheLoopAtItsStartCorner()
+    {
+        var quad = new[]
+                       {
+                           new Vector2(-16384, 16384), new Vector2(16384, 16384),
+                           new Vector2(16384, -16384), new Vector2(-16384, -16384),
+                       };
+
+        var points = LaserPipeline.BuildSetupQuad(quad);
+
+        Assert.True(points.Length > 8);
+        // The DAC wraps the frame from its last sample back to its first; an open corner there
+        // shows as a gap in the preview and as a lit seam on the wall.
+        Assert.Equal(points[0].X, points[^1].X);
+        Assert.Equal(points[0].Y, points[^1].Y);
+        Assert.Equal(65535, points[^1].G);
+    }
+
+    [Fact]
+    public void BuildSetupRectangle_ClosesTheLoopAtItsStartCorner()
+    {
+        var points = LaserPipeline.BuildSetupRectangle(0, 0, 16000, 12000);
+
+        Assert.True(points.Length > 8);
+        Assert.Equal(points[0].X, points[^1].X);
+        Assert.Equal(points[0].Y, points[^1].Y);
+        // The closing sample is the last side's final step, one 1/40 of the side long - not a
+        // duplicate parked dot at the corner.
+        Assert.NotEqual(points[^2], points[^1]);
+    }
 }

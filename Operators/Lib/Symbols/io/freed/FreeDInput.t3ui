@@ -1,4 +1,4 @@
-﻿{
+{
   "FormatVersion": 3,
   "Id": "1f2e3d4c-5b6a-4988-9a0b-c1d2e3f4a5b6"/*FreeDInput*/,
   "Description": "Receives camera tracking data over UDP using the FreeD protocol. This is essential for virtual production, augmented reality, and broadcasting, allowing real-time integration with systems like Unreal Engine, Vizrt, or Aximmetry.\n\nSee also: [FreeDOutput]",
@@ -11,7 +11,6 @@
       },
       "Description": "Enable to open the UDP socket and begin listening for data. Disable to close the connection."
     },
-    
     {
       "InputId": "6d7e8f9a-0b1c-4d3e-e4f5-a6b7c8d9e0f1"/*Port*/,
       "Position": {

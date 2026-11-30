@@ -39,6 +39,7 @@ public sealed class LaserProcessingSettings
         writer.WritePropertyName("Motion");
         writer.WriteStartObject();
         writer.WriteValue("DrawingSpeedUs", Motion.DrawingSpeedUs);
+        writer.WriteValue("DrawingAccelerationUs", Motion.DrawingAccelerationUs);
         writer.WriteValue("MotionResponseUs", Motion.MotionResponseUs);
         writer.WriteValue("CornerSettleUs", Motion.CornerSettleUs);
         writer.WriteValue("TransitionUs", Motion.TransitionUs);
@@ -66,6 +67,7 @@ public sealed class LaserProcessingSettings
         writer.WriteValue("ColorGammaB", Safety.ColorGammaB);
         writer.WriteValue("TtlMode", Safety.TtlMode);
         writer.WriteValue("MaxStaticIntensity", Safety.MaxStaticIntensity);
+        writer.WriteValue("ColorDelayUs", Safety.ColorDelayUs);
         writer.WriteValue("FlipX", Safety.FlipX);
         writer.WriteValue("FlipY", Safety.FlipY);
         writer.WriteValue("ColorShiftR", Safety.ColorShiftR);
@@ -145,6 +147,9 @@ public sealed class LaserProcessingSettings
             settings.Motion = new MotionSettings
                                   {
                                       DrawingSpeedUs = motion.ReadValueSafe("DrawingSpeedUs", 0f),
+                                      // Absent = 0 keeps the classic uniform resampling for
+                                      // setups saved before the velocity profile existed.
+                                      DrawingAccelerationUs = motion.ReadValueSafe("DrawingAccelerationUs", 0f),
                                       MotionResponseUs = motion.ReadValueSafe("MotionResponseUs", 0f),
                                       CornerSettleUs = motion.ReadValueSafe("CornerSettleUs", 0f),
                                       TransitionUs = motion.ReadValueSafe("TransitionUs", 0f),
@@ -177,6 +182,7 @@ public sealed class LaserProcessingSettings
                                       ColorGammaB = safety.ReadValueSafe("ColorGammaB", 1f),
                                       TtlMode = safety.ReadValueSafe("TtlMode", false),
                                       MaxStaticIntensity = safety.ReadValueSafe("MaxStaticIntensity", 1f),
+                                      ColorDelayUs = safety.ReadValueSafe("ColorDelayUs", 120f),
                                       FlipX = safety.ReadValueSafe("FlipX", false),
                                       FlipY = safety.ReadValueSafe("FlipY", false),
                                       ColorShiftR = safety.ReadValueSafe("ColorShiftR", 0),
@@ -257,34 +263,91 @@ public sealed class LaserProcessingSettings
                                                                                                          CornerSettleUs = motion?.CornerSettleUs ?? 0f,
                                                                                                          TransitionUs = motion?.TransitionUs ?? 0f,
                                                                                                          PointsPerSecond = scanRatePps,
+                                                                                                         VelocityProfileSpeed = VelocitySpeed(motion, scanRatePps),
+                                                                                                         VelocityProfileAcceleration = VelocityAcceleration(motion, scanRatePps),
+                                                                                                         RotateSeamToFlatPoint = true,
                                                                                                      };
+
+        /// <summary>The trapezoid's cruise speed in ILDA units per sample: the drawing-speed
+        /// budget (µs per 1000 units) converted at the scan rate. 0 disables the profile, so the
+        /// classic uniform resampling stays in charge.</summary>
+        private static float VelocitySpeed(MotionSettings? motion, int scanRatePps)
+        {
+            if (motion == null || scanRatePps <= 0
+                               || !(motion.DrawingSpeedUs > 0f) || !(motion.DrawingAccelerationUs > 0f))
+                return 0f;
+
+            // 1 sample = 1e6/pps µs; the budget is µs per 1000 units.
+            return 1000f / motion.DrawingSpeedUs * (1_000_000f / scanRatePps);
+        }
+
+        /// <summary>Acceleration in ILDA units per sample squared: the cruise speed divided by the
+        /// time the scanners take to reach it (<see cref="MotionSettings.DrawingAccelerationUs"/>).</summary>
+        private static float VelocityAcceleration(MotionSettings? motion, int scanRatePps)
+        {
+            var speed = VelocitySpeed(motion, scanRatePps);
+            if (speed <= 0f || motion == null)
+                return 0f;
+
+            var rampSamples = motion.DrawingAccelerationUs * scanRatePps / 1_000_000f;
+            if (!(rampSamples > 0.5f))
+                rampSamples = 0.5f;
+
+            return speed / rampSamples;
+        }
     }
 
     /// <summary>
     /// The µs-based scanner motion budgets, edited in the Output Setup's Scanner Motion section
-    /// and converted to dwell/resample point counts at the output's scan rate. All zero = off,
-    /// which keeps the frame byte-identical to the pre-motion pipeline. These are per-output
-    /// device settings (the scanners' physics), not per-content render knobs.
+    /// and converted to dwell/resample point counts at the output's scan rate. The defaults are
+    /// the values that make a sparse source (a two-point line, a mesh edge) draw the same shape on
+    /// the wall that the preview shows: without them the beam outruns the galvos and the wall
+    /// breaks the line into dashes. Set all of them to zero to keep the frame byte-identical to
+    /// the pre-motion pipeline. These are per-output device settings (the scanners' physics), not
+    /// per-content render knobs.
     /// </summary>
     public sealed class MotionSettings
     {
+        /// <summary>Default drawing-speed budget: 100 µs per 1000 ILDA units, i.e. a full field in
+        /// about 6.5 ms at any scan rate. Resamples every lit interval so the scanners can follow
+        /// it instead of skipping across it.</summary>
+        public const float DefaultDrawingSpeedUs = 100f;
+
+        /// <summary>Default lit settle at a shape's first sample (150 µs).</summary>
+        public const float DefaultMotionResponseUs = 150f;
+
+        /// <summary>Default extra dwell at sharp corners (250 µs).</summary>
+        public const float DefaultCornerSettleUs = 250f;
+
+        /// <summary>Default blanked hold at a shape entry (250 µs).</summary>
+        public const float DefaultTransitionUs = 250f;
+
+        /// <summary>Default time to reach the drawing speed (400 µs, ~8 samples at 20 kpps):
+        /// the ramp of the trapezoidal velocity profile.</summary>
+        public const float DefaultDrawingAccelerationUs = 400f;
+
         /// <summary>Drawing speed in µs per 1000 ILDA units of drawn path (0 = off): the beam
         /// may not cross a segment faster than this budget - shorter segments are stretched
-        /// with interpolated samples so the scanners can track them. Typical galvo budget is
-        /// 6-12 µs per 1000 units; the default leaves the content's own point spacing in charge.</summary>
-        public float DrawingSpeedUs;
+        /// with interpolated samples so the scanners can track them.</summary>
+        public float DrawingSpeedUs = DefaultDrawingSpeedUs;
+
+        /// <summary>Time in µs to accelerate from rest to <see cref="DrawingSpeedUs"/>, shaping the
+        /// per-segment velocity profile (accelerate / cruise / decelerate). With it above zero the
+        /// beam arrives at every corner already stopped, so the static corner dwell drops out.
+        /// 0 = the classic uniform resampling (no ramps).</summary>
+        public float DrawingAccelerationUs = DefaultDrawingAccelerationUs;
 
         /// <summary>µs of lit dwell at every shape's first sample: the time the scanners need
-        /// to settle after a jump before the beam opens. Typical 50-300 µs.</summary>
-        public float MotionResponseUs;
+        /// to settle after a jump before the beam opens.</summary>
+        public float MotionResponseUs = DefaultMotionResponseUs;
 
         /// <summary>µs of extra dwell at sharp corners (on top of the corner anchors), so the
-        /// corner renders sharp instead of rounded-off. Typical 50-200 µs.</summary>
-        public float CornerSettleUs;
+        /// corner renders sharp instead of rounded-off.</summary>
+        public float CornerSettleUs = DefaultCornerSettleUs;
 
         /// <summary>µs of extra blanked hold at each shape entry (the transition between
-        /// shapes), appended to the blanking ramp's settle. Typical 100-500 µs.</summary>
-        public float TransitionUs;
+        /// shapes), appended to the blanking ramp's settle.</summary>
+        public float TransitionUs = DefaultTransitionUs;
     }
 
     /// <summary>Safety stage; <see cref="Calibrated"/>
@@ -362,6 +425,17 @@ public sealed class LaserProcessingSettings
         public int ColorShiftG;
         public int ColorShiftB;
 
+        /// <summary>Range of the color-delay control, in µs (the ILDA/BeamTracer reference's
+        /// −300…+300 window).</summary>
+        public const float MaxColorDelayUs = 300f;
+
+        /// <summary>Starting color delay in µs: +120 holds the color back so the stroke starts and
+        /// ends where the mirrors actually are. Positive = color lags the beam; converted to points
+        /// at the plug's scan rate and added to the per-channel shifts.</summary>
+        public float ColorDelayUs = DefaultColorDelayUs;
+
+        public const float DefaultColorDelayUs = 120f;
+
         /// <summary>Manual alignment rectangle, in normalized field units: center -1..1, width/height
         /// 0..1 where 1.0 spans the full scanner field (-32767..32767). Starts tiny; the user extends
         /// it step by step before switching Calibrated on.</summary>
@@ -436,10 +510,20 @@ public sealed class LaserProcessingSettings
         /** Bump after any change to <see cref="Masks"/> so the next ToConfig rebuilds the ILDA arrays. */
         public void MasksChanged() => _masksVersion++;
 
-        public LaserSafetyTransforms.Config ToConfig()
+        public LaserSafetyTransforms.Config ToConfig() => ToConfig(0);
+
+        /// <summary>Safety config with the color delay converted to points at the plug's scan rate.
+        /// A positive delay holds the color back so it meets the mirrors (the PDF's +120 µs
+        /// starting point); zero or an unknown rate leaves the per-channel shifts untouched.</summary>
+        public LaserSafetyTransforms.Config ToConfig(int scanRatePps)
         {
             if (_configuredMasksVersion != _masksVersion)
                 RebuildMaskArrays();
+
+            // Positive = color lags the beam: ApplyColorTimeShift reads a channel from point
+            // (i - shift), so a positive shift lands the color later on the path.
+            var delayPoints = LaserPipelineConfig.UsToPoints(
+                Math.Clamp(ColorDelayUs, -MaxColorDelayUs, MaxColorDelayUs), scanRatePps);
 
             return new()
                        {
@@ -465,15 +549,18 @@ public sealed class LaserProcessingSettings
                            MaxStaticIntensity = MaxStaticIntensity,
                            FlipX = FlipX,
                            FlipY = FlipY,
-                           ColorShiftR = ColorShiftR,
-                           ColorShiftG = ColorShiftG,
-                           ColorShiftB = ColorShiftB,
+                           ColorShiftR = ClampShift(ColorShiftR + delayPoints),
+                           ColorShiftG = ClampShift(ColorShiftG + delayPoints),
+                           ColorShiftB = ClampShift(ColorShiftB + delayPoints),
                            MaskCorners = _maskCorners,
                            MaskAllowOnlyInside = _maskAllowOnly,
                            MaskLevels = _maskLevels,
                            MaskCount = _maskCount,
                        };
         }
+
+        private static int ClampShift(int points)
+            => Math.Clamp(points, -LaserSafetyTransforms.MaxColorShiftPoints, LaserSafetyTransforms.MaxColorShiftPoints);
 
         /// <summary>The masks list is read-only to the pipeline: this copies the enabled ones into
         /// reused ILDA-unit arrays so the per-pump ToConfig stays allocation-free.</summary>

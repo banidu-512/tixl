@@ -1050,6 +1050,8 @@ internal static partial class SetupParameterView
         }
 
         LaserOutputPreview.DrawFrame(previewDl, previewMin, previewMax, LaserOutputPreview.GetFrame(output));
+        if (LaserDebugDraw.Enabled)
+            LaserDebugDraw.Draw(previewDl, previewMin, previewMax, output, LaserOutputPreview.GetFrame(output), 1f);
 
         // Safe-zone outline and, with frame warp on, the four draggable keystone corners.
         var processing = output.LaserProcessing ??= new LaserProcessingSettings();
@@ -1057,6 +1059,12 @@ internal static partial class SetupParameterView
 
         ImGui.SetCursorScreenPos(new Vector2(previewMin.X, previewMax.Y));
         ImGui.Dummy(Vector2.Zero);
+
+        FormInputs.AddCheckBox("Debug frame",
+                               ref LaserDebugDraw.Enabled,
+                               "Overlay the pipeline bookkeeping on the frame: raw camera pull in blue, blanked samples in red, "
+                               + "steps far above the drawing speed in orange/red, and the frame loop seam as a green ring. "
+                               + "Diagnoses wall gaps: a continuous line has zero red dots and no hot segments.");
         PanelLayout.Space(PanelLayout.SpaceM);
     }
 
@@ -1244,12 +1252,13 @@ internal static partial class SetupParameterView
     /// the numeric corner fields keep the frame-warp corners inside.</summary>
     private static void GetSafeZoneBounds(LaserProcessingSettings.SafetySettings safety, out Vector2 zoneMin, out Vector2 zoneMax)
     {
+        const float field = LaserSafetyTransforms.FieldMax;
         var zoneHalfW = MathF.Max(0f, safety.SafeZoneWidth) * 0.5f;
         var zoneHalfH = MathF.Max(0f, safety.SafeZoneHeight) * 0.5f;
-        zoneMin = new Vector2(Math.Clamp(safety.SafeZoneCenterX - zoneHalfW, -1f, 1f),
-                              Math.Clamp(safety.SafeZoneCenterY - zoneHalfH, -1f, 1f));
-        zoneMax = new Vector2(Math.Clamp(safety.SafeZoneCenterX + zoneHalfW, -1f, 1f),
-                              Math.Clamp(safety.SafeZoneCenterY + zoneHalfH, -1f, 1f));
+        zoneMin = new Vector2(Math.Clamp((safety.SafeZoneCenterX - zoneHalfW) / field, -1f, 1f),
+                              Math.Clamp((safety.SafeZoneCenterY - zoneHalfH) / field, -1f, 1f));
+        zoneMax = new Vector2(Math.Clamp((safety.SafeZoneCenterX + zoneHalfW) / field, -1f, 1f),
+                              Math.Clamp((safety.SafeZoneCenterY + zoneHalfH) / field, -1f, 1f));
     }
 
     private const string WarpCornersTooltip =
@@ -1853,7 +1862,7 @@ internal static partial class SetupParameterView
                              }, null);
 
             DrawLaserKeepalive("ResetPonkKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - PONK receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               "Keeps sending blanked repeats while the LASER master is off, so the receiver does not time out. This never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1894,7 +1903,7 @@ internal static partial class SetupParameterView
                               ref device.ScanRate);
 
             DrawLaserKeepalive("ResetIdnKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override for receivers that only visualize - IDN receivers can drive real scanners, so while this is off the master stays a hard kill.",
+                               "Keeps the session and blanked repeats alive while the LASER master is off. This never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -1907,7 +1916,7 @@ internal static partial class SetupParameterView
                               ref device.ScanRate);
 
             DrawLaserKeepalive("ResetLaserCubeKeepalive",
-                               "Keeps streaming while the LASER master is off. A preview override - LaserCubes drive real scanners, so while this is off the master disables the cube's output, the hard kill.",
+                               "Keeps the session warm while the LASER master is off. The cube's output stays disabled; this never streams live content past the master.",
                                false, ref device.Keepalive);
 
             DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
@@ -2186,6 +2195,9 @@ internal static partial class SetupParameterView
                                    {
                                        "Name frame", "Color shift", "Diode threshold", "White balance",
                                        "Gamma ramp", "Scan area grid", "Circle", "ILDA test pattern",
+                                       "Alignment (ILD)", "Circles (ILD)", "Color shift (ILD)", "Grid (ILD)",
+                                       "Ramps (ILD)", "Speed (ILD)", "Blanking shift (ILD)",
+                                       "Orientation (ILD)", "ILDA standard (ILD)",
                                    };
             var selectedPattern = patternNames[(int)LaserDriver.TestScreenPattern];
             if (FormInputs.AddDropdown(ref selectedPattern, patternNames, "Test pattern",
@@ -2236,11 +2248,25 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        PanelLayout.BeginSection("Protection", "The hard limits no content can bypass: the beam switch, the region the beam may enter, the jump/dwell/brightness limiter, the static-beam cap and the output flip.");
+        PanelLayout.BeginSection("Safety & Mapping", "The hard limits no content can bypass: the beam switch, the region the beam may enter, the jump/dwell/brightness limiter, the static-beam cap and the output flip.");
         var beamEnable = safety.BeamEnable;
         if (FormInputs.AddCheckBox("Beam enable", ref beamEnable, "Master beam switch for this output; off blanks every point but keeps the geometry.", isFlushLeft: true))
         {
             EditSafety(setup, "Toggle laser beam", output, s => s.BeamEnable = beamEnable);
+        }
+
+        // Point budget, right where the protection limits live: every record counts, including
+        // blanked travel, and the demand is records x desired fps against the plug's rated rate.
+        if (LaserDriver.TryGetBudget(output, out var budget))
+        {
+            var verdict = budget.Band switch
+                              {
+                                  "safe" => "inside the comfortable band",
+                                  "warning" => "at the edge, expect flicker",
+                                  _ => "over the plug's rate, expect flicker and dropped detail",
+                              };
+            FormInputs.AddHintSingleLine(
+                $"Frame {budget.Points} pts · {budget.LoadPercent:0}% of {budget.ScanRatePps / 1000f:0.#} kpps at {budget.DesiredFps} fps ({verdict}) · draws at {budget.EffectiveFps} fps · worst jump {budget.WorstJump:0}");
         }
 
         Span<float> zone =
@@ -2341,7 +2367,7 @@ internal static partial class SetupParameterView
 
         DrawLaserMasks(setup, safety);
 
-        PanelLayout.BeginSection("Color", "Per-channel projector calibration: gains shape each diode, minimums cut near-black color spill, gamma shapes the curve and the shift aligns color to the beam. Calibration, not protection - the limiters above run unchanged.");
+        PanelLayout.BeginSection("Colour & Timing", "Per-channel projector calibration: gains shape each diode, minimums cut near-black color spill, gamma shapes the curve and the shift aligns color to the beam. Calibration, not protection - the limiters above run unchanged.");
         var ttlMode = safety.TtlMode;
         if (FormInputs.AddCheckBox("TTL laser", ref ttlMode,
                                    "Binary on/off diodes: at or above 50% the channel outputs its maximum, below it turns off. Color gains, minimums and gamma are skipped - only for lasers without analog modulation.",
@@ -2490,10 +2516,32 @@ internal static partial class SetupParameterView
                                               s.ColorShiftB = 0;
                                           }), null);
 
+        Span<float> colorDelay = [safety.ColorDelayUs];
+        var delayState = DrawFloatsRow("Color delay (µs)", colorDelay,
+                                       "Holds the color back so it meets the mirrors: positive delays the color, negative leads it. Start at 120 and step by 10 while watching stroke starts and the faint lines between shapes; the range is the ILDA reference's −300…+300 µs.",
+                                       speed: 1f, format: "{0:0}", reserveRight: 22,
+                                       min: -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                       max: LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                       clampMin: true, clampMax: true);
+        BeginFieldUndo(setup, delayState);
+        if ((delayState & InputEditStateFlags.Modified) != 0)
+        {
+            var value = Math.Clamp(colorDelay[0],
+                                   -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
+                                   LaserProcessingSettings.SafetySettings.MaxColorDelayUs);
+            foreach (var target in CollectEditTargets(setup, output))
+                (target.LaserProcessing ??= new LaserProcessingSettings()).Safety.ColorDelayUs = value;
+        }
+
+        CommitFieldUndo(setup, "Laser color delay", delayState);
+        DrawRowReset("ResetColorDelay", "color delay",
+                     () => EditSafety(setup, "Reset color delay", output,
+                                      s => s.ColorDelayUs = LaserProcessingSettings.SafetySettings.DefaultColorDelayUs), null);
+
         PanelLayout.EndSection();
 
 
-        if (PanelLayout.BeginCollapsibleSection("Optimization", "Path tour, blanking and corner dwell applied before the safety stage."))
+        if (PanelLayout.BeginCollapsibleSection("Path & Blanking", "Path tour, blanking and corner dwell applied before the safety stage."))
         {
 
             var enableOptimization = optimizer.EnableOptimization;
@@ -2578,9 +2626,24 @@ internal static partial class SetupParameterView
             PanelLayout.EndSection();
         }
 
-        if (PanelLayout.BeginCollapsibleSection("Scanner Motion",
+        if (PanelLayout.BeginCollapsibleSection("Motion (presets)",
                                                 "The scanners' time budgets in µs, converted to dwell and sample counts at the bound plug's scan rate. All zero keeps the content's own point spacing in charge."))
         {
+            // One word instead of eight numbers. The preset writes a coherent set; the rows below
+            // stay available for fine-tuning and the picker then reads "Custom".
+            var preset = LaserPresets.Detect(processing);
+            var presetName = LaserPresets.Names[(int)preset];
+            if (FormInputs.AddDropdown(ref presetName, LaserPresets.Names, "Preset",
+                                       "Sharp gives corners the most time (slower beam, longer ramps), Fast gives the highest frame rate, Balanced is the default. Fine-tune below afterwards."))
+            {
+                var index = Array.IndexOf(LaserPresets.Names, presetName);
+                if (index is >= 0 and < 3)
+                {
+                    foreach (var target in CollectEditTargets(setup, output))
+                        LaserPresets.Apply((LaserPresets.Preset)index, target.LaserProcessing ??= new LaserProcessingSettings());
+                }
+            }
+
             Span<float> drawingSpeed = [motion.DrawingSpeedUs];
             var speedState = DrawFloatsRow("Drawing speed (µs)", drawingSpeed,
                                            "Slowest the beam may draw, in µs per 1000 ILDA units - drawn segments are stretched with interpolated samples so the scanners can track them (0 = the content's point spacing decides; typical galvos 6-12).",
@@ -3417,237 +3480,190 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        DrawLaserRenderSection(instance);
+        DrawLaserContentSection(setup, output, instance);
     }
 
+    /// <summary>Content-settings fan-out, same as <see cref="EditSafety"/>: the settings are created
+    /// on demand and edited as one undoable step.</summary>
+    private static void EditContent(Setup setup, string undoLabel, OutputDefinition primary,
+                                    Action<LaserContentSettings> edit)
+        => EditOutputs(setup, undoLabel, primary,
+                       output => edit(output.LaserContent ??= new LaserContentSettings()));
+
     /// <summary>
-    /// The content side of the MadLaser split: the output card owns device and safety, the routed
-    /// content op owns how the content becomes points. Surfaces the render knobs the routed op
-    /// declares - by input name, so [ImageToLaserPoints] and [LaserCamera] both work without type
-    /// coupling. Missing knobs are simply absent (each op lists what it has).
+    /// The content side of the output card: how the routed camera turns its scene into laser
+    /// points. These values belong to the output, not the camera, so two outputs that route the
+    /// same scene can draw it at different densities and brightness.
     /// </summary>
-    private static void DrawLaserRenderSection(Instance instance)
+    private static void DrawLaserContentSection(Setup setup, OutputDefinition? output, Instance instance)
     {
         PanelLayout.Space(PanelLayout.SpaceM);
-        PanelLayout.BeginSection("Laser Render",
-                                 "How this content turns into laser points - the per-source render settings. "
-                                 + "Everything device-side (scan rate, blanking, color calibration, safety) lives on the output's card.");
+        PanelLayout.BeginSection("Content",
+                                 "How this output turns its routed scene into laser points. The settings belong to "
+                                 + "the output, so the same camera can feed two lasers differently.");
 
-        if (DrawLaserCameraRenderGroups(instance))
+        if (output == null)
         {
+            FormInputs.AddHint("Route this camera to a laser output to edit how it is drawn.");
             PanelLayout.EndSection();
             return;
         }
 
-        var drewAny = false;
-        drewAny |= DrawRenderFloat(instance, "PointSpacing", "Point spacing", 0.5f, 64f, 0.25f,
-                                   "Working pixels between lit samples along a path - the density dial. Lower = more points (denser, brighter, heavier); higher = fewer points (lighter on the scanner budget).");
-        drewAny |= DrawRenderInt(instance, "DotDwellPoints", "Dot dwell points", 0, 64,
-                                 "Samples held on isolated dots - their point intensity. More = brighter beams that stay put.");
-        drewAny |= DrawRenderInt(instance, "EndRepeat", "End repeat", 0, 16,
-                                 "Extra samples held at each shape's end position, so the scanner settles on the real endpoint instead of rounding it off. A dot's dwell grows with it too.");
-        drewAny |= DrawRenderFloat(instance, "InFade", "In fade", 0f, 1f, 0.01f,
-                                   "Ramps each shape's first samples up from this dim level to full: the scanner is still accelerating at a path's start, which otherwise blooms the start point. 0 = off.");
-        drewAny |= DrawRenderFloat(instance, "OutFade", "Out fade", 0f, 1f, 0.01f,
-                                   "Ramps the end-repeat samples down, so finishing a shape doesn't leave a bright pause dot of its own. 0 = repeats hold at full brightness.");
-        if (DrawRenderFloat(instance, "PathMinLength", "Path min length %", 0f, 100f, 0.5f,
-                            "Drops shapes shorter than this percentage of the working image's larger dimension - noise specks that would cost a blank jump each. 0 keeps everything."))
+        var settings = output.LaserContent ?? LaserContentRegistry.DefaultContent;
+
+        var cullNames = new[] { "Hide back edges", "All edges (x-ray)", "Cull front edges" };
+        var cullName = cullNames[Math.Clamp(settings.CullMode, 0, cullNames.Length - 1)];
+        if (FormInputs.AddDropdown(ref cullName, cullNames, "Cull",
+                                   "Which mesh edges the wireframe skips. Hide back draws a solid object; all "
+                                   + "edges is an x-ray; cull front keeps only the far side of the surface."))
         {
-            DrawRenderFloat(instance, "PathMaxLength", "Path max length %", 0f, 2000f, 5f,
-                            "Drops shapes longer than this percentage of the working image's larger dimension - runaway background strokes. 0 keeps everything.");
-            drewAny = true;
+            var mode = Array.IndexOf(cullNames, cullName);
+            EditContent(setup, "Laser content culling", output, c => c.CullMode = mode);
         }
 
-        if (!drewAny)
-            FormInputs.AddHint("This content op has no render knobs - its parameters live on the op in the graph.");
+        var crease = settings.CreaseAngle;
+        if (FormInputs.AddFloat("Crease", ref crease, 0f, 180f, 0.5f, clampMin: true, clampMax: true,
+                                tooltip: "Minimum fold angle between two faces for their shared edge to be drawn. "
+                                         + "Low values draw every fold; high values sketch only the folds and the silhouette."))
+        {
+            EditContent(setup, "Laser content crease", output, c => c.CreaseAngle = crease);
+        }
 
+        var dwell = settings.DotDwellPoints;
+        if (FormInputs.AddInt("Dot dwell", ref dwell, 1, 64,
+                              tooltip: "Samples held per isolated dot: the dot's brightness. More = brighter, "
+                                       + "heavier frame."))
+        {
+            EditContent(setup, "Laser content dot dwell", output, c => c.DotDwellPoints = dwell);
+        }
+
+        var edgeStep = settings.MaxEdgeStep;
+        if (FormInputs.AddFloat("Edge density", ref edgeStep, 1f, 20000f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Largest gap in working pixels a wireframe edge is resampled at. Lower = "
+                                         + "denser, smoother lines; higher = a lighter frame."))
+        {
+            EditContent(setup, "Laser content edge density", output, c => c.MaxEdgeStep = edgeStep);
+        }
+
+        var targetPoints = settings.TargetPointCount;
+        if (FormInputs.AddInt("Target points", ref targetPoints, 0, 4000,
+                              tooltip: "Desired lit samples per frame (0 = off). The drawing speed is derived from "
+                                       + "this count, so density follows the scan budget instead of a fixed step."))
+        {
+            EditContent(setup, "Laser content target points", output, c => c.TargetPointCount = targetPoints);
+        }
+
+        var endpointRepeats = settings.EndpointRepeatPoints;
+        if (FormInputs.AddInt("End repeats", ref endpointRepeats, 0, 32,
+                              tooltip: "Lit repeats of a path's first and last sample (0 = off): the scanners settle "
+                                       + "where a stroke starts and stops instead of fading in or stopping short. "
+                                       + "Closed paths are skipped - their seam is already a shared sample."))
+        {
+            EditContent(setup, "Laser content endpoint repeats", output, c => c.EndpointRepeatPoints = endpointRepeats);
+        }
+
+        var pathBlanks = settings.PathBlanks;
+        if (FormInputs.AddInt("Exit blanks", ref pathBlanks, 0, 32,
+                              tooltip: "Blank samples appended after every path (0 = off). Jump blanking still applies; "
+                                       + "this makes a path end explicitly dark even when the next path is close. "
+                                       + "Closed paths are skipped."))
+        {
+            EditContent(setup, "Laser content path blanks", output, c => c.PathBlanks = pathBlanks);
+        }
+
+        var smooth = settings.SmoothAmount;
+        if (FormInputs.AddInt("Smooth", ref smooth, 0, 8,
+                              tooltip: "Geometry smoothing passes per path (0 = off). Endpoints stay put; corners "
+                                       + "soften with every pass, so keep this low on faceted content."))
+        {
+            EditContent(setup, "Laser content smoothing", output, c => c.SmoothAmount = smooth);
+        }
+
+        var simplify = settings.SimplifyTolerance;
+        if (FormInputs.AddFloat("Simplify", ref simplify, 0f, 1000f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Simplification tolerance in ILDA units (0 = off): samples closer than this to "
+                                         + "the line through their neighbours are dropped before resampling."))
+        {
+            EditContent(setup, "Laser content simplification", output, c => c.SimplifyTolerance = simplify);
+        }
+
+        var minPath = settings.MinPathLength;
+        if (FormInputs.AddFloat("Min path", ref minPath, 0f, 32767f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Shortest path to keep in ILDA units (0 = keep every path). Shorter runs are "
+                                         + "noise specks - stray dots the eye reads as dirt."))
+        {
+            EditContent(setup, "Laser content minimum path", output, c => c.MinPathLength = minPath);
+        }
+
+        var maxPath = settings.MaxPathLength;
+        if (FormInputs.AddFloat("Max path", ref maxPath, 0f, 32767f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Longest path to keep in ILDA units (0 = no limit). Long runs that leave the "
+                                         + "field or wander are dropped as one path."))
+        {
+            EditContent(setup, "Laser content maximum path", output, c => c.MaxPathLength = maxPath);
+        }
+
+        var maxPaths = settings.MaxPathCount;
+        if (FormInputs.AddInt("Max paths", ref maxPaths, 0, 4096,
+                              tooltip: "Most lit paths per frame (0 = no limit): the frame budget. The length filter "
+                                       + "runs first, then the surviving paths are ranked."))
+        {
+            EditContent(setup, "Laser content maximum paths", output, c => c.MaxPathCount = maxPaths);
+        }
+
+        var limitNames = new[] { "Keep longest", "Keep shortest" };
+        var limitName = limitNames[Math.Clamp(settings.PathLimitMode, 0, 1)];
+        if (FormInputs.AddDropdown(ref limitName, limitNames, "Path limit",
+                                   "Which paths survive the path budget: the longest (keep the big drawing) or the "
+                                   + "shortest (drop the big strokes, keep the detail)."))
+        {
+            var mode = Array.IndexOf(limitNames, limitName);
+            EditContent(setup, "Laser content path limit", output, c => c.PathLimitMode = mode);
+        }
+
+        var minPoints = settings.MinPathPoints;
+        if (FormInputs.AddInt("Min points", ref minPoints, 0, 64,
+                              tooltip: "Minimum samples in every path (0 = off): short dashes are resampled up to it "
+                                       + "so the scanner cannot rush through them and draw them dim."))
+        {
+            EditContent(setup, "Laser content minimum points", output, c => c.MinPathPoints = minPoints);
+        }
+
+        var fadeIn = settings.PathFadeInPoints;
+        if (FormInputs.AddInt("Fade in", ref fadeIn, 0, 32,
+                              tooltip: "Samples over which a path ramps up to full intensity (0 = off): the soft start "
+                                       + "of a moving laser pen instead of a hard pop."))
+        {
+            EditContent(setup, "Laser content fade in", output, c => c.PathFadeInPoints = fadeIn);
+        }
+
+        var fadeOut = settings.PathFadeOutPoints;
+        if (FormInputs.AddInt("Fade out", ref fadeOut, 0, 32,
+                              tooltip: "Samples over which a path ramps down before it ends (0 = off)."))
+        {
+            EditContent(setup, "Laser content fade out", output, c => c.PathFadeOutPoints = fadeOut);
+        }
+
+        var depthLift = settings.DepthLiftCapture;
+        if (FormInputs.AddCheckBox("Depth lift", ref depthLift,
+                                   "Second render pass for content the vertex capture cannot see: raymarched "
+                                   + "fields, volumes and other raster-only draws become dots."))
+        {
+            EditContent(setup, "Laser content depth lift", output, c => c.DepthLiftCapture = depthLift);
+        }
+
+        var occlude = settings.OccludeWithDepth;
+        if (FormInputs.AddCheckBox("Occlude behind geometry", ref occlude,
+                                   "Hide line and dot samples that sit behind scene geometry, so a mesh blocks "
+                                   + "the content behind it like the viewport does. Uses the same offscreen "
+                                   + "depth pass; costs one extra scene render per frame."))
+        {
+            EditContent(setup, "Laser content occlusion", output, c => c.OccludeWithDepth = occlude);
+        }
+
+        FormInputs.AddHint("Vectorize detail, depth-lift resolution and occlusion detail are stored with the "
+                           + "output; the essentials are above.");
         PanelLayout.EndSection();
-    }
-
-    /// <summary>
-    /// The [LaserCamera]'s conversion stages on the content card, in pipeline order: how dots,
-    /// line strips and meshes become laser geometry, the raster-to-dots depth lift, and the
-    /// raster-to-shapes vectorize stage. Detected by input name - no type coupling: an op with
-    /// the camera's VectorizeMode and DepthLiftCapture inputs draws these groups instead of the
-    /// generic knob list. Returns whether the card belongs to such a camera.
-    /// </summary>
-    private static bool DrawLaserCameraRenderGroups(Instance instance)
-    {
-        if (!TryGetInstanceInput(instance, "VectorizeMode", out _)
-            || !TryGetInstanceInput(instance, "DepthLiftCapture", out _))
-            return false;
-
-        var depthLiftOn = GetRenderBool(instance, "DepthLiftCapture") ?? false;
-        var vectorizeMode = GetRenderInt(instance, "VectorizeMode") ?? 0;
-
-        if (PanelLayout.BeginCollapsibleSection("Geometry capture", defaultOpen: true))
-        {
-            DrawRenderInt(instance, "DotDwellPoints", "Dot dwell points", 1, 64,
-                          "Samples held on isolated dots - their point intensity. More = brighter beams that stay put.");
-            DrawRenderFloat(instance, "MaxEdgeStep", "Max edge step", 1f, 20000f, 1f,
-                            "Largest gap in working pixels a wireframe edge is resampled at - the line-quality dial. Lower = denser, smoother lines (more points); higher = a lighter frame. Raise it when the status line reports over budget.");
-            DrawRenderFloat(instance, "CreaseAngle", "Crease angle (°)", 0f, 180f, 0.5f,
-                            "Interior mesh edges whose faces fold less than this angle count as one flat surface and are skipped; only creases sharper than it are drawn. Coplanar triangle seams (a quad's diagonal) are always dropped even at 0, while the mesh's visible outline always survives - so on a curved mesh a high value sketches the sharp folds plus the outline. Raise it when over budget.");
-            PanelLayout.EndSection();
-        }
-
-        if (PanelLayout.BeginCollapsibleSection("Depth lift (raster to dots)",
-                                                "A second render pass that lifts bright raster content the vertex capture cannot see (raymarched fields, volumes) to world-space dots. Costs one more scene pass per frame while on.",
-                                                defaultOpen: depthLiftOn))
-        {
-            DrawRenderBool(instance, "DepthLiftCapture", "Capture depth dots",
-                           "Renders the scene once more and lifts its depth to dwell dots - what raymarched fields and volumes need to stream at all.", flushLeft: true);
-            if (depthLiftOn)
-            {
-                DrawRenderInt(instance, "DepthLiftResolution", "Depth lift resolution", 32, 512,
-                              "The depth-lift render pass's side length in pixels. More = finer dot detail, at a square cost in the pass and the readback.");
-                DrawRenderInt(instance, "DepthLiftStride", "Depth lift stride", 1, 16,
-                              "Keeps every Nth lifted pixel as a dot - the dot-count dial. Higher = fewer, lighter dots.");
-            }
-
-            PanelLayout.EndSection();
-        }
-
-        if (PanelLayout.BeginCollapsibleSection("Vectorize (raster to shapes)",
-                                                "An offscreen render of the scene, vectorized through the ImageToLaserPoints detector: raster content (raymarched fields, volumes, video textures) becomes shapes that merge into the frame. Costs one more scene pass per frame while a mode is on.",
-                                                defaultOpen: vectorizeMode != 0))
-        {
-            DrawRenderDropdown(instance, "VectorizeMode", "Vectorize",
-                               ["Off", "Find paths", "Find contours"],
-                               "What the offscreen render is run through: Off streams captured geometry and depth dots only; Find paths turns bright strokes into lit centerlines (blobs become region outlines, isolated pixels become dots); Find contours traces Canny edges of everything with enough contrast - outlines independent of fill.");
-            if (vectorizeMode != 0)
-            {
-                DrawRenderInt(instance, "VectorizeResolution", "Resolution", 64, 1024,
-                              "The offscreen render's side length in pixels - the detector's working image. More = finer detail, at a square cost in the pass, the readback and the tracing.");
-                DrawRenderFloat(instance, "VectorizeThreshold", "Threshold", 0f, 1f, 0.01f,
-                                "Brightness cut-off for what counts as content. Find paths: blobs wider than it become outlines; Find contours: the Canny edge sensitivity.");
-                DrawRenderFloat(instance, "VectorizePointSpacing", "Point spacing", 0.5f, 64f, 0.25f,
-                                "Pixels between lit samples along each traced shape - the density dial. Lower = denser, brighter, heavier; higher = lighter on the scanner budget.");
-                DrawRenderBool(instance, "VectorizeUseColor", "Use color",
-                               "Keeps the render's per-pixel color for the shapes instead of streaming them white.", flushLeft: true);
-                DrawRenderFloat(instance, "VectorizeBrightness", "Brightness", 0f, 1f, 0.01f,
-                                "Overall dimmer applied to the vectorized shapes.");
-                DrawRenderInt(instance, "VectorizeDenoise", "Denoise", 0, 64,
-                              "Traced shapes shorter than this many working pixels are dropped before filtering - the noise speckle cut.");
-                DrawRenderInt(instance, "VectorizeMaxPaths", "Max shapes", 1, 4096,
-                              "Upper bound on traced shapes per frame; further shapes are dropped.");
-                DrawRenderFloat(instance, "VectorizeMinPathLength", "Min path length %", 0f, 100f, 0.5f,
-                                "Shapes shorter than this percentage of the working image's larger dimension are dropped (noise specks that would cost a blank jump each). 0 = off.");
-                DrawRenderFloat(instance, "VectorizeMaxPathLength", "Max path length %", 0f, 1000f, 10f,
-                                "Shapes longer than this percentage of the working image's larger dimension are dropped (runaway background strokes). 0 = off.");
-                DrawRenderDropdown(instance, "VectorizePathLimitMode", "Path limit mode",
-                                   ["First come", "Keep longest", "Keep shortest"],
-                                   "What the Max shapes cap drops when more shapes were traced: the first traced, or a ranking by length (longest / shortest kept).");
-                DrawRenderInt(instance, "VectorizeEndRepeat", "End repeat", 0, 16,
-                              "Extra lit samples repeated at each traced shape's end, so the scanner settles on the real endpoint instead of rounding it off.");
-                DrawRenderFloat(instance, "VectorizeInFade", "In fade", 0f, 1f, 0.01f,
-                                "Ramps a shape's first samples up from this dim level: the scanner is still catching up when a path starts, which otherwise blooms the start point.");
-                DrawRenderFloat(instance, "VectorizeOutFade", "Out fade", 0f, 1f, 0.01f,
-                                "Ramps the end-repeat samples down, so finishing a shape doesn't leave a bright dot where the beam pauses.");
-            }
-
-            PanelLayout.EndSection();
-        }
-
-        return true;
-    }
-
-    private static bool DrawRenderFloat(Instance instance, string inputName, string label,
-                                        float min, float max, float speed, string tooltip)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<float> value)
-            return false;
-
-        var v = value.Value;
-        if (FormInputs.AddFloat(label, ref v, min, max, speed, clampMin: true, clampMax: true, tooltip: tooltip))
-            SetInputUndoable(instance, slot, v);
-
-        return true;
-    }
-
-    private static bool DrawRenderInt(Instance instance, string inputName, string label,
-                                      int min, int max, string tooltip)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<int> value)
-            return false;
-
-        var v = value.Value;
-        if (FormInputs.AddInt(label, ref v, min, max, 1, tooltip))
-            SetInputUndoable(instance, slot, v);
-
-        return true;
-    }
-
-    private static bool DrawRenderBool(Instance instance, string inputName, string label,
-                                       string tooltip, bool flushLeft = false)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<bool> value)
-            return false;
-
-        var v = value.Value;
-        if (FormInputs.AddCheckBox(label, ref v, tooltip, isFlushLeft: flushLeft))
-            SetInputUndoable(instance, slot, v);
-
-        return true;
-    }
-
-    /// <summary>A named-dropdown row for an int input backed by a MappedType enum: index picked by
-    /// name, the int value written back through the same by-name path as the other render knobs.</summary>
-    private static void DrawRenderDropdown(Instance instance, string inputName, string label,
-                                           string[] names, string tooltip)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<int> value)
-            return;
-
-        var name = names[Math.Clamp(value.Value, 0, names.Length - 1)];
-        if (FormInputs.AddDropdown(ref name, names, label, tooltip))
-            SetInputUndoable(instance, slot, Array.IndexOf(names, name));
-    }
-
-    private static bool? GetRenderBool(Instance instance, string inputName)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<bool> value)
-            return null;
-
-        return value.Value;
-    }
-
-    private static int? GetRenderInt(Instance instance, string inputName)
-    {
-        if (!TryGetInstanceInput(instance, inputName, out var slot)
-            || slot.Input.Value is not InputValue<int> value)
-            return null;
-
-        return value.Value;
-    }
-
-    /// <summary>Finds an instance input slot by its definition name (the parameter-panel name).</summary>
-    private static bool TryGetInstanceInput(Instance instance, string inputName, [NotNullWhen(true)] out IInputSlot? slot)
-    {
-        foreach (var def in instance.Symbol.InputDefinitions)
-        {
-            if (!string.Equals(def.Name, inputName, StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            foreach (var candidate in instance.Inputs)
-            {
-                if (candidate.Id == def.Id)
-                {
-                    slot = candidate;
-                    return true;
-                }
-            }
-
-            break;
-        }
-
-        slot = null;
-        return false;
     }
 
     private static void DrawSliceCard(Setup setup, Guid id)
@@ -4382,3 +4398,4 @@ internal static partial class SetupParameterView
     private static readonly OutputDefinition.ProjectorCamera _defaultCamera = new();
 
 }
+

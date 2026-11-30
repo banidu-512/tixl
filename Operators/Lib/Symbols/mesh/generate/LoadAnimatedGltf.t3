@@ -8,7 +8,7 @@
     },
     {
       "Id": "443aae80-dff3-49bf-bfa9-82f33ccaaa2d"/*Path*/,
-      "DefaultValue": "pixtur.Playground:mesh/animations/Fox.gltf"
+      "DefaultValue": "Lib:mesh/animations/Fox.gltf"
     },
     {
       "Id": "b9ee9f01-0c73-45c7-a72d-5ce28cb56e3c"/*ClipIndex*/,

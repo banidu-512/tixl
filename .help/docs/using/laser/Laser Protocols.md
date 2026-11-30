@@ -1,6 +1,6 @@
 # Laser Protocols
 
-Wire-level notes for the three protocols implemented in `Operators/Lib/Symbols/laser/`. All of this is covered by regression tests in `Core.Tests/`.
+Wire-level notes for the laser transports implemented in `Core/Output/`. Their pure protocol encoders and the transport lifecycles are covered by regression tests in `Core.Tests/`; hardware-specific behavior still needs a device and a bench check.
 
 ## Ether Dream (TCP)
 
@@ -76,3 +76,31 @@ See the `CitpStream` constants in `Core/Output/LaserOutputStream.cs`.
 * Identity words in every discovery reply and handshake response arrive XOR'd with `0xD49A3433`.
 
 See `ShowNetProtocol`/`ShowNetFrameEncoder` in `Core/Output/ShowNetProtocol.cs`; characterization tests in `Core.Tests/ShowNetProtocolTests.cs`.
+
+## IDN (UDP)
+
+*Transport:* ILDA IDN realtime packets to UDP **7255**. A device is discovered through IDN-Hello scan requests and its service map; the plug's **Channel** selects the 1-based laser service on that device.
+
+* Frames are encoded as LPGRF waveform chunks with a service/channel header, sequence number and a chained playback timestamp in microseconds.
+* Configuration is re-announced periodically; a stream sends its channel close message and session close packet during teardown.
+* The transport paces the next frame by the current frame's scan duration instead of submitting every editor pump. This keeps the receiver's playback timeline from accumulating hundreds of milliseconds of stale frames.
+* The receiver's frame budget is 32,000 samples. Larger frames are replaced by a dark frame and a persistent warning instead of being silently dropped.
+* No fresh frames for about a second replaces the output with a watchdog blank.
+
+## Helios (USB)
+
+*Transport:* Helios Laser DAC over USB through libusb. The DAC is addressed by its reported device name.
+
+* The DAC holds up to 4,096 points and replays the last written frame until the next one arrives.
+* Frames past the buffer are subsampled evenly with a warning; this is the SDK's own play-duration-preserving behavior, not a safety stage.
+* Master off calls the DAC's own **Stop**, which blanks and centers the scanners. Teardown stops the DAC before closing the USB interface so the device cannot keep replaying its last buffer.
+
+## LaserCube (UDP)
+
+*Transport:* Wicked Lasers LaserCube / LaserOS over UDP **45456** discovery, **45457** commands and **45458** sample/feedback data.
+
+* Samples are 12-bit X/Y/R/G/B, ten bytes per point, up to 140 points per data packet and bursts of 20 packets.
+* The device reports free ring-buffer space. Admission reserves the reported space for the whole frame; bursts release the “not yet on the wire” accounting, and a later report refreshes the usable estimate.
+* Oversized frames disable the cube's output and clear the ring instead of leaving old content playing; a later frame that fits re-enables it.
+* The command/data sockets are bound, not connected, so shutdown addresses the device explicitly and sends output-off / ring-clear commands.
+* Live scan-rate edits are sent as a new SetRate command without rebuilding the session.

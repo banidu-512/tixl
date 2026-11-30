@@ -127,6 +127,11 @@ internal sealed class Draw : Instance<Draw>, IRenderStatsProvider
     /// <summary>Set by the laser camera around its offscreen raster passes: Draw calls log their
     /// vertex counts (throttled) so a scene that rasterizes nothing can be diagnosed.</summary>
     internal static bool LogOffscreenDrawStats;
+
+    /// <summary>Set by the laser camera's offscreen depth pass: transform-cbuffer ops ignore their
+    /// CameraReference and take the view/projection from the context (the laser camera's lens)
+    /// while set, or the pass rasterizes the scene from whatever camera the demo scene wired.</summary>
+    internal static bool SuppressCameraReference;
     private static long _lastOffscreenLogTick = -10000;
     private static bool _registeredForStats;
     private static readonly Dictionary<string, int> _statResults = new();

@@ -7,6 +7,19 @@ namespace Lib.render.shading.@_;
 [Guid("843c9378-6836-4f39-b676-06fd2828af3e")]
 internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFromCam>, IStatusProvider{
     [Output(Guid = "FB108D2D-04B0-427D-888D-79EB7EBF1E96", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
+    private static readonly System.Collections.Generic.List<_TransformsCBufferFromCam> _liveInstances = new();
+
+    /// <summary>See _TransformsCBuffer.ForceAllDirty - the laser offscreen depth pass re-fills
+    /// these buffers with the laser camera's context matrices.</summary>
+    internal static void ForceAllDirty()
+    {
+        foreach (var instance in _liveInstances)
+        {
+            instance.Buffer.DirtyFlag.ForceInvalidate();
+            instance.PreviousBuffer.DirtyFlag.ForceInvalidate();
+        }
+    }
+
     public readonly Slot<Buffer> Buffer = new();
 
     [Output(Guid = "8EDC2DB1-A214-4B77-A334-FA4BF1FF1AB7", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
@@ -20,6 +33,9 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
     private void Update(EvaluationContext context)
     {
         
+        if (!_liveInstances.Contains(this))
+            _liveInstances.Add(this);
+
         if (_previousBufferInitialized)
         {
             ResourceManager.SetupConstBuffer(_bufferContent, ref PreviousBuffer.Value);
@@ -45,6 +61,12 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
     private bool TryGetCamera(EvaluationContext context, [NotNullWhen(true)] out ICameraPropertiesProvider? camera)
     {
         camera = null;
+        // The laser offscreen depth pass pins the view to the laser camera's context matrices;
+        // a wired CameraReference (e.g. the template demo's orbit camera) would rasterize the
+        // pass from the wrong viewpoint.
+        if (Lib.render._dx11.api.Draw.SuppressCameraReference)
+            return false;
+
         if (!CameraReference.HasInputConnections)
         {
             CameraReference.DirtyFlag.Clear();

@@ -398,6 +398,13 @@ public sealed class OutputDefinition
     public LaserProcessingSettings? LaserProcessing;
 
     /// <summary>
+    /// How the routed content turns into laser points (dwell, edge density, crease, culling,
+    /// depth lift, vectorization). Null on older setups; the camera falls back to
+    /// <see cref="LaserContentSettings"/> defaults.
+    /// </summary>
+    public LaserContentSettings? LaserContent;
+
+    /// <summary>
     /// The physical laser projector this output is aimed at, from the shipped model database ("Kvant ATOM XR 30 2.0").
     /// The same thinking as the projector side's <see cref="ProjectorCamera.ModelName"/>: picking a model names the
     /// hardware and fills the bound laser plugs' device settings from its spec (scan rate, TTL), and the safety
@@ -484,11 +491,9 @@ public sealed class OutputDefinition
         writer.WriteInt2("CanvasResolution", CanvasResolution);
         writer.WriteValue("Send", IsSending);
         if (Kind == Kinds.Laser)
-        {
             writer.WriteValue("FrameMapping", (int)FrameMapping);
             if (!string.IsNullOrEmpty(LaserModelName))
                 writer.WriteString("LaserModel", LaserModelName);
-        }
 
         if (!string.IsNullOrEmpty(MachineName))
             writer.WriteString("Machine", MachineName);
@@ -523,6 +528,12 @@ public sealed class OutputDefinition
         {
             writer.WritePropertyName("LaserProcessing");
             LaserProcessing.WriteToJson(writer);
+        }
+
+        if (LaserContent != null)
+        {
+            writer.WritePropertyName("LaserContent");
+            LaserContent.WriteToJson(writer);
         }
 
         if (BoardPlacement != null)
@@ -572,6 +583,9 @@ public sealed class OutputDefinition
 
         if (token["LaserProcessing"] is JObject processingToken)
             output.LaserProcessing = LaserProcessingSettings.ReadFromJson(processingToken);
+
+        if (token["LaserContent"] is JObject contentToken)
+            output.LaserContent = LaserContentSettings.ReadFromJson(contentToken);
 
         if (token["BoardPlacement"] is JObject placement)
             output.BoardPlacement = BoardPlacement.ReadFromJson(placement);

@@ -69,6 +69,53 @@ public class LaserSoftCloseTests
         Assert.Equal(3, count);
         Assert.All(result, pt => Assert.True(pt.I is 0 or 65535, $"no tail expected, found intensity {pt.I}"));
     }
+
+    [Fact]
+    public void SoftClose_ManyShapes_DoesNotThrowOrDropTheTail()
+    {
+        const int shapes = 200;
+        var input = new System.Collections.Generic.List<LaserPoint>(shapes * 3);
+        for (var i = 0; i < shapes; i++)
+        {
+            var x = i * 40 - 4000;
+            input.Add(new LaserPoint(x, 0, 65535, 65535, 65535, 65535));
+            input.Add(new LaserPoint(x + 20, 0, 65535, 65535, 65535, 65535));
+            input.Add(LaserPoint.CreateBlanked(x + 20, 0));
+        }
+
+        var config = new LaserOptimizerTransforms.Config
+                         {
+                             EnableOptimization = false,
+                             BlankingDelayPoints = 0,
+                             CornerAngleThreshold = 30f,
+                             CornerAnchorCount = 1,
+                             SoftClosePoints = 64,
+                             PointsPerSecond = 30000,
+                         };
+        var scratch = new LaserOptimizerTransforms.Scratch();
+        var result = LaserOptimizerTransforms.ApplyIntoBuffer(input.ToArray(), input.Count, config, scratch, out var count);
+
+        Assert.True(count <= LaserOptimizerTransforms.MaxOutputPoints);
+        Assert.True(count > input.Count, "soft-close tails should expand the frame");
+        Assert.Equal(0, result[count - 1].I); // the final blanked separator survives
+    }
+
+    [Fact]
+    public void SoftClose_TerminalLitShape_AlsoGetsATail()
+    {
+        var input = new[]
+                        {
+                            new LaserPoint(0, 0, 65535, 0, 0, 65535),
+                            new LaserPoint(500, 0, 65535, 0, 0, 65535),
+                        };
+
+        var scratch = new LaserOptimizerTransforms.Scratch();
+        LaserOptimizerTransforms.ApplyIntoBuffer(input, input.Length, Config, scratch, out var count);
+
+        Assert.Equal(2 + Config.SoftClosePoints, count);
+        Assert.True(scratch.Output[count - 1].I > 0);
+        Assert.True(scratch.Output[count - 1].I < 65535);
+    }
 }
 public class LaserSoftCloseSessionTests
 {

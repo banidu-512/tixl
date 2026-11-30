@@ -387,6 +387,10 @@ internal static class Program
         StallWatchdog.Stop();
         App.DebugProtocol.DebugServer.Stop();
 
+        // Stop laser devices before operator/package teardown: this sends the final dark frame
+        // and releases DAC/USB sessions while their transport code is still loaded.
+        LaserDriver.Shutdown();
+
         try
         {
             ProjectSetup.DisposePackages();

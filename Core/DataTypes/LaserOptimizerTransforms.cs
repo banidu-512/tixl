@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 
 namespace T3.Core.DataTypes;
@@ -10,7 +10,7 @@ namespace T3.Core.DataTypes;
 /// when that is closer), inserts distance-scaled blanked jumps between shapes and dwells on sharp
 /// corners. Callers own the scratch buffers; nothing carries semantic state across frames.
 /// </summary>
-public static class LaserOptimizerTransforms
+public static partial class LaserOptimizerTransforms
 {
     /// <summary>Hard cap on generated points (1M points = 24 MB scratch) - bounds damage from
     /// pathological input, mirroring LaserPointsToBuffer.MaxPoints.</summary>
@@ -46,9 +46,24 @@ public static class LaserOptimizerTransforms
         /// shapes), appended to the blanking ramp's own settle. 0 = off.</summary>
         public float TransitionUs;
 
+        /// <summary>Moves the frame's start/end (the DAC loop seam) to the flattest point of the
+        /// drawing, so the loop transition never lands on a sharp corner. Off in the bare config
+        /// so tests and callers that inspect point order stay predictable; the laser pipeline
+        /// turns it on.</summary>
+        public bool RotateSeamToFlatPoint;
+
         /// <summary>Scan rate (points per second) the µs budgets convert at; 0 skips the µs passes.
         /// Defaults to the classic 30 kpps when the caller doesn't resolve the rate.</summary>
         public int PointsPerSecond;
+
+        /// <summary>Cruise speed of the trapezoidal velocity profile in ILDA units per sample
+        /// (0 = off, the classic uniform resampling applies instead). Each lit run is split at
+        /// its corners and every segment accelerates from rest, cruises, and decelerates back to
+        /// rest, so the beam is already stopped at a corner - no static dwell is needed.</summary>
+        public float VelocityProfileSpeed;
+
+        /// <summary>Acceleration of that profile in ILDA units per sample squared (0 = off).</summary>
+        public float VelocityProfileAcceleration;
 
         /// <summary>Extra lit samples fading the beam out at every shape's end (the "soft
         /// close"): the mirrors decelerate through the tail instead of hard-stopping, and the
@@ -75,8 +90,22 @@ public static class LaserOptimizerTransforms
         public readonly List<int> SegmentEndIndices = [];
         public readonly List<int> TourOrder = [];
 
+        /// <summary>Indices of the simplified corner vertices that get dwell, reused per frame.</summary>
+        public readonly List<int> CornerIndices = [];
+
+        /// <summary>Last frame's loop seam position, so the seam rotation can stay on the same
+        /// physical spot of the drawing while that spot is still flat. Without it the flattest
+        /// point is recomputed every frame and the seam (and its DAC-turnaround dwell) crawls
+        /// along the outline as the shape animates - the moving bright dot on the wall.</summary>
+        public bool HasSeamAnchor;
+        public int SeamAnchorX;
+        public int SeamAnchorY;
+
         /// <summary>Borrowed buffer for the corner-dwell pass, so it does not allocate a frame copy.</summary>
         public LaserPoint[] Temp = new LaserPoint[0];
+
+        /// <summary>Arc lengths of one lit run, reused by the velocity-profile resampler.</summary>
+        public float[] Lengths = new float[0];
 
         /// <summary>The segments not yet toured, as a swap-remove array - the sequential query
         /// scans this compact list instead of chasing grid linked lists. RemainingPosition maps
@@ -147,9 +176,22 @@ public static class LaserOptimizerTransforms
         var cornerAngleThreshold = float.IsFinite(config.CornerAngleThreshold)
                                        ? Math.Clamp(config.CornerAngleThreshold, 0f, 180f)
                                        : Config.Default.CornerAngleThreshold;
+        // Trapezoidal velocity profiling: when it is on, the per-corner dwell is redundant -
+        // every segment already decelerates to rest at its corner, so the beam arrives stopped
+        // instead of parking after a hard stop. Anchors would only repeat what the ramp does.
+        var velocityProfile = config.VelocityProfileSpeed > 0f && config.VelocityProfileAcceleration > 0f;
+        if (velocityProfile)
+            cornerAnchors = 1;
 
-        var resultSize = EstimateResultSize(count, blankingDelay + transitionPoints + motionResponsePoints, cornerAnchors)
-                         + softClosePoints * 4; // headroom for the soft-close tails
+        // A soft-close tail can follow every lit run, not just four: lit/blank input can
+        // alternate every point. Size for that worst case up to the hard output cap; the
+        // post-pass truncates safely if a pathological frame still reaches the cap.
+        var maxShapeExits = (count + 1L) / 2L;
+        // Every real jump gets at least one dark sample even at delay 0.
+        var blankingOrMinimumTravel = Math.Max(1, blankingDelay);
+        var resultSize = (int)Math.Min(MaxOutputPoints,
+                                       EstimateResultSize(count, blankingOrMinimumTravel + transitionPoints + motionResponsePoints, cornerAnchors)
+                                       + (long)softClosePoints * maxShapeExits);
         if (scratch.Output.Length < resultSize)
             scratch.Output = new LaserPoint[resultSize];
 
@@ -164,11 +206,495 @@ public static class LaserOptimizerTransforms
                                            cornerAngleThreshold, cornerAnchors, motionResponsePoints, transitionPoints, out outputCount);
         }
 
+        // Soft close adds a stationary, fading tail at every shape exit; it must run after the
+        // velocity profile, otherwise the profile collapses that tail (it has no arc length) and
+        // the beam snaps off instead of fading.
+        JoinNearSeams(scratch.Output, ref outputCount);
+
+        // Reshape the drawn runs into the scanners' velocity envelope: accelerate out of every
+        // corner, cruise along the segment, decelerate into the next one. This runs after the
+        // joins (so a joined contour is one continuous profile) and before the shutter close.
+        if (velocityProfile)
+        {
+            ResampleWithVelocityProfile(scratch.Output, ref outputCount,
+                                        config.VelocityProfileSpeed, config.VelocityProfileAcceleration,
+                                        scratch);
+        }
+
         if (softClosePoints > 0)
             ApplySoftCloseToOutput(scratch.Output, ref outputCount, softClosePoints, scratch);
 
+        EnsureShutterCloses(scratch.Output, ref outputCount, scratch);
+
+        var cornerDwellPoints = Math.Clamp(config.CornerAnchorCount, 2, 8)
+                                + PointsFromUs(config.CornerSettleUs, pps, MaxCornerSettlePoints);
+        // The cap must leave a shape-entry dwell alone: motion response is its own budget, and
+        // trimming it would undo the settle the beam needs right after a jump. Motion response
+        // counts *extra* samples on top of the entry sample; the corner budget counts the run.
+        var maxLitRepeat = Math.Max(cornerDwellPoints, motionResponsePoints + 1);
+        if (velocityProfile)
+            CapRepeatedLitSamples(scratch.Output, ref outputCount, maxLitRepeat);
+        else
+            ApplySimplifiedCornerDwell(scratch.Output, ref outputCount, cornerDwellPoints, maxLitRepeat, scratch);
+
+        if (config.RotateSeamToFlatPoint)
+            RotateFrameSeamToFlattestPoint(scratch.Output, outputCount, scratch);
+
         return scratch.Output;
     }
+
+    /// <summary>
+    /// Rotates the frame so it starts and ends on the flattest sample (a straight edge) instead of
+    /// at the sharp corner where the optimizer's tour happened to close. The DAC loops the frame:
+    /// the seam between the last and first sample is where the beam's dark transition lands, and on
+    /// a 90° corner that transition is the visible rounded gap. On a flat edge the same seam is
+    /// one sample step (~500 units), so the loop is continuous and the corner stays whole inside
+    /// the frame. Only rotates to a genuinely flat point; curvy content keeps its seam.
+    /// </summary>
+    private static void RotateFrameSeamToFlattestPoint(LaserPoint[] output, int count, Scratch scratch)
+    {
+        const int window = 3;
+        if (count < window * 2 + 2)
+            return;
+
+        var bestIndex = -1;
+        var bestCos = -2f;
+        // With a seam anchor from the previous frame, prefer the flat sample nearest it: the
+        // seam stays on the same edge and its DAC turnaround dwell stops crawling along the
+        // drawing. Without the anchor the flattest sample wins.
+        const float flatCos = 0.98f;
+        var anchorIndex = -1;
+        var anchorDistanceSquared = float.MaxValue;
+        var hasAnchor = scratch.HasSeamAnchor;
+        for (var i = window; i < count - window; i++)
+        {
+            if (output[i].I <= 0 || output[i - window].I <= 0 || output[i + window].I <= 0)
+                continue;
+
+            var v1X = (float)output[i].X - output[i - window].X;
+            var v1Y = (float)output[i].Y - output[i - window].Y;
+            var v2X = (float)output[i + window].X - output[i].X;
+            var v2Y = (float)output[i + window].Y - output[i].Y;
+            var l1 = MathF.Sqrt(v1X * v1X + v1Y * v1Y);
+            var l2 = MathF.Sqrt(v2X * v2X + v2Y * v2Y);
+            if (l1 < 1f || l2 < 1f)
+                continue;
+
+            var cos = (v1X * v2X + v1Y * v2Y) / (l1 * l2);
+            if (cos > bestCos)
+            {
+                bestCos = cos;
+                bestIndex = i;
+            }
+
+            if (!hasAnchor || cos < flatCos)
+                continue;
+
+            var dx = (float)output[i].X - scratch.SeamAnchorX;
+            var dy = (float)output[i].Y - scratch.SeamAnchorY;
+            var distanceSquared = dx * dx + dy * dy;
+            if (distanceSquared < anchorDistanceSquared)
+            {
+                anchorDistanceSquared = distanceSquared;
+                anchorIndex = i;
+            }
+        }
+
+        var chosen = anchorIndex >= 0 ? anchorIndex : bestIndex;
+        if (chosen < 0 || (chosen == 0 && !hasAnchor))
+            return;
+        if (anchorIndex < 0 && bestCos < flatCos)
+            return;
+
+        if (chosen > 0)
+        {
+            if (scratch.Temp.Length < count)
+                scratch.Temp = new LaserPoint[Math.Max(count, 4096)];
+
+            var temp = scratch.Temp;
+            for (var k = 0; k < count; k++)
+                temp[k] = output[(chosen + k) % count];
+
+            Array.Copy(temp, output, count);
+        }
+
+        scratch.HasSeamAnchor = true;
+        scratch.SeamAnchorX = output[0].X;
+        scratch.SeamAnchorY = output[0].Y;
+    }
+
+
+    /// <summary>
+    /// Dwells the corners of a *simplified* stroke instead of every sample. The per-sample angle
+    /// check cannot see a 120° polygon corner (interior 120 is "not sharp" at the default 30°),
+    /// and widening it to catch those also catches sampling jitter - the 1741-point explosion.
+    /// This pass measures the direction over a small window, so jitter averages out and only the
+    /// real vertices remain: six dwells on a hexagon, none along its edges, none on a dot ring.
+    /// </summary>
+    private static void ApplySimplifiedCornerDwell(LaserPoint[] output, ref int outputCount, int dwellPerCorner,
+                                                   int maxLitRepeat, Scratch scratch)
+    {
+        if (dwellPerCorner <= 0 || outputCount < 16)
+            return;
+
+        const int window = 3;
+        const float minTurnDegrees = 20f;
+        var minTurnCos = MathF.Cos(minTurnDegrees * MathF.PI / 180f);
+
+        scratch.CornerIndices.Clear();
+
+        var i = 0;
+        while (i < outputCount)
+        {
+            if (output[i].I <= 0)
+            {
+                i++;
+                continue;
+            }
+
+            var runStart = i;
+            while (i < outputCount && output[i].I > 0)
+                i++;
+            var runEnd = i;
+
+            if (runEnd - runStart < window * 2 + 1 || IsDotRun(output, runStart, runEnd))
+                continue;
+
+            var lastMark = int.MinValue;
+            var lastScore = -1f;
+            for (var c = runStart + window; c < runEnd - window; c++)
+            {
+                var v1X = (float)output[c].X - output[c - window].X;
+                var v1Y = (float)output[c].Y - output[c - window].Y;
+                var v2X = (float)output[c + window].X - output[c].X;
+                var v2Y = (float)output[c + window].Y - output[c].Y;
+                var l1 = MathF.Sqrt(v1X * v1X + v1Y * v1Y);
+                var l2 = MathF.Sqrt(v2X * v2X + v2Y * v2Y);
+                if (l1 < 1f || l2 < 1f)
+                    continue;
+
+                var cos = (v1X * v2X + v1Y * v2Y) / (l1 * l2);
+                if (cos > minTurnCos)
+                    continue; // a straight run, or sampling jitter inside the window
+
+                var score = 1f - cos;
+                if (scratch.CornerIndices.Count > 0 && c - lastMark <= window * 2)
+                {
+                    // Same corner seen by several window centres: keep the sharpest sample.
+                    if (score > lastScore)
+                    {
+                        scratch.CornerIndices[^1] = c;
+                        lastScore = score;
+                        lastMark = c;
+                    }
+                }
+                else
+                {
+                    scratch.CornerIndices.Add(c);
+                    lastScore = score;
+                    lastMark = c;
+                }
+            }
+
+            // A closed run (a rectangle, a circle) starts and ends on the same sample, so the
+            // windowed scan above skips that corner: its left neighbour lives at the run's end.
+            // That was the one corner without dwell - the rounded, gapped corner on the wall.
+            // Measure it across the seam and dwell it like any other vertex.
+            var closeDx = (float)(output[runEnd - 1].X - output[runStart].X);
+            var closeDy = (float)(output[runEnd - 1].Y - output[runStart].Y);
+            if (MathF.Sqrt(closeDx * closeDx + closeDy * closeDy) <= NearSeamJoinDistance)
+            {
+                // The run's first and last samples may already be repeated: the optimizer's
+                // tour and the earlier corner pass both dwell the corners they see. Measure the
+                // turn on the nearest sample that actually moves - a zero-length window used to
+                // make this branch skip the closed corner entirely, so the exit kept a single
+                // lit sample and the wall rounded there.
+                var before = runEnd - 2;
+                while (before > runStart
+                       && output[before].X == output[runEnd - 1].X
+                       && output[before].Y == output[runEnd - 1].Y)
+                    before--;
+
+                var after = runStart + 1;
+                while (after < runEnd - 1
+                       && output[after].X == output[runStart].X
+                       && output[after].Y == output[runStart].Y)
+                    after++;
+
+                var v1X = (float)output[runStart].X - output[before].X;
+                var v1Y = (float)output[runStart].Y - output[before].Y;
+                var v2X = (float)output[after].X - output[runStart].X;
+                var v2Y = (float)output[after].Y - output[runStart].Y;
+                var l1 = MathF.Sqrt(v1X * v1X + v1Y * v1Y);
+                var l2 = MathF.Sqrt(v2X * v2X + v2Y * v2Y);
+                if (l1 > 1f && l2 > 1f)
+                {
+                    var cos = (v1X * v2X + v1Y * v2Y) / (l1 * l2);
+                    if (cos <= minTurnCos && (scratch.CornerIndices.Count == 0 || runStart != scratch.CornerIndices[^1]))
+                    {
+                        // Both ends of the closed run are this corner. Dwell the *exit* too: the
+                        // start got the dwell before, the exit had a single lit sample before the
+                        // transition blanks - which reads as the vertical edge stopping short,
+                        // the rounded corner on the wall.
+                        scratch.CornerIndices.Add(runStart);
+                        if (runEnd - 1 != runStart)
+                            scratch.CornerIndices.Add(runEnd - 1);
+                    }
+                }
+            }
+        }
+
+        if (scratch.CornerIndices.Count == 0)
+        {
+            // Even without a detected corner, stacked repeats have to be capped: 20+ identical
+            // samples make the beam park and burn a dot even when no pass called it a corner.
+            CapRepeatedLitSamples(output, ref outputCount, maxLitRepeat);
+            return;
+        }
+
+        scratch.CornerIndices.Sort();
+
+        var needed = outputCount
+                     + scratch.CornerIndices.Count * (dwellPerCorner + PreCornerSamples + PostCornerSamples);
+        if (needed > MaxOutputPoints)
+            needed = MaxOutputPoints;
+        if (scratch.Temp.Length < needed)
+            scratch.Temp = new LaserPoint[Math.Max(needed, 4096)];
+
+        var temp = scratch.Temp;
+        var write = 0;
+        var corner = 0;
+        for (var read = 0; read < outputCount && write < temp.Length; read++)
+        {
+            // Slow the approach into a corner: two interpolated samples on the last segment give
+            // the mirrors time to decelerate instead of overshooting past the vertex (the rounded
+            // corner / small gap on the wall).
+            if (corner < scratch.CornerIndices.Count && scratch.CornerIndices[corner] == read && read > 0)
+            {
+                var from = output[read - 1];
+                var to = output[read];
+                for (var s = 1; s <= PreCornerSamples && write < temp.Length; s++)
+                {
+                    var t = s / (float)(PreCornerSamples + 1);
+                    temp[write++] = new LaserPoint(
+                        from.X + (int)MathF.Round((to.X - from.X) * t),
+                        from.Y + (int)MathF.Round((to.Y - from.Y) * t),
+                        from.R, from.G, from.B, from.I);
+                }
+            }
+
+            temp[write++] = output[read];
+            while (corner < scratch.CornerIndices.Count && scratch.CornerIndices[corner] == read)
+            {
+                // Top up to the dwell budget instead of adding a full one: the tour and the
+                // mesh generator already repeat corner vertices, and every pass used to stack
+                // its dwell on top of the last (23 identical samples at a cube corner = 1.2 ms
+                // parked and a bright burn dot). The cap below enforces the budget regardless.
+                var existing = 1;
+                for (var b = read - 1;
+                     b >= 0 && output[b].I > 0 && output[b].X == output[read].X && output[b].Y == output[read].Y;
+                     b--)
+                    existing++;
+
+                for (var f = read + 1;
+                     f < outputCount && output[f].I > 0 && output[f].X == output[read].X && output[f].Y == output[read].Y;
+                     f++)
+                    existing++;
+
+                for (var d = existing; d < dwellPerCorner && write < temp.Length; d++)
+                    temp[write++] = output[read];
+
+                // Ease out of the corner as well: a hard departure snaps the mirrors away and
+                // rounds the corner on the wall just like a hard arrival does.
+                if (read + 1 < outputCount && output[read + 1].I > 0)
+                {
+                    var from = output[read];
+                    var to = output[read + 1];
+                    for (var s = 1; s <= PostCornerSamples && write < temp.Length; s++)
+                    {
+                        var t = s / (float)(PostCornerSamples + 1);
+                        temp[write++] = new LaserPoint(
+                            from.X + (int)MathF.Round((to.X - from.X) * t),
+                            from.Y + (int)MathF.Round((to.Y - from.Y) * t),
+                            from.R, from.G, from.B, from.I);
+                    }
+                }
+
+                corner++;
+            }
+        }
+
+        // Hard cap on repeated lit samples. Corner dwell, the optimizer's tour and mesh vertices
+        // sharing an edge all repeat the same sample, and the sum used to dwarf any single pass
+        // (23 samples at a cube corner: the beam visibly parks there and burns a bright dot).
+        // Blank repeats are left alone - dark travel needs its settle time.
+        if (scratch.Output.Length < write)
+            scratch.Output = new LaserPoint[Math.Max(write, 4096)];
+        Array.Copy(temp, scratch.Output, write);
+        outputCount = write;
+        CapRepeatedLitSamples(scratch.Output, ref outputCount, maxLitRepeat);
+    }
+
+    /// <summary>Compacts runs of identical lit samples down to <paramref name="maxRepeats"/>
+    /// samples, in place. Blank repeats keep their length (dark travel uses them to settle).</summary>
+    private static void CapRepeatedLitSamples(LaserPoint[] output, ref int outputCount, int maxRepeats)
+    {
+        if (outputCount < 2 || maxRepeats <= 0)
+            return;
+
+        var kept = 0;
+        var identical = 0;
+        for (var read = 0; read < outputCount; read++)
+        {
+            var p = output[read];
+            if (p.I > 0 && kept > 0 && output[kept - 1].I > 0
+                && p.X == output[kept - 1].X && p.Y == output[kept - 1].Y)
+            {
+                if (identical >= maxRepeats)
+                    continue;
+                identical++;
+            }
+            else
+            {
+                identical = 1;
+            }
+
+            output[kept++] = p;
+        }
+
+        outputCount = kept;
+    }
+
+
+    /// <summary>
+    /// Drops the blanking between two lit runs whose endpoints already meet (a mesh edge pair
+    /// sharing a vertex, adjacent contour pieces). The generator emits those as separate shapes,
+    /// so the optimizer blanks between them; on the wall that blanking is the visible gap the
+    /// preview does not show. Only gaps shorter than <see cref="NearSeamJoinDistance"/> are
+    /// joined, and a dot/dwell (a run that stays inside <see cref="DotExtent"/> around its first
+    /// sample) never joins: a dotted path must keep its dots.
+    /// </summary>
+    private static void JoinNearSeams(LaserPoint[] output, ref int outputCount)
+    {
+        if (outputCount < 2)
+            return;
+
+        var nearSq = NearSeamJoinDistance * NearSeamJoinDistance;
+        var write = 0;
+        var read = 0;
+        var lastRunStart = -1;
+        var lastRunEnd = -1;
+
+        while (read < outputCount)
+        {
+            if (output[read].I <= 0)
+            {
+                var blankStart = read;
+                while (read < outputCount && output[read].I <= 0)
+                    read++;
+                var blankEnd = read;
+
+                if (blankEnd < outputCount)
+                {
+                    var nextEnd = blankEnd;
+                    while (nextEnd < outputCount && output[nextEnd].I > 0)
+                        nextEnd++;
+
+                    var canJoin = lastRunStart >= 0
+                                  && blankEnd - blankStart <= MaxJoinBlankPoints
+                                  && CalculateDistanceSquared(output[lastRunEnd - 1].X, output[lastRunEnd - 1].Y,
+                                                              output[blankEnd].X, output[blankEnd].Y) <= nearSq
+                                  && !IsDotRun(output, lastRunStart, lastRunEnd)
+                                  && !IsDotRun(output, blankEnd, nextEnd)
+                                  && !IsReversal(output, lastRunStart, lastRunEnd, blankEnd, nextEnd);
+                    if (canJoin)
+                        continue; // the two strokes become one continuous line
+                }
+
+                for (var b = blankStart; b < blankEnd; b++)
+                    output[write++] = output[b];
+                continue;
+            }
+
+            var runStart = write;
+            while (read < outputCount && output[read].I > 0)
+                output[write++] = output[read++];
+            lastRunStart = runStart;
+            lastRunEnd = write;
+        }
+
+        outputCount = write;
+    }
+
+    /// <summary>True when a lit run stays inside a dot-sized area around its first sample (a dwell
+    /// dot, or the small ring the laser camera emits for one). Such a run is content, not a seam.</summary>
+    private static bool IsDotRun(LaserPoint[] points, int start, int end)
+    {
+        if (end - start < 2)
+            return true; // a single lit sample is a dot by definition
+
+        var x = points[start].X;
+        var y = points[start].Y;
+        var dotSq = DotExtent * DotExtent;
+        for (var i = start + 1; i < end; i++)
+        {
+            if (CalculateDistanceSquared(x, y, points[i].X, points[i].Y) > dotSq)
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// True when joining would make the beam double back on itself: the next stroke's first step
+    /// points opposite to the previous stroke's last step. A shared mesh vertex turns by up to
+    /// ~90 degrees (allowed); two unrelated strokes that happen to end near each other often
+    /// reverse, and joining them draws a bright spike - the wall's "weird corner".
+    /// </summary>
+    private static bool IsReversal(LaserPoint[] points, int previousStart, int previousEnd, int nextStart, int nextEnd)
+    {
+        if (previousEnd - previousStart < 2 || nextEnd - nextStart < 2)
+            return false;
+
+        var ax = (double)points[previousEnd - 1].X - points[previousEnd - 2].X;
+        var ay = (double)points[previousEnd - 1].Y - points[previousEnd - 2].Y;
+        var bx = (double)points[nextStart + 1].X - points[nextStart].X;
+        var by = (double)points[nextStart + 1].Y - points[nextStart].Y;
+
+        var lengthA = Math.Sqrt(ax * ax + ay * ay);
+        var lengthB = Math.Sqrt(bx * bx + by * by);
+        if (lengthA < 1 || lengthB < 1)
+            return false;
+
+        return (ax * bx + ay * by) / (lengthA * lengthB) < -0.25;
+    }
+
+    /// <summary>Longest blank run that may be dropped by <see cref="JoinNearSeams"/>: a settle hold
+    /// for a real jump is longer and must keep the beam off.</summary>
+    private const int MaxJoinBlankPoints = 24;
+
+    /// <summary>Endpoint distance under which two runs are the same stroke (about 1.5% of the
+    /// scanner field), so a shared vertex or sub-pixel seam draws continuously.</summary>
+    private const float NearSeamJoinDistance = 1024f;
+
+    /// <summary>A lit run that never leaves this radius is a dot/dwell and is never joined.
+    /// About 0.8% of the field - larger than a dot's ring, far smaller than an edge.</summary>
+    private const float DotExtent = 512f;
+
+    /// <summary>Interpolated samples inserted on the last segment before a corner, so the
+    /// scanners decelerate into the turn instead of overshooting past it.</summary>
+    private const int PreCornerSamples = 6;
+
+    /// <summary>Interpolated samples inserted on the first segment after a corner, so the
+    /// scanners accelerate out of the turn instead of snapping away from it.</summary>
+    private const int PostCornerSamples = 4;
+
+    /// <summary>Turn sharper than this (measured over the profile's window) starts a new
+    /// velocity-profile segment.</summary>
+    private const float VelocityMinTurnDegrees = 20f;
+
+    /// <summary>Bounds one segment's resampling so a tiny speed cannot explode a single edge.</summary>
+    private const int MaxVelocitySamplesPerSegment = 4096;
 
     /// <summary>Soft-close tail: at every shape exit (a lit sample followed by a blanked one)
     /// the beam parks while its intensity ramps to zero over <paramref name="softClosePoints"/>
@@ -178,26 +704,24 @@ public static class LaserOptimizerTransforms
     private static void ApplySoftCloseToOutput(LaserPoint[] output, ref int outputCount, int softClosePoints, Scratch scratch)
     {
         var shapes = 0;
-        for (var i = 1; i < outputCount; i++)
+        for (var i = 0; i < outputCount; i++)
         {
-            if (output[i - 1].I > 0 && output[i].I <= 0)
+            if (output[i].I > 0 && (i == outputCount - 1 || output[i + 1].I <= 0))
                 shapes++;
         }
 
         if (shapes == 0)
             return;
 
-        var needed = outputCount + shapes * softClosePoints;
+        var needed = Math.Min(output.Length, outputCount + (long)shapes * softClosePoints);
         if (scratch.Temp.Length < needed)
-            scratch.Temp = new LaserPoint[needed];
+            scratch.Temp = new LaserPoint[(int)needed];
 
         var temp = scratch.Temp;
+        var capacity = Math.Min(needed, temp.Length);
         var write = 0;
-        for (var i = 0; i < outputCount; i++)
+        for (var i = 0; i < outputCount && write < capacity; i++)
         {
-            if (write >= temp.Length)
-                break;
-
             temp[write++] = output[i];
 
             var isShapeExit = output[i].I > 0 && (i == outputCount - 1 || output[i + 1].I <= 0);
@@ -205,7 +729,7 @@ public static class LaserOptimizerTransforms
                 continue;
 
             var last = output[i];
-            for (var d = 1; d <= softClosePoints && write < temp.Length; d++)
+            for (var d = 1; d <= softClosePoints && write < capacity; d++)
             {
                 // Linear fade to black over the tail - the parked beam dims away instead of
                 // snapping off while the mirrors are still moving.
@@ -250,7 +774,8 @@ public static class LaserOptimizerTransforms
     /// <summary>
     /// Allocate the true worst case (every input point preceded by a full blank run and a full
     /// corner-dwell run) so jump-heavy frames cannot overrun the buffer; the bounded writes are
-    /// the second line of defense.
+    /// the second line of defense. The hard cap bounds inserted travel/dwell; original content
+    /// points are still appended so a pathological frame degrades by losing travel, not shapes.
     /// </summary>
     internal static int EstimateResultSize(int inputCount, int blankingDelay, int cornerAnchors)
     {
@@ -880,72 +1405,6 @@ public static class LaserOptimizerTransforms
         outputCount = writeIndex;
     }
 
-    /// <summary>
-    /// Blanked approach to a shape start. The beam must always be off while moving between two
-    /// shapes - otherwise nearby shapes get connected by a lit line, and dot-like single points
-    /// would burn strokes to their neighbours. The blanked samples are distributed along the
-    /// travel line so the scanners track a ramp instead of a single-sample step (a step is a
-    /// maximal-acceleration demand that rings the galvos - the opposite of longevity), with the
-    /// last samples held at the target so the scanners settle before the beam turns on.
-    /// Sub-pixel moves are skipped: the beam is already at the target.
-    /// </summary>
-    private static void InsertBlankingIfNeeded(
-        LaserPoint[] output, ref int outputCount,
-        int fromX, int fromY, int toX, int toY,
-        float maxJumpDistance, int blankingDelayPoints, int transitionPoints)
-    {
-        if (outputCount == 0)
-            return;
-
-        if (!float.IsFinite(maxJumpDistance) || maxJumpDistance <= 0)
-            return;
-
-        // Cast to float before squaring: int dx*dx overflows for jumps beyond 46341 units and the
-        // negative result silently skipped blanking on exactly the full-field jumps that need it
-        // most (same bug as in LaserSafetyTransforms).
-        var dx = (float)(toX - fromX);
-        var dy = (float)(toY - fromY);
-        var distance = MathF.Sqrt(dx * dx + dy * dy);
-
-        if (distance < 0.5f)
-            return;
-
-        // A real jump always draws at least ONE dark sample at the target: without it the beam
-        // travels lit and separate shapes chain into lines - a dot ring rendered as a connected
-        // circle was exactly this at a zero blanking delay. The delay knob scales the settle
-        // beyond that minimum, it never gates it.
-        if (blankingDelayPoints <= 0)
-        {
-            if (outputCount < output.Length)
-                output[outputCount++] = LaserPoint.CreateBlanked(toX, toY);
-            return;
-        }
-
-        var blankCount = (int)MathF.Ceiling(distance / maxJumpDistance * blankingDelayPoints);
-        blankCount = Math.Clamp(blankCount, 1, blankingDelayPoints);
-
-        // Most samples ramp along the path, the rest settle at the target. One sample alone
-        // cannot both ramp and settle - keep it as a pure settle like the classic blanking shift.
-        var settleCount = Math.Min(2, blankCount - 1);
-        var rampCount = blankCount - settleCount;
-
-        for (var b = 1; b <= rampCount && outputCount < output.Length; b++)
-        {
-            var t = b / (float)(rampCount + 1);
-            output[outputCount++] = LaserPoint.CreateBlanked(
-                (int)MathF.Round(fromX + dx * t),
-                (int)MathF.Round(fromY + dy * t));
-        }
-
-        for (var s = 0; s < settleCount && outputCount < output.Length; s++)
-            output[outputCount++] = LaserPoint.CreateBlanked(toX, toY);
-
-        // The transition hold: extra blanked samples parked on the shape's entry point - the
-        // time the scanners get for the jump before the beam opens, independent of the
-        // distance-scaled ramp above.
-        for (var t = 0; t < transitionPoints && outputCount < output.Length; t++)
-            output[outputCount++] = LaserPoint.CreateBlanked(toX, toY);
-    }
 
     /// <summary>
     /// The interior angle at <paramref name="p2"/> in degrees: 180 is straight, small is a sharp

@@ -21,6 +21,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <!-- ILDA test patterns for the output setup's test screen; embedded so a deployed
+             install carries them and the loader works without a data folder. -->
+        <EmbeddedResource Include="Output/TestPatterns/*.ild" LogicalName="TestPatterns.%(Filename)%(Extension)" />
+    </ItemGroup>
+
+    <ItemGroup>
         <PackageReference Include="JeremyAnsel.Media.Dds" Version="2.0.7" />
         <PackageReference Include="LaserCore.EtherDream.Net" Version="2.0.0" />
         <PackageReference Include="LibUsbDotNet" Version="3.0.224" />
