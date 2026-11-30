@@ -121,7 +121,9 @@ internal sealed partial class SettingsWindow : Window
         }
         NavigationSidebar.EndColumn();
 
-        NavigationSidebar.BeginContentPanel(CategoryTitle(_activeCategory), this, alwaysShowScrollbar: true);
+        NavigationSidebar.BeginContentPanel(CategoryTitle(_activeCategory), this,
+                                            _activeCategory == Categories.Extensions ? _drawExtensionsHeaderTools : null,
+                                            alwaysShowScrollbar: true);
         {
             if (_scrollContentToTop)
             {
@@ -948,6 +950,9 @@ internal sealed partial class SettingsWindow : Window
                    ? "Unlimited"
                    : $"{(int)limit}p";
     }
+
+    /** Created once, so passing it to the content panel every frame doesn't allocate. */
+    private static readonly Action _drawExtensionsHeaderTools = ExtensionsSettingsPanel.DrawHeaderTools;
 
     private static string CategoryTitle(Categories category) => category switch
                                                                     {

@@ -360,7 +360,6 @@ internal static partial class ProjectSetup
     }
 
     private static readonly HashSet<EditorSymbolPackage> _activePackages = [];
-    internal static readonly List<ArchivedProjectInfo> ArchivedProjects = [];
     internal static readonly List<BrokenProjectInfo> BrokenProjects = [];
     internal static readonly IEnumerable<SymbolPackage> AllPackages = _activePackages;
 

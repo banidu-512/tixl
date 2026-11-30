@@ -1,4 +1,4 @@
-#nullable enable
+﻿#nullable enable
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
@@ -8,14 +8,14 @@ using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using T3.Core.Compilation;
-using T3.Core.Logging;
 
 namespace T3.Editor.ExtensionPackages;
 
 /// <summary>
-/// The extensions published for this TiXL version: the extensions.json index attached to its GitHub release, which
-/// CI writes with Installer/pack-extensions.py. Downloads and staging run on background tasks; the UI reads the
-/// immutable <see cref="State"/> and <see cref="Operation"/> snapshots.
+/// The extensions available for this TiXL version: the extensions.json index attached to its GitHub release, which
+/// CI writes with Installer/pack-extensions.py, plus the community extensions of the <see cref="ExtensionRegistry"/>.
+/// Downloads and staging run on background tasks; the UI reads the immutable <see cref="State"/> and
+/// <see cref="Operation"/> snapshots.
 /// </summary>
 internal static class ExtensionCatalog
 {
@@ -37,15 +37,16 @@ internal static class ExtensionCatalog
         long Size,
         string Sha256,
         string Version,
-        Uri? PackageUri,
-        string? Source = null,
-        Uri? FeedUri = null,
-        string? Sha512Hex = null)
+        Uri PackageUri,
+        string? Author = null,
+        bool IsCommunity = false)
     {
-        public bool IsAvailableHere => Platforms.Contains(InstalledExtensions.CurrentPlatform);
+        /** No platforms listed means all of them, as for source extensions. */
+        public bool IsAvailableHere => Platforms.Length == 0 || Platforms.Contains(InstalledExtensions.CurrentPlatform);
     }
 
-    internal sealed record CatalogState(LoadStatus Status, IReadOnlyList<Extension> Extensions, string? Error,
+    /** Error is set when nothing could be loaded; Note when some of it could, e.g. an offline registry shown from cache. */
+    internal sealed record CatalogState(LoadStatus Status, IReadOnlyList<Extension> Extensions, string? Error, string? Note = null,
                                         IReadOnlyList<string>? SourceErrors = null);
 
     internal sealed record OperationState(bool IsRunning, string? Message, bool Failed);
@@ -59,10 +60,7 @@ internal static class ExtensionCatalog
     public static string IndexLocation =>
         Environment.GetEnvironmentVariable(IndexOverrideVariable) is { Length: > 0 } location
             ? location
-            // This fork ships its own extension packs (the MediaPipe one carries the fork's hardened
-            // operators, which upstream's stock pack would overwrite), so the catalog reads the release
-            // of this repository, not upstream's.
-            : $"https://github.com/banidu-512/tixl/releases/download/v{RuntimeAssemblies.Version}/extensions.json";
+            : $"https://github.com/banidu-512/tixl/releases/download/v{Program.Version}/extensions.json";
 
     public static void LoadIfNeeded()
     {
@@ -70,26 +68,54 @@ internal static class ExtensionCatalog
             Reload();
     }
 
-    public static void Reload()
+    /// <summary>
+    /// Loads the lists again. With <paramref name="bypassCaches"/> (a refresh the user asked for) the registry is
+    /// fetched past the CDN cache of its host, so a version pushed a minute ago shows up.
+    /// </summary>
+    public static void Reload(bool bypassCaches = false)
     {
         if (State.Status == LoadStatus.Loading)
             return;
 
         State = new CatalogState(LoadStatus.Loading, State.Extensions, null);
-        Task.Run(LoadIndexAsync);
+        Task.Run(() => LoadIndexAsync(bypassCaches));
+    }
+
+    /// <summary>
+    /// Downloads and stages the listed version of one installed extension, leaving every other choice as it is.
+    /// Returns true when the update is staged and the editor should restart.
+    /// </summary>
+    public static Task<bool> StageUpdateAsync(string name)
+    {
+        Extension? extension = null;
+        foreach (var candidate in State.Extensions)
+        {
+            if (candidate.Name == name)
+                extension = candidate;
+        }
+
+        if (extension == null)
+            return Task.FromResult(false);
+
+        return RunOperationAsync(async () =>
+                                 {
+                                     var stagedSha256 = await DownloadAndStageAsync(extension);
+                                     var pending = InstalledExtensions.ReadPending();
+                                     pending.Install[name] = new InstalledExtensions.InstalledExtension(extension.Id, extension.Title, extension.Version,
+                                                                                                        stagedSha256);
+                                     pending.Remove.Remove(name);
+                                     InstalledExtensions.WritePending(pending);
+                                 });
     }
 
     /// <summary>
     /// Stages installs for the wanted extensions that are missing or outdated and removals for installed ones no
     /// longer wanted. Returns true when the changes are staged and the editor should restart.
     /// </summary>
-    public static async Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames)
+    public static Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames)
     {
         var extensions = State.Extensions;
-        // Set as the final operation state after RunOperationAsync completes: the runner clears
-        // Operation on success, which would otherwise wipe the notice the moment it appears.
-        var keptInstalledNotice = false;
-        var result = await RunOperationAsync(async () =>
+        return RunOperationAsync(async () =>
                                  {
                                      var installed = InstalledExtensions.ReadInstalled();
                                      var pending = InstalledExtensions.ReadPending();
@@ -105,60 +131,26 @@ internal static class ExtensionCatalog
                                          if (isCurrent || isStaged)
                                              continue;
 
-                                         Operation = new OperationState(true, $"Downloading {extension.Title}...", false);
-                                         string stagedSha256;
-                                         if (extension.FeedUri != null)
-                                         {
-                                             var (archive, sha256) = await NuGetFeedCatalog.DownloadToTempAsync(extension,
-                                                 message => Operation = new OperationState(true, message, false));
-                                             try
-                                             {
-                                                 Operation = new OperationState(true, $"Unpacking {extension.Title}...", false);
-                                                 StageArchive(archive, extension.Name);
-                                                 stagedSha256 = sha256;
-                                             }
-                                             finally
-                                             {
-                                                 File.Delete(archive);
-                                             }
-                                         }
-                                         else
-                                         {
-                                             var archive = await DownloadVerifiedAsync(extension);
-                                             try
-                                             {
-                                                 Operation = new OperationState(true, $"Unpacking {extension.Title}...", false);
-                                                 StageArchive(archive, extension.Name);
-                                                 stagedSha256 = extension.Sha256;
-                                             }
-                                             finally
-                                             {
-                                                 File.Delete(archive);
-                                             }
-                                         }
-
+                                         var stagedSha256 = await DownloadAndStageAsync(extension);
                                          stagedNow[extension.Name] = new InstalledExtensions.InstalledExtension(extension.Id, extension.Title, extension.Version,
                                                                                                                  stagedSha256);
                                      }
 
-                                    foreach (var (name, extension) in stagedNow)
-                                        pending.Install[name] = extension;
+                                     foreach (var (name, extension) in stagedNow)
+                                         pending.Install[name] = extension;
 
-                                    // Removals need a loaded catalog: with the list unavailable (offline, fork without a
-                                    // published release yet) the page cannot tick anything, and treating every installed
-                                    // extension as unwanted would silently uninstall all of them on the next restart.
-                                    if (State.Status == LoadStatus.Loaded)
-                                    {
-                                        foreach (var name in installed.Keys)
-                                        {
-                                            if (!wantedNames.Contains(name) && !pending.Remove.Contains(name))
-                                                pending.Remove.Add(name);
-                                        }
-                                    }
-                                    else if (installed.Count > 0)
-                                    {
-                                        keptInstalledNotice = true;
-                                    }
+                                     // Removals need a loaded catalog: with the list unavailable (offline, fork
+                                     // without a published release yet) the page cannot tick anything, and
+                                     // treating every installed extension as unwanted would silently uninstall
+                                     // all of them on the next restart.
+                                     if (State.Status == LoadStatus.Loaded)
+                                     {
+                                         foreach (var name in installed.Keys)
+                                         {
+                                             if (!wantedNames.Contains(name) && !pending.Remove.Contains(name))
+                                                 pending.Remove.Add(name);
+                                         }
+                                     }
 
                                      // Unticking an extension that is only staged cancels its installation
                                      foreach (var name in pending.Install.Keys.ToList())
@@ -175,20 +167,7 @@ internal static class ExtensionCatalog
                                      pending.Remove.RemoveAll(wantedNames.Contains);
                                      InstalledExtensions.WritePending(pending);
                                  });
-        if (result && keptInstalledNotice)
-            Operation = new OperationState(false, "The extension list could not be loaded; installed extensions are kept.", false);
-        return result;
     }
-
-    /**
-     * True when an installed or staged record already matches the catalog entry. Release-index entries are pinned by
-     * their checksum; feed entries list no checksum, so their version decides (the download still verifies the
-     * feed's hash, and staging re-validates the package).
-     */
-    internal static bool IsInstalledCurrent(Extension extension, InstalledExtensions.InstalledExtension installedOrStaged)
-        => extension.Source == null
-               ? installedOrStaged.Sha256 == extension.Sha256
-               : installedOrStaged.Version == extension.Version;
 
     /** Stages an extension from a .nupkg file, e.g. downloaded by hand or built locally with pack-extensions.py. */
     public static Task<bool> StageFromFileAsync(string path)
@@ -213,6 +192,13 @@ internal static class ExtensionCatalog
                                  });
     }
 
+    /** True when an installed or staged record already matches the catalog entry. Release-index and
+        registry entries are pinned by checksum; feed entries list no checksum, so their version decides. */
+    internal static bool IsInstalledCurrent(Extension extension, InstalledExtensions.InstalledExtension installedOrStaged)
+        => extension.Source == null
+               ? installedOrStaged.Sha256 == extension.Sha256
+               : installedOrStaged.Version == extension.Version;
+
     private static async Task<bool> RunOperationAsync(Func<Task> operation)
     {
         if (Operation.IsRunning)
@@ -233,97 +219,143 @@ internal static class ExtensionCatalog
         }
     }
 
-    private static async Task LoadIndexAsync()
+    private static async Task LoadIndexAsync(bool bypassCaches)
     {
-        List<Extension> releaseIndex;
-        try
+        var officialTask = LoadReleaseIndexAsync();
+        var registryTask = ExtensionRegistry.LoadAsync(bypassCaches);
+        var (official, officialError) = await officialTask;
+        var registry = await registryTask;
+
+        var extensions = new List<Extension>(official);
+        foreach (var extension in registry.Extensions)
         {
-            releaseIndex = await LoadReleaseIndexAsync();
+            // An extension released with TiXL wins over a registry entry of the same name
+            if (!extensions.Exists(e => e.Name == extension.Name))
+                extensions.Add(extension);
         }
-        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+
+        extensions.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
+        if (extensions.Count == 0 && officialError != null && registry.Note != null)
         {
-            State = new CatalogState(LoadStatus.Failed, [], $"No extensions are published for TiXL {RuntimeAssemblies.Version}.");
-            return;
-        }
-        catch (Exception e)
-        {
-            State = new CatalogState(LoadStatus.Failed, [], $"Could not load the list of extensions: {e.Message}");
+            State = new CatalogState(LoadStatus.Failed, [], $"{officialError}\n{registry.Note}");
             return;
         }
 
-        // Feeds (nuget.org plus the custom ones) add entries; their failures are per-source notices, never fatal.
-        // The release index alone decides Loaded/Failed, so the removal flow keeps its offline safety (the comment
-        // in StageChangesAsync explains why the catalog must know an extension to allow removing it).
-        var sources = new List<(string Label, string Location)>
-                          {
-                              (NuGetFeedCatalog.BuiltInSourceLabel, NuGetFeedCatalog.NuGetOrgIndexUrl),
-                          };
+        // The NuGet feeds (nuget.org plus the custom ones) add entries; their failures are
+        // per-source notices, never fatal.
+        var feedSources = new List<(string Label, string Location)>
+                              {
+                                  (NuGetFeedCatalog.BuiltInSourceLabel, NuGetFeedCatalog.NuGetOrgIndexUrl),
+                              };
         foreach (var feedLocation in FeedSettings.GetFeedLocations())
-            sources.Add((FeedSettings.LabelForLocation(feedLocation), feedLocation));
+            feedSources.Add((FeedSettings.LabelForLocation(feedLocation), feedLocation));
 
-        var feedResults = await Task.WhenAll(sources.Select(source => NuGetFeedCatalog.ListAsync(source.Location, source.Label)));
-        var sourceErrors = feedResults.Select((result, index) => result.Error == null ? null : $"{sources[index].Label}: {result.Error}")
-                                      .OfType<string>()
-                                      .ToList();
-
-        State = new CatalogState(LoadStatus.Loaded, MergeSources(releaseIndex, feedResults), null, sourceErrors);
-    }
-
-    /** Fetches extensions.json of this version and builds its Extension records. */
-    private static async Task<List<Extension>> LoadReleaseIndexAsync()
-    {
-        var indexUri = ToUri(IndexLocation);
-        var json = indexUri.IsFile
-                       ? await File.ReadAllTextAsync(indexUri.LocalPath)
-                       : await _http.GetStringAsync(indexUri);
-        var index = JsonSerializer.Deserialize<IndexFile>(json, _jsonOptions)
-                    ?? throw new InvalidDataException("The extension index is empty.");
-
-        var extensions = new List<Extension>(index.Extensions.Count);
-        foreach (var entry in index.Extensions)
-        {
-            extensions.Add(new Extension(entry.Id, entry.Name, entry.Title, entry.Description, entry.Licence, entry.Platforms, entry.Size,
-                                         entry.Sha256.ToLowerInvariant(), index.TixlVersion, new Uri(indexUri, entry.File)));
-        }
-
-        return extensions;
-    }
-
-    /** Release-index entries win over feed entries with the same package id; feeds keep their settings order. */
-    internal static List<Extension> MergeSources(IReadOnlyList<Extension> releaseIndex, IReadOnlyList<NuGetFeedCatalog.FeedListResult> feedResults)
-    {
-        var merged = new Dictionary<string, Extension>(StringComparer.OrdinalIgnoreCase);
-        foreach (var extension in releaseIndex)
-            merged[extension.Id] = extension;
-
+        var feedResults = await Task.WhenAll(feedSources.Select(source => NuGetFeedCatalog.ListAsync(source.Location, source.Label)));
         foreach (var feedResult in feedResults)
         {
             foreach (var extension in feedResult.Extensions)
             {
-                if (!merged.TryAdd(extension.Id, extension))
-                    Log.Debug($"Extensions: feed entry {extension.Id} is already listed and is skipped.");
+                if (!extensions.Exists(e => e.Name == extension.Name))
+                    extensions.Add(extension);
             }
         }
 
-        var extensions = merged.Values.ToList();
+        var sourceErrors = feedResults.Select((result, index) => result.Error == null
+                                                                     ? null
+                                                                     : $"{feedSources[index].Label}: {result.Error}")
+                                      .OfType<string>()
+                                      .ToList();
+
         extensions.Sort((a, b) => string.Compare(a.Title, b.Title, StringComparison.OrdinalIgnoreCase));
-        return extensions;
+        string?[] notes = [officialError, registry.Note];
+        var note = string.Join('\n', notes.Where(n => n != null));
+        State = new CatalogState(LoadStatus.Loaded, extensions, null, note.Length > 0 ? note : null,
+                                 sourceErrors.Count > 0 ? sourceErrors : null);
+    }
+
+    /** The extensions released with this TiXL version, or an error message. */
+    private static async Task<(List<Extension> Extensions, string? Error)> LoadReleaseIndexAsync()
+    {
+        try
+        {
+            var indexUri = ToUri(IndexLocation);
+            var json = indexUri.IsFile
+                           ? await File.ReadAllTextAsync(indexUri.LocalPath)
+                           : await _http.GetStringAsync(indexUri);
+            var index = JsonSerializer.Deserialize<IndexFile>(json, _jsonOptions)
+                        ?? throw new InvalidDataException("The extension index is empty.");
+
+            var extensions = new List<Extension>(index.Extensions.Count);
+            foreach (var entry in index.Extensions)
+            {
+                extensions.Add(new Extension(entry.Id, entry.Name, entry.Title, entry.Description, entry.Licence, entry.Platforms, entry.Size,
+                                             entry.Sha256.ToLowerInvariant(), index.TixlVersion, new Uri(indexUri, entry.File)));
+            }
+
+            return (extensions, null);
+        }
+        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return ([], $"No extensions are released with TiXL {Program.Version}.");
+        }
+        catch (Exception e)
+        {
+            return ([], $"Could not load the extensions released with TiXL: {e.Message}");
+        }
+    }
+
+    /** Downloads and stages one extension; returns the sha256 the install record gets — the feed
+        entries have none until the download, so their currency check works by version. */
+    private static async Task<string> DownloadAndStageAsync(Extension extension)
+    {
+        Operation = new OperationState(true, $"Downloading {extension.Title}...", false);
+        string stagedSha256;
+        if (extension.FeedUri != null)
+        {
+            var (archive, sha256) = await NuGetFeedCatalog.DownloadToTempAsync(extension,
+                message => Operation = new OperationState(true, message, false));
+            try
+            {
+                Operation = new OperationState(true, $"Unpacking {extension.Title}...", false);
+                StageArchive(archive, extension.Name);
+                stagedSha256 = sha256;
+            }
+            finally
+            {
+                File.Delete(archive);
+            }
+        }
+        else
+        {
+            var archive = await DownloadVerifiedAsync(extension);
+            try
+            {
+                Operation = new OperationState(true, $"Unpacking {extension.Title}...", false);
+                StageArchive(archive, extension.Name);
+                stagedSha256 = extension.Sha256;
+            }
+            finally
+            {
+                File.Delete(archive);
+            }
+        }
+
+        return stagedSha256;
     }
 
     /** Downloads a package to a temporary file and checks it against the index. Returns the file path. */
     private static async Task<string> DownloadVerifiedAsync(Extension extension)
     {
         var path = Path.Combine(Path.GetTempPath(), $"tixl-{extension.Name}-{Guid.NewGuid():N}.nupkg");
-        var packageUri = extension.PackageUri ?? throw new InvalidDataException($"{extension.Title} has no download location.");
         try
         {
-            if (packageUri.IsFile)
+            if (extension.PackageUri.IsFile)
             {
                 File.Copy(extension.PackageUri.LocalPath, path);
             }
             else
             {
-                using var response = await _http.GetAsync(packageUri, HttpCompletionOption.ResponseHeadersRead);
+                using var response = await _http.GetAsync(extension.PackageUri, HttpCompletionOption.ResponseHeadersRead);
                 response.EnsureSuccessStatusCode();
                 await using var target = File.Create(path);
                 await response.Content.CopyToAsync(target);
@@ -344,8 +376,9 @@ internal static class ExtensionCatalog
     }
 
     /// <summary>
-    /// Unpacks the package folder of a .nupkg into the staging folder of the extension and checks that it is a TiXL
-    /// operator package for this version.
+    /// Unpacks a .nupkg into the staging folder of the extension and checks that it is a TiXL package: a build for
+    /// this version (packed by pack-extensions.py), or a project exported with Share Project, which the editor
+    /// compiles itself.
     /// </summary>
     private static void StageArchive(string archivePath, string name)
     {
@@ -355,14 +388,20 @@ internal static class ExtensionCatalog
         Directory.CreateDirectory(staging);
 
         var stagingRoot = Path.GetFullPath(staging) + Path.DirectorySeparatorChar;
+        bool isProjectPackage;
         using (var archive = ZipFile.OpenRead(archivePath))
         {
+            isProjectPackage = ReadPackageType(archive, archivePath) == ProjectPackageType;
+            var packageFolder = isProjectPackage ? string.Empty : PackageFolderInArchive;
             foreach (var entry in archive.Entries)
             {
-                if (!entry.FullName.StartsWith(PackageFolderInArchive, StringComparison.Ordinal) || entry.FullName.EndsWith('/'))
+                if (!entry.FullName.StartsWith(packageFolder, StringComparison.Ordinal) || entry.FullName.EndsWith('/'))
                     continue;
 
-                var target = Path.GetFullPath(Path.Combine(staging, entry.FullName[PackageFolderInArchive.Length..]));
+                if (isProjectPackage && IsNuGetMetadata(entry.FullName))
+                    continue;
+
+                var target = Path.GetFullPath(Path.Combine(staging, entry.FullName[packageFolder.Length..]));
                 if (!target.StartsWith(stagingRoot, StringComparison.Ordinal))
                     throw new InvalidDataException($"{Path.GetFileName(archivePath)} contains a file outside its package folder.");
 
@@ -371,13 +410,23 @@ internal static class ExtensionCatalog
             }
         }
 
+        // A source extension is compiled for whatever editor installs it; the version checks belong to the listing
+        if (isProjectPackage)
+        {
+            if (SourceExtensions.IsSourceExtension(staging))
+                return;
+
+            Directory.Delete(staging, recursive: true);
+            throw new InvalidDataException($"{Path.GetFileName(archivePath)} contains no project file.");
+        }
+
         if (!AssemblyInformation.TryLoadReleaseInfo(staging, out var releaseInfo))
         {
             Directory.Delete(staging, recursive: true);
             throw new InvalidDataException($"{Path.GetFileName(archivePath)} is not a TiXL extension.");
         }
 
-        var editorVersion = RuntimeAssemblies.Version;
+        var editorVersion = Program.Version;
         if (releaseInfo.EditorVersion.Major != editorVersion.Major || releaseInfo.EditorVersion.Minor != editorVersion.Minor)
         {
             Directory.Delete(staging, recursive: true);
@@ -385,28 +434,55 @@ internal static class ExtensionCatalog
         }
     }
 
-    /** Identity, platforms, description and licence from a .nupkg's nuspec. Also used by folder feeds. */
+    /** Platforms come from the nuspec tags that pack-extensions.py writes ("tixl win-x64 linux-x64"); none means all. */
     internal static (string Id, string Title, string Version, string[] Platforms, string Description, string Licence) ReadPackageIdentity(string archivePath)
     {
         using var archive = ZipFile.OpenRead(archivePath);
+        ReadPackageType(archive, archivePath);
+        var metadata = ReadMetadata(archive, archivePath);
+
+        string? Value(string name) => metadata.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value;
+        var id = Value("id") ?? throw new InvalidDataException("The package has no id.");
+        var platforms = (Value("tags") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                                             .Where(tag => tag.Contains('-'))
+                                             .ToArray();
+        return (id, Value("title") ?? id, Value("version") ?? "", platforms,
+                Value("description") ?? "", Value("license") ?? Value("licenseUrl") ?? "");
+    }
+
+    /** The TiXL package type the nuspec declares; throws for any other package. */
+    private static string ReadPackageType(ZipArchive archive, string archivePath)
+    {
+        foreach (var element in ReadMetadata(archive, archivePath).Descendants())
+        {
+            if (element.Name.LocalName != "packageType")
+                continue;
+
+            var packageType = (string?)element.Attribute("name");
+            if (packageType is OperatorPackageType or ProjectPackageType)
+                return packageType;
+        }
+
+        throw new InvalidDataException($"{Path.GetFileName(archivePath)} is not a TiXL extension.");
+    }
+
+    private static XElement ReadMetadata(ZipArchive archive, string archivePath)
+    {
         var nuspecEntry = archive.Entries.FirstOrDefault(e => !e.FullName.Contains('/') && e.FullName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase))
                           ?? throw new InvalidDataException($"{Path.GetFileName(archivePath)} is not a NuGet package.");
 
         using var stream = nuspecEntry.Open();
-        var metadata = XDocument.Load(stream).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata")
-                       ?? throw new InvalidDataException($"{Path.GetFileName(archivePath)} has no package metadata.");
+        return XDocument.Load(stream).Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "metadata")
+               ?? throw new InvalidDataException($"{Path.GetFileName(archivePath)} has no package metadata.");
+    }
 
-        string? Value(string localName) => metadata.Elements().FirstOrDefault(e => e.Name.LocalName == localName)?.Value;
-        var isTixlPackage = metadata.Descendants().Any(e => e.Name.LocalName == "packageType" && (string?)e.Attribute("name") == PackageType);
-        if (!isTixlPackage)
-            throw new InvalidDataException($"{Path.GetFileName(archivePath)} is not a TiXL extension.");
+    /** Files NuGet adds next to the content of a package, which a project package keeps at its root. */
+    private static bool IsNuGetMetadata(string entryName)
+    {
+        if (!entryName.Contains('/'))
+            return entryName.EndsWith(".nuspec", StringComparison.OrdinalIgnoreCase) || entryName == "[Content_Types].xml";
 
-        var id = Value("id") ?? throw new InvalidDataException("The package has no id.");
-        var tags = (Value("tags") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        var platforms = tags.Where(tag => tag.Contains('-') && !tag.StartsWith(NuGetFeedCatalog.CompatibilityTagPrefix, StringComparison.OrdinalIgnoreCase))
-                            .ToArray();
-        return (id, Value("title") ?? id, Value("version") ?? "", platforms,
-                Value("description") ?? "", Value("license") ?? Value("licenseUrl") ?? "");
+        return entryName.StartsWith("_rels/", StringComparison.Ordinal) || entryName.StartsWith("package/", StringComparison.Ordinal);
     }
 
     private static Uri ToUri(string location)
@@ -436,8 +512,12 @@ internal static class ExtensionCatalog
     /** Written by Installer/pack-extensions.py; the package folder sits under this prefix next to the NuGet metadata. */
     private const string PackageFolderInArchive = "tixl/";
 
-    private const string PackageType = "TixlOperatorPackage";
-    internal const string OfficialIdPrefix = "TiXL.";
+    /** A build packed by Installer/pack-extensions.py. */
+    private const string OperatorPackageType = "TixlOperatorPackage";
+
+    /** A project exported with Share Project (ProjectPackageExporter), its files at the archive root. */
+    private const string ProjectPackageType = "TixlProject";
+    private const string OfficialIdPrefix = "TiXL.";
 
     private static readonly HttpClient _http = new() { Timeout = TimeSpan.FromMinutes(10) };
 

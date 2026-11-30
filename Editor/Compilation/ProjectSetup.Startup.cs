@@ -80,11 +80,6 @@ internal static partial class ProjectSetup
         BrokenProjects.Clear();
         foreach (var failed in failedProjects)
         {
-            // Archived projects also land in failedProjects (success, but intentionally not loaded);
-            // only genuine failures are "broken".
-            if (failed.success)
-                continue;
-
             BrokenProjects.Add(new BrokenProjectInfo(failed.fileInfo, failed.csProjFile,
                                                      failed.failureReason ?? "The project could not be loaded.",
                                                      failed.hint,
@@ -264,10 +259,13 @@ internal static partial class ProjectSetup
         foreach (var package in _activePackages)
             loadedIds.Add(package.Id);
 
-        foreach (var directory in InstalledExtensions.LoadablePackageDirectories(loadedIds.Contains, Program.Version))
+        foreach (var extension in InstalledExtensions.LoadableExtensions(loadedIds.Contains, Program.Version))
         {
-            AddToLoadedPackages(new EditorSymbolPackage(new AssemblyInformation(directory), null));
-            Log.Info($"Loaded extension {Path.GetFileName(directory)}");
+            var assembly = new AssemblyInformation(extension.AssemblyDirectory);
+            AddToLoadedPackages(extension.IsSource
+                                    ? new SourceExtensionPackage(assembly, extension.Folder)
+                                    : new EditorSymbolPackage(assembly, null));
+            Log.Info($"Loaded extension {Path.GetFileName(extension.Folder)}");
         }
     }
 
@@ -304,15 +302,8 @@ internal static partial class ProjectSetup
                                   
                                   var csProjFile = loadInfo.CsProjectFile!;
 
-                                  // Check if archived before doing anything else
-                                  if (csProjFile.IsArchived)
-                                  {
-                                      lock (ArchivedProjects)
-                                      {
-                                          ArchivedProjects.Add(new ArchivedProjectInfo(csProjFile));
-                                      }
-                                      return new ProjectLoadInfo(fileInfo, csProjFile, true); // Mark as success but don't process further
-                                  }
+                                  if (csProjFile.TryRemoveArchivedFlag())
+                                      Log.Info($"Unarchived project '{csProjFile.Name}': archiving was removed, all projects load now.");
                                   
                                   // Bring the project to the current format before anything reads or
                                   // writes build output - the compile below must already target the
@@ -341,7 +332,7 @@ internal static partial class ProjectSetup
         var registeredFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var projectInfo in projectResults)
         {
-            if (projectInfo is { csProjFile: not null, success: true }&& !projectInfo.csProjFile.IsArchived)
+            if (projectInfo is { csProjFile: not null, success: true })
             {
                 if (!registeredFolders.Add(projectInfo.csProjFile.Directory))
                 {

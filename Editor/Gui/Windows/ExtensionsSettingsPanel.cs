@@ -1,11 +1,15 @@
 #nullable enable
 using System.IO;
 using ImGuiNET;
+using T3.Core.Model;
+using T3.Core.SystemUi;
 using T3.Editor.ExtensionPackages;
+using T3.Editor.Gui.Help;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.Styling;
 using T3.Editor.Gui.UiHelpers;
 using T3.Editor.SystemUi;
+using T3.Editor.UiModel;
 
 namespace T3.Editor.Gui.Windows;
 
@@ -30,6 +34,9 @@ internal static class ExtensionsSettingsPanel
         public bool IsInstalledAfterRestart;
 
         public bool NeedsUpdate;
+
+        /** The listed version an update would install, shown in the update button's tooltip. */
+        public string? UpdateVersion;
     }
 
     public static void Draw()
@@ -45,6 +52,7 @@ internal static class ExtensionsSettingsPanel
 
         CustomComponents.HelpText("Operator packages that are not part of the default install, because of their licence, size or platform. "
                                   + "Changes apply after a restart.");
+        DrawRegistryLine();
         FormInputs.AddVerticalSpace();
 
         var catalog = ExtensionCatalog.State;
@@ -57,6 +65,10 @@ internal static class ExtensionsSettingsPanel
             CustomComponents.StylizedText(catalog.Error ?? "The list of extensions could not be loaded.", Fonts.FontSmall, UiColors.TextMuted);
             if (ImGui.Button("Retry"))
                 ExtensionCatalog.Reload();
+        }
+        else if (catalog.Note != null)
+        {
+            CustomComponents.StylizedText(catalog.Note, Fonts.FontSmall, UiColors.TextMuted);
         }
         else if (catalog.SourceErrors != null)
         {
@@ -71,6 +83,81 @@ internal static class ExtensionsSettingsPanel
         DrawFeeds();
         FormInputs.AddVerticalSpace();
         DrawActions();
+        DrawPublishingSettings();
+    }
+
+    /** Where Share Project adds new versions of your own community extensions. */
+    private static void DrawPublishingSettings()
+    {
+        FormInputs.AddVerticalSpace();
+        FormInputs.AddSectionSubHeader("Publishing");
+        string? folder = UserSettings.Config.ExtensionRegistryFolder;
+        if (FormInputs.AddFilePicker("Registry folder", ref folder, "Clone of github.com/tixl3d/extensions",
+                                     tooltip: "Share Project adds new versions of your community extensions to the registry.json in this folder.",
+                                     showFilePicker: FileOperations.FilePickerTypes.Folder))
+        {
+            UserSettings.Config.ExtensionRegistryFolder = folder ?? string.Empty;
+            UserSettings.Save();
+        }
+    }
+
+    /** Names where community extensions come from, so it's clear they are reviewed and how to add one. */
+    private static void DrawRegistryLine()
+    {
+        ImGui.PushFont(Fonts.FontSmall);
+        ImGui.PushStyleColor(ImGuiCol.Text, UiColors.TextMuted.Rgba);
+        // The link can't wrap, so it goes below the label when both don't fit on one line
+        var linkWidth = ImGui.CalcTextSize(ExtensionRegistry.ListingDisplayName).X;
+        var fitsOnOneLine = ImGui.CalcTextSize(RegistryLabel).X + ImGui.GetStyle().ItemSpacing.X + linkWidth <= ImGui.GetContentRegionAvail().X;
+        if (fitsOnOneLine)
+        {
+            ImGui.TextUnformatted(RegistryLabel);
+            ImGui.SameLine();
+        }
+        else
+        {
+            ImGui.TextWrapped(RegistryLabel);
+        }
+
+        ImGui.PopStyleColor();
+        if (ImGui.TextLink(ExtensionRegistry.ListingDisplayName))
+            CoreUi.Instance.OpenWithDefaultApplication(ExtensionRegistry.ListingLocation);
+        CustomComponents.TooltipForLastItem("Open the extension registry", "It lists the community extensions and explains how to add one.");
+        ImGui.PopFont();
+    }
+
+    /** Refresh and help buttons on the line of the section headline, like the sections of the render settings. */
+    public static void DrawHeaderTools()
+    {
+        var size = new Vector2(ImGui.GetFrameHeight(), ImGui.GetFrameHeight());
+        var spacing = ImGui.GetStyle().ItemSpacing.X;
+
+        // Flush to the content region's right edge; RightAlign() would count the window padding twice
+        ImGui.SameLine();
+        ImGui.SetCursorPosX(ImGui.GetCursorPosX() + ImGui.GetContentRegionAvail().X - 2 * size.X - spacing);
+
+        var isLoading = ExtensionCatalog.State.Status == ExtensionCatalog.LoadStatus.Loading;
+        if (CustomComponents.IconButton(Icon.Refresh, size, isLoading ? CustomComponents.ButtonStates.Disabled : CustomComponents.ButtonStates.Default)
+            && !isLoading)
+            ExtensionCatalog.Reload(bypassCaches: true);
+        CustomComponents.TooltipForLastItem("Check for new extensions and versions",
+                                            "Loads the lists again, past the few minutes a host may keep an old copy.");
+
+        ImGui.SameLine(0, spacing);
+        DocumentationButton.Draw(HelpDocId, HelpUrl, size);
+    }
+
+    /** Downloads the newer version of this one extension; it is applied after a restart like any other change. */
+    private static void DrawUpdateButton(Row row)
+    {
+        ImGui.SameLine();
+        var isBusy = ExtensionCatalog.Operation.IsRunning;
+        var size = new Vector2(ImGui.GetTextLineHeight());
+        if (CustomComponents.IconButton(Icon.ArrowDown, size, isBusy ? CustomComponents.ButtonStates.Disabled : CustomComponents.ButtonStates.Emphasized)
+            && !isBusy)
+            ExtensionCatalog.StageUpdateAsync(row.Name);
+        CustomComponents.TooltipForLastItem(row.UpdateVersion != null ? $"Update to {row.UpdateVersion}" : "Update",
+                                            "Downloads the new version now; it is applied when TiXL restarts.");
     }
 
     private static void DrawRow(Row row)
@@ -85,9 +172,24 @@ internal static class ExtensionsSettingsPanel
         ImGui.SameLine();
         var textIndent = ImGui.GetCursorPosX();
         ImGui.TextUnformatted(row.Title);
+        if (row.NeedsUpdate && row.IsInstalledAfterRestart)
+            DrawUpdateButton(row);
 
         ImGui.PushFont(Fonts.FontSmall);
-        CustomComponents.RightAlign(ImGui.CalcTextSize(row.Details).X);
+        var detailsWidth = ImGui.CalcTextSize(row.Details).X;
+        ImGui.SameLine();
+
+        // Long details (a compound licence, a version) go below the title instead of running into it
+        if (ImGui.GetContentRegionAvail().X - ImGui.GetStyle().WindowPadding.X < detailsWidth + MinGapBetweenTitleAndDetails)
+        {
+            ImGui.NewLine();
+            ImGui.SetCursorPosX(textIndent);
+        }
+        else
+        {
+            CustomComponents.RightAlign(detailsWidth, sameLine: false);
+        }
+
         ImGui.PushStyleColor(ImGuiCol.Text, UiColors.TextMuted.Rgba);
         ImGui.TextUnformatted(row.Details);
 
@@ -97,7 +199,7 @@ internal static class ExtensionsSettingsPanel
         if (row.Status != null)
         {
             ImGui.SetCursorPosX(textIndent);
-            ImGui.TextUnformatted(row.Status);
+            ImGui.TextWrapped(row.Status);
         }
 
         ImGui.PopFont();
@@ -242,11 +344,18 @@ internal static class ExtensionsSettingsPanel
         {
             installed.TryGetValue(extension.Name, out var installedExtension);
             var details = extension.Source == null
-                              ? $"{DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
+                              ? extension.IsCommunity
+                                    ? $"{extension.Version} · {DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
+                                    : $"{DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
                               : $"{extension.Source} · {DisplayLicence(extension.Licence)} · v{extension.Version}";
-            _rows.Add(CreateRow(extension.Name, extension.Title, extension.Description, details,
+            var description = extension.IsCommunity
+                                  ? $"{extension.Description}\nBy {extension.Author ?? "an unknown author"}, not maintained by the TiXL team."
+                                  : extension.Description;
+            _rows.Add(CreateRow(extension.Name, extension.Title, description, details,
                                 extension.IsAvailableHere, installedExtension != null, pending,
-                                needsUpdate: installedExtension != null && !ExtensionCatalog.IsInstalledCurrent(extension, installedExtension)));
+                                needsUpdate: installedExtension != null && !ExtensionCatalog.IsInstalledCurrent(extension, installedExtension),
+                                loadedFrom: FindLoadedSource(extension),
+                                installedVersion: installedExtension?.Version, listedVersion: extension.Version));
         }
 
         // Installed from a file, or no longer published: still listed, so it can be removed
@@ -260,21 +369,32 @@ internal static class ExtensionsSettingsPanel
     }
 
     private static Row CreateRow(string name, string title, string description, string details, bool isAvailable, bool isInstalled,
-                                 InstalledExtensions.PendingChanges pending, bool needsUpdate)
+                                 InstalledExtensions.PendingChanges pending, bool needsUpdate, string? loadedFrom = null,
+                                 string? installedVersion = null, string? listedVersion = null)
     {
         var willInstall = pending.Install.ContainsKey(name);
         var willRemove = pending.Remove.Contains(name);
         var installedAfterRestart = (isInstalled || willInstall) && !willRemove;
 
+        // A package that is already loaded wins over an installed copy, so installing it would only download it
+        if (loadedFrom != null && !installedAfterRestart)
+            isAvailable = false;
+
         string? status = null;
-        if (!isAvailable)
+        if (loadedFrom != null)
+            status = installedAfterRestart ? $"{loadedFrom} · the installed copy is not used" : loadedFrom;
+        else if (!isAvailable)
             status = $"Not available on {PlatformName} yet";
         else if (willRemove)
             status = "Will be removed on restart";
+        else if (willInstall && isInstalled)
+            status = $"Will be updated to {pending.Install[name].Version} on restart";
         else if (willInstall)
             status = "Will be installed on restart";
         else if (isInstalled && needsUpdate)
-            status = "Installed · update available";
+            status = $"Installed {installedVersion} · {listedVersion} available";
+        else if (isInstalled && SourceExtensions.CompileFailures.ContainsKey(name))
+            status = "Installed · doesn't work with this TiXL version, needs an update";
         else if (isInstalled)
             status = "Installed";
 
@@ -289,7 +409,34 @@ internal static class ExtensionsSettingsPanel
                        IsWanted = installedAfterRestart,
                        IsInstalledAfterRestart = installedAfterRestart,
                        NeedsUpdate = needsUpdate && !willInstall,
+                       UpdateVersion = needsUpdate && !willInstall ? listedVersion : null,
                    };
+    }
+
+    /// <summary>
+    /// Where a package with this extension's id is already loaded from, or null: a project of the user (its declared
+    /// extension id) or, for an extension released with TiXL, the source package of a source build.
+    /// </summary>
+    private static string? FindLoadedSource(ExtensionCatalog.Extension extension)
+    {
+        foreach (var project in EditableSymbolProject.AllProjects)
+        {
+            if (string.Equals(project.CsProjectFile.ExtensionId, extension.Id, StringComparison.OrdinalIgnoreCase))
+                return $"Loaded from your projects ({Path.GetFileName(project.Folder.TrimEnd('/', '\\'))})";
+        }
+
+        if (extension.IsCommunity)
+            return null;
+
+        // Released extensions are packed from Operators/<Name>, which is where a source build loads them from
+        foreach (var package in SymbolPackage.AllPackages)
+        {
+            if (!InstalledExtensions.ContainsPackageFolder(package.Folder)
+                && string.Equals(Path.GetFileName(package.Folder.TrimEnd('/', '\\')), extension.Name, StringComparison.OrdinalIgnoreCase))
+                return "Built from source in this TiXL build";
+        }
+
+        return null;
     }
 
     private static string DisplayLicence(string licence)
@@ -298,6 +445,11 @@ internal static class ExtensionsSettingsPanel
     private static string FormatSize(long bytes) => bytes < 100_000 ? "0.1 MB" : $"{bytes / 1_000_000.0:0.#} MB";
 
     private static string PlatformName => OperatingSystem.IsWindows() ? "Windows" : OperatingSystem.IsMacOS() ? "macOS" : "Linux";
+
+    private const float MinGapBetweenTitleAndDetails = 20;
+    private const string HelpDocId = "Extensions";
+    private const string RegistryLabel = "Community extensions are listed in a reviewed registry:";
+    private const string HelpUrl = "https://help.tixl.app/using/Extensions/";
 
     private static readonly List<Row> _rows = [];
     private static ExtensionCatalog.CatalogState? _rowsBuiltFromCatalog;

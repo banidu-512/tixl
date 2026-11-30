@@ -59,7 +59,7 @@ Reference and how-tos for the day-to-day work: the UI, the graph, connecting inp
 - [Live collaboration](Collaboration.md) — several editors on one graph, over LAN or a relay.
 - [Boygrouping and show failover](BoygroupingAndFailover.md) — render nodes and redundant show machines.
 - [Using backups](Backups.md)
-- [Extensions: Ableton Link, NDI and MediaPipe](Extensions.md)
+- [Extensions: Community Examples, Ableton Link, NDI, MediaPipe and community extensions](Extensions.md)
 - [Sharing example projects](SharingExampleProjects.md)
 - [FAQ](FAQ.md)
 

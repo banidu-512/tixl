@@ -85,20 +85,7 @@ internal static class ProjectsPanel
                 DrawProjectItem(window, package);
             }
             
-            // 2. Draw Archived Projects (Lightweight)
-            if (ProjectSetup.ArchivedProjects.Count > 0)
-            {
-                ImGui.Separator();
-                FormInputs.AddSectionHeader("Archived");
-                ImGui.TextDisabled("Note: Loading reactivated projects might require a restart.");
-                for (var index = 0; index < ProjectSetup.ArchivedProjects.Count; index++)
-                {
-                    var archived = ProjectSetup.ArchivedProjects[index];
-                    DrawArchivedItem(archived);
-                }
-            }
-
-            // 3. Draw Broken Projects (failed to load — offer recovery)
+            // Broken Projects (failed to load — offer recovery)
             if (ProjectSetup.BrokenProjects.Count > 0)
             {
                 ImGui.Separator();
@@ -543,17 +530,6 @@ internal static class ProjectsPanel
                 }
             }
 
-            if(CustomComponents.DrawMenuItem(_archiveProjectId, "Archive Project", reserveIconColumn: false))
-            {
-                if (package is EditableSymbolProject editableProject)
-                {
-                    if (isOpened)
-                        OpenedProject.TryUnload(package);
-                    
-                    ProjectSetup.SetProjectArchived(editableProject.CsProjectFile, true);
-                }
-            }
-
             ImGui.EndPopup();
         }
 
@@ -989,8 +965,6 @@ internal static class ProjectsPanel
     private static readonly int _renameProjectId = nameof(_renameProjectId).GetHashCode();
     private static readonly int _restoreFromBackupId = nameof(_restoreFromBackupId).GetHashCode();
     private static readonly int _unloadProjectId = nameof(_unloadProjectId).GetHashCode();
-    private static readonly int _archiveProjectId = nameof(_archiveProjectId).GetHashCode();
-    private static readonly int _reactivateProjectId = nameof(_reactivateProjectId).GetHashCode();
     private static readonly int _restoreBrokenFromBackupId = nameof(_restoreBrokenFromBackupId).GetHashCode();
     private static readonly int _revealBrokenInExplorerId = nameof(_revealBrokenInExplorerId).GetHashCode();
     private static readonly int _noBackupsFoundId = nameof(_noBackupsFoundId).GetHashCode();

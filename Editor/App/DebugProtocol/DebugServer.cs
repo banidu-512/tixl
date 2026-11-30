@@ -981,6 +981,55 @@ internal static class DebugServer
                 break;
             }
 
+            case "moveOperators":
+            {
+                var targetNamespace = request["namespace"]?.Value<string>();
+                if (string.IsNullOrWhiteSpace(targetNamespace) || request["symbolIds"] is not JArray symbolIdTokens || symbolIdTokens.Count == 0)
+                {
+                    context.SendError("MISSING_PARAM", "moveOperators requires 'symbolIds' and 'namespace'");
+                    break;
+                }
+
+                EditableSymbolProject? moveSource = null;
+                List<MoveSymbolsCommand.Move> moves = [];
+                var moveError = string.Empty;
+                foreach (var token in symbolIdTokens)
+                {
+                    if (!Guid.TryParse(token.Value<string>(), out var moveSymbolId) || !SymbolUiRegistry.TryGetSymbolUi(moveSymbolId, out var moveSymbolUi))
+                    {
+                        moveError = $"Unknown symbol {token}";
+                        break;
+                    }
+
+                    if (moveSymbolUi.Symbol.SymbolPackage is not EditableSymbolProject project || (moveSource != null && project != moveSource))
+                    {
+                        moveError = "All symbols must belong to one editable project";
+                        break;
+                    }
+
+                    moveSource = project;
+                    moves.Add(new MoveSymbolsCommand.Move(moveSymbolId, moveSymbolUi.Symbol.Namespace, targetNamespace));
+                }
+
+                if (moveError.Length > 0 || moveSource == null)
+                {
+                    context.SendError("INVALID_PARAM", moveError);
+                    break;
+                }
+
+                if (!EditableSymbolProject.TryGetEditableProjectOfNamespace(targetNamespace, out var moveTarget))
+                {
+                    context.SendError("NOT_FOUND", $"No editable project for namespace {targetNamespace}");
+                    break;
+                }
+
+                if (MoveSymbolsCommand.TryMoveAndRecord(moveSource, moveTarget, moves, out var moveReason))
+                    context.SendOk(new JObject { ["moved"] = moves.Count, ["targetProject"] = moveTarget.DisplayName });
+                else
+                    context.SendError("MOVE_REFUSED", moveReason);
+                break;
+            }
+
             case "undo":
                 if (UndoRedoStack.CanUndo)
                     UndoRedoStack.Undo();
@@ -1901,6 +1950,17 @@ internal static class DebugServer
                                 };
             if (child.HasCustomName)
                 childJson["name"] = child.Name;
+            else if (SymbolUiRegistry.TryGetSymbolUi(child.Symbol.Id, out var childSymbolUi)
+                     && childSymbolUi.SmartTitle != null)
+            {
+                Instance? titledInstance = null;
+                compositionInstance?.Children.TryGetChildInstance(childId, out titledInstance, allowCreate: false);
+                // What the graph node shows; absent when the title falls back to the symbol name.
+                var smartTitle = new SmartTitle.Cache().GetText(childSymbolUi.SmartTitle, child, titledInstance);
+                if (smartTitle != null)
+                    childJson["smartTitle"] = smartTitle;
+            }
+
             if (child.IsBypassed)
                 childJson["isBypassed"] = true;
             if (child.IsDisabled)
@@ -3159,11 +3219,17 @@ internal static class DebugServer
     /** Polygon edges with a face on one side only; 0 for a closed surface. */
     private static int CountBoundaryEdges(T3.Core.DataTypes.Geometry geometry)
     {
+        var edges = geometry.Edges.Edges;
+        geometry.Attributes.TryGet<float>(T3.Core.DataTypes.GeometryAttributeNames.IsBridge, T3.Core.DataTypes.AttributeDomain.Edge,
+                                          out var isBridge);
         var count = 0;
-        foreach (var edge in geometry.Edges.Edges)
+        for (var edgeIndex = 0; edgeIndex < edges.Length; edgeIndex++)
         {
-            if (edge.Face1 < 0)
-                count++;
+            // A bridge edge is used twice by the same cap; it joins a hole to the outline instead of opening the surface
+            if (edges[edgeIndex].Face1 >= 0 || isBridge != null && isBridge.Values[edgeIndex] != 0)
+                continue;
+
+            count++;
         }
 
         return count;
@@ -3957,7 +4023,7 @@ internal static class DebugServer
             "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "disconnect", "deleteOp",
             "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync", "setLaserAim", "setLaserTestScreen", "setLaserOptimizer", "setLaserWarp",
             "releaseGpuResources", "setTargetFrameRate", "setFrameLatency", "layoutSelection",
-            "deleteSelection", "undo", "redo", "setTime", "setPlayback", "runBenchmark", "getBenchmarkStatus", "getBenchmarkHistory"
+            "deleteSelection", "moveOperators", "undo", "redo", "setTime", "setPlayback", "runBenchmark", "getBenchmarkStatus", "getBenchmarkHistory"
         ];
 
     private static readonly List<string> _recentMessages = new(RecentMessageCapacity);
