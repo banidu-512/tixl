@@ -22,7 +22,7 @@
     <IsArchived>false</IsArchived>
     <!-- Bundled: in release builds. Optional: installed on demand. DevOnly: never shipped. -->
     <TixlDistribution>Optional</TixlDistribution>
-    <TixlPlatforms>win-x64</TixlPlatforms>
+    <TixlPlatforms>win-x64;linux-x64;osx-arm64</TixlPlatforms>
     <!-- The package code together with the natives in its dependencies/ folder; NuGet licences are checked separately. -->
     <PackageLicenseExpression>MIT AND Apache-2.0</PackageLicenseExpression>
     <Title>MediaPipe</Title>
