@@ -1317,7 +1317,7 @@ internal static partial class SetupParameterView
     private static readonly List<string> _boundPlugNames = [];
 
     /// <summary>
-    /// A laser plug's own card: the endpoint (address, port, network interface) and the device settings
+    /// A laser plug's own card: the endpoint (address, port) and the device settings
     /// (scan rate, brightness ceiling, channel order, protocol identity) live HERE, at the plug in local
     /// bindings — the output bound here carries the show (camera, pipeline), never the device address.
     /// </summary>
@@ -1604,41 +1604,12 @@ internal static partial class SetupParameterView
                 Plugs.UpdateLaser(machineConfig, plug.Id, null, null, port[0]);
         }
 
-        FormInputs.DrawInputLabel("Interface");
-        if (_laserTextKey != plug.Id + ":if")
+        // The local network interface is a per-machine decision and lives on the Settings window's
+        // Networking page (the protocol matrix), so the plug card stays portable across machines.
+        if (plug.Kind is LaserPlug.Kinds.ShowNet or LaserPlug.Kinds.Ponk or LaserPlug.Kinds.LaserCube
+            or LaserPlug.Kinds.Idn or LaserPlug.Kinds.Citp)
         {
-            _laserTextKey = plug.Id + ":if";
-            _laserTextBuffer = plug.LocalAddress;
-        }
-
-        var interfaceArrow = DrawEditableComboField("##laserLocal", ref _laserTextBuffer, 40,
-                                                    $"##laserInterfacePick{plug.Id:N}");
-        if (interfaceArrow)
-        {
-            plug.LocalAddress = _laserTextBuffer.Trim();
-            OutputSetupHandling.SaveActive();
-        }
-
-        CustomComponents.TooltipForLastItem(plug.Kind == LaserPlug.Kinds.EtherDream
-                                                ? "Not used by Ether Dream: the DAC is reached over the operating system's route."
-                                                : plug.Kind == LaserPlug.Kinds.Helios
-                                                    ? "Not used by Helios: the DAC is reached over USB."
-                                                    : "Network interface packets leave on (this machine's NIC IP); empty = any. Type it, or pick from the chevron.");
-
-        if (ImGui.BeginPopup($"##laserInterfacePick{plug.Id:N}"))
-        {
-            foreach (var nic in LaserPlugDiscovery.InterfaceAddresses)
-            {
-                if (ImGui.Selectable($"{nic.Name}: {nic.Ip}") && nic.Ip != plug.LocalAddress)
-                {
-                    _laserTextBuffer = nic.Ip;
-                    plug.LocalAddress = nic.Ip;
-                    OutputSetupHandling.SaveActive();
-                    ImGui.CloseCurrentPopup();
-                }
-            }
-
-            ImGui.EndPopup();
+            FormInputs.AddHint("Local network interface: Settings > Networking, this protocol's row.");
         }
 
         PanelLayout.EndSection();

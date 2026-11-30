@@ -147,66 +147,11 @@ public static class LanInterfaces
     /// <summary>Directed broadcast for the selected adapter, or null to use the global broadcast.</summary>
     public static IPAddress? ResolveBroadcast(string? name) => Find(name)?.BroadcastAddress;
 
-    /// <summary>True when the address text parses to an address any adapter on this machine currently
-    /// holds — up or down, so a deliberate pin survives an unplugged cable while a foreign address
-    /// (what a project folder cloned from another computer carries) is recognized as foreign.</summary>
-    public static bool IsLocalAddress(string? addressText)
-    {
-        return !string.IsNullOrWhiteSpace(addressText)
-               && IPAddress.TryParse(addressText, out var parsed)
-               && IsLocalAddress(parsed);
-    }
-
-    public static bool IsLocalAddress(IPAddress address)
-    {
-        try
-        {
-            foreach (var networkInterface in NetworkInterface.GetAllNetworkInterfaces())
-            {
-                foreach (var unicast in networkInterface.GetIPProperties().UnicastAddresses)
-                {
-                    if (Equals(unicast.Address, address))
-                        return true;
-                }
-            }
-        }
-        catch (NetworkInformationException)
-        {
-            // Enumeration failed: claim nothing.
-        }
-
-        return false;
-    }
-
     /// <summary>The usable adapter whose subnet contains the address — the NIC that reaches it without
     /// a route decision. Null when no usable adapter claims that subnet.</summary>
     public static LanInterface? FindInSubnetOf(IPAddress target)
     {
         return GetUsable().FirstOrDefault(adapter => adapter.SubnetContains(target));
-    }
-
-    /// <summary>
-    /// Repairs one persisted "packets leave on this address" value after the project moved to another
-    /// computer: an address this machine does not own re-homes to the usable adapter that reaches the
-    /// target device (same subnet), or falls back to any interface when neither a parsable target nor
-    /// a matching adapter pins it down. An empty value, anything unparsable, and an address this
-    /// machine itself holds — even on a down adapter — stay untouched.
-    /// </summary>
-    public static string ReconcileLocalAddress(string? localAddress, string? targetAddress)
-    {
-        if (string.IsNullOrWhiteSpace(localAddress) || !IPAddress.TryParse(localAddress, out var parsedLocal))
-            return localAddress ?? string.Empty;
-
-        if (IsLocalAddress(parsedLocal))
-            return localAddress;
-
-        if (IPAddress.TryParse(targetAddress, out var target)
-            && FindInSubnetOf(target) is { } reaching)
-        {
-            return reaching.Address.ToString();
-        }
-
-        return string.Empty;
     }
 
     /// <summary>Wired adapters sort first; that is what a show machine wants at the top of the list.</summary>

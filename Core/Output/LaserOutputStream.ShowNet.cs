@@ -19,6 +19,7 @@ using LaserCore.EtherDream.Net.Enums;
 using T3.Core.DataTypes;
 using T3.Core.Logging;
 using T3.Core.Operator.Interfaces;
+using T3.Core.Utils;
 
 
 namespace T3.Core.Output;
@@ -41,7 +42,7 @@ public sealed partial class LaserOutputStream : IDisposable
             var device = plug.ShowNetSettings;
             _scanRate = NormalizeScanRate(device.ScanRate);
             _plugAddress = plug.Address ?? string.Empty;
-            _localAddress = plug.LocalAddress ?? string.Empty;
+            _localAddress = ResolveLocalBind(ProtocolInterfaces.Keys.ShowNet);
             _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
             _swapColorChannels = device.SwapColorChannels;
 
@@ -111,8 +112,9 @@ public sealed partial class LaserOutputStream : IDisposable
             var address = plug.Address ?? string.Empty;
             if (address != _plugAddress && !IsAutoSelectedDevice(address))
                 return $"address '{_plugAddress}' -> '{plug.Address}'";
-            if ((plug.LocalAddress ?? string.Empty) != _localAddress)
-                return $"local address '{_localAddress}' -> '{plug.LocalAddress}'";
+            var localBind = ResolveLocalBind(ProtocolInterfaces.Keys.ShowNet);
+            if (localBind != _localAddress)
+                return $"local bind '{_localAddress}' -> '{localBind}'";
             return null;
         }
 

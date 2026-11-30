@@ -19,6 +19,7 @@ using LaserCore.EtherDream.Net.Enums;
 using T3.Core.DataTypes;
 using T3.Core.Logging;
 using T3.Core.Operator.Interfaces;
+using T3.Core.Utils;
 
 namespace T3.Core.Output;
 
@@ -41,6 +42,15 @@ public sealed partial class LaserOutputStream : IDisposable
 {
     /// <summary>Frame watchdog grace period: no fresh frames for this long blanks the beam.</summary>
     private const float WatchdogTimeoutSec = 1f;
+
+    /// <summary>
+    /// The local address a laser protocol's sockets bind, taken from the Settings window's Networking
+    /// page (the protocol matrix), never from the plug: an empty string means every adapter, letting
+    /// the OS route. Resolving per call is cheap (a dictionary read and the cached adapter list), so
+    /// the transports re-check it in their mismatch tests and restart when the user changes it.
+    /// </summary>
+    private static string ResolveLocalBind(string protocolKey)
+        => ProtocolInterfaces.ResolveOptionalAddress(protocolKey) ?? string.Empty;
 
     public static LaserOutputStream? Create(LaserPlug plug)
     {

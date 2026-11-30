@@ -19,6 +19,7 @@ using LaserCore.EtherDream.Net.Enums;
 using T3.Core.DataTypes;
 using T3.Core.Logging;
 using T3.Core.Operator.Interfaces;
+using T3.Core.Utils;
 
 
 namespace T3.Core.Output;
@@ -85,7 +86,7 @@ public sealed partial class LaserOutputStream : IDisposable
             }
 
             _senderId = device.SenderId;
-            _localAddress = plug.LocalAddress ?? string.Empty;
+            _localAddress = ResolveLocalBind(ProtocolInterfaces.Keys.Ponk);
             _targetAddress = string.IsNullOrWhiteSpace(plug.Address) ? DefaultMulticastAddress.ToString() : plug.Address;
             _port = plug.Port > 0 ? plug.Port : DefaultPort;
 
@@ -148,8 +149,9 @@ public sealed partial class LaserOutputStream : IDisposable
                 return $"target '{_targetAddress}' -> '{target}'";
             if (port != _port)
                 return $"port {_port} -> {port}";
-            if ((plug.LocalAddress ?? string.Empty) != _localAddress)
-                return $"local address '{_localAddress}' -> '{plug.LocalAddress}'";
+            var localBind = ResolveLocalBind(ProtocolInterfaces.Keys.Ponk);
+            if (localBind != _localAddress)
+                return $"local bind '{_localAddress}' -> '{localBind}'";
 
             return null;
         }

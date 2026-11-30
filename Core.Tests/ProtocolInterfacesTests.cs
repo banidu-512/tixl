@@ -83,6 +83,26 @@ public class ProtocolInterfacesTests
     }
 
     [Fact]
+    public void EveryLaserTransportProtocolHasAMatrixRow()
+    {
+        var keys = new HashSet<string>();
+        foreach (var (key, _) in ProtocolInterfaces.Protocols)
+            keys.Add(key);
+
+        // Each of these is read by a laser transport's bind; a missing row would silently bind every
+        // adapter with no way to pin it from the settings window.
+        foreach (var key in new[]
+                     {
+                         ProtocolInterfaces.Keys.Ponk, ProtocolInterfaces.Keys.ShowNet,
+                         ProtocolInterfaces.Keys.LaserCube, ProtocolInterfaces.Keys.Idn,
+                         ProtocolInterfaces.Keys.Citp,
+                     })
+        {
+            Assert.Contains(key, keys);
+        }
+    }
+
+    [Fact]
     public void ConverterReadsSingleNamesAndListsAlike()
     {
         const string json = """

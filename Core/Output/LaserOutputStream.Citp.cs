@@ -19,6 +19,7 @@ using LaserCore.EtherDream.Net.Enums;
 using T3.Core.DataTypes;
 using T3.Core.Logging;
 using T3.Core.Operator.Interfaces;
+using T3.Core.Utils;
 
 
 namespace T3.Core.Output;
@@ -43,7 +44,7 @@ public sealed partial class LaserOutputStream : IDisposable
             _feedName = device.ResolveFeedName(plug.Name);
             _directHost = plug.Address ?? string.Empty;
             _directPort = plug.Port > 0 ? plug.Port : 0;
-            _localAddress = plug.LocalAddress ?? string.Empty;
+            _localAddress = ResolveLocalBind(ProtocolInterfaces.Keys.Citp);
 
             // A last adapter unregistering can retire the shared hub at the same moment a rebuilt
             // adapter registers. Retry against the registry entry the retire removes.
@@ -112,8 +113,9 @@ public sealed partial class LaserOutputStream : IDisposable
             var address = plug.Address ?? string.Empty;
             if ((address != _directHost || directPort != _directPort) && !_hub.IsConnectedTo(address, directPort))
                 return $"target '{_directHost}:{_directPort}' -> '{address}:{directPort}'";
-            if ((plug.LocalAddress ?? string.Empty) != _localAddress)
-                return $"local address '{_localAddress}' -> '{plug.LocalAddress}'";
+            var localBind = ResolveLocalBind(ProtocolInterfaces.Keys.Citp);
+            if (localBind != _localAddress)
+                return $"local bind '{_localAddress}' -> '{localBind}'";
 
             return null;
         }

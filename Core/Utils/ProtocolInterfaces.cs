@@ -157,6 +157,10 @@ public static class ProtocolInterfaces
         public const string Visca = "Visca";
         public const string Onvif = "Onvif";
         public const string Ponk = "Ponk";
+        public const string ShowNet = "ShowNet";
+        public const string LaserCube = "LaserCube";
+        public const string Idn = "Idn";
+        public const string Citp = "Citp";
     }
 
     /// <summary>The protocols with a bindable local interface, in settings-page order.</summary>
@@ -174,6 +178,10 @@ public static class ProtocolInterfaces
             (Keys.Visca, "Visca"),
             (Keys.Onvif, "ONVIF"),
             (Keys.Ponk, "PONK"),
+            (Keys.ShowNet, "showNET"),
+            (Keys.LaserCube, "LaserCube"),
+            (Keys.Idn, "IDN"),
+            (Keys.Citp, "CITP"),
         ];
 
     /// <summary>The adapters a protocol may use, as a snapshot list: <see cref="LoopbackKey"/> and/or
@@ -371,30 +379,39 @@ public static class ProtocolInterfaces
     internal static IReadOnlyList<LanInterface> CachedUsableInterfaces()
     {
         var now = Environment.TickCount64;
-        if (_adaptersRefreshedTicks >= 0 && now - Volatile.Read(ref _adaptersRefreshedTicks) <= AdapterRefreshIntervalMs)
+        var refreshedTicks = Volatile.Read(ref _adaptersRefreshedTicks);
+        if (refreshedTicks >= 0 && now - refreshedTicks <= AdapterRefreshIntervalMs)
             return _adapters;
+
+        // Cold start: fill the cache before the first bind instead of letting sockets come up on
+        // "any" and restart once the worker catches up. A second thread asking while the first one
+        // enumerates waits here instead of receiving the empty list, which would make a protocol
+        // (or a resolver call) believe this machine has no adapters at all.
+        if (Volatile.Read(ref _adaptersRefreshedTicks) < 0)
+        {
+            lock (_coldStartLock)
+            {
+                if (Volatile.Read(ref _adaptersRefreshedTicks) < 0)
+                {
+                    try
+                    {
+                        _adapters = LanInterfaces.GetUsable();
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Warning($"Could not enumerate network adapters: {e.Message}");
+                        _adapters = [];
+                    }
+
+                    Volatile.Write(ref _adaptersRefreshedTicks, Environment.TickCount64);
+                }
+            }
+
+            return _adapters;
+        }
 
         if (Interlocked.Exchange(ref _refreshInProgress, 1) != 0)
             return _adapters;
-
-        if (_adaptersRefreshedTicks < 0)
-        {
-            // Cold start: fill the cache before the first bind instead of letting sockets come up on
-            // "any" and restart once the worker catches up.
-            try
-            {
-                _adapters = LanInterfaces.GetUsable();
-            }
-            catch (Exception e)
-            {
-                Log.Warning($"Could not enumerate network adapters: {e.Message}");
-                _adapters = [];
-            }
-
-            _adaptersRefreshedTicks = now;
-            Interlocked.Exchange(ref _refreshInProgress, 0);
-            return _adapters;
-        }
 
         ThreadPool.QueueUserWorkItem(_ =>
                          {
@@ -421,6 +438,7 @@ public static class ProtocolInterfaces
     private static IReadOnlyList<LanInterface> _adapters = [];
     private static long _adaptersRefreshedTicks = -1;
     private static int _refreshInProgress;
+    private static readonly object _coldStartLock = new();
     private static readonly object _dataLock = new();
     private static readonly ProtocolInterfaceSettings _settings = new();
 }

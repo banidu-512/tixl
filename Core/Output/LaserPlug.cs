@@ -50,9 +50,6 @@ public sealed class LaserPlug
     /// <summary>Remote port; 0 = the protocol's default (PONK 5583; CITP 0 = multicast discovery).</summary>
     public int Port;
 
-    /// <summary>Network interface packets leave on (IP of this machine's NIC); empty = any.</summary>
-    public string LocalAddress = string.Empty;
-
     /// <summary>Per-protocol device settings; null = defaults. Only the block for <see cref="Kind"/> is used.</summary>
     public EtherDreamDeviceSettings? EtherDream;
     public PonkDeviceSettings? Ponk;
@@ -80,7 +77,6 @@ public sealed class LaserPlug
             writer.WriteString("Model", ModelName);
 
         writer.WriteString("Address", Address);
-        writer.WriteString("LocalAddress", LocalAddress);
         if (Port != 0)
             writer.WriteValue("Port", Port);
 
@@ -138,7 +134,6 @@ public sealed class LaserPlug
                        Name = token.ReadValueSafe("Name", string.Empty) ?? string.Empty,
                        ModelName = token.ReadValueSafe("Model", string.Empty) ?? string.Empty,
                        Address = token.ReadValueSafe("Address", string.Empty) ?? string.Empty,
-                       LocalAddress = token.ReadValueSafe("LocalAddress", string.Empty) ?? string.Empty,
                        Port = token.ReadValueSafe("Port", 0),
                        EtherDream = token["EtherDream"] is JObject ed ? EtherDreamDeviceSettings.ReadFromJson(ed) : null,
                        Ponk = token["Ponk"] is JObject po ? PonkDeviceSettings.ReadFromJson(po) : null,

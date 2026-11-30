@@ -18,16 +18,13 @@ public class LaserEtherDreamReconnectTests
                                                      };
 
     [Fact]
-    public void InterfaceAndDeviceSettingEditsKeepTheConnection()
+    public void DeviceSettingEditsKeepTheConnection()
     {
         var plug = UnreachableDac();
         var stream = LaserOutputStream.Create(plug);
         Assert.NotNull(stream);
         try
         {
-            plug.LocalAddress = "10.0.0.69";
-            Assert.True(stream.MatchesPlug(plug));
-
             plug.EtherDreamSettings.MaxBrightness = 0.25f;
             plug.EtherDreamSettings.SwapColorChannels = true;
             plug.EtherDreamSettings.ScanRate = 20000;

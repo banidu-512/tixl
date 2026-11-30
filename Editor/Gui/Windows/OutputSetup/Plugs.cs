@@ -326,11 +326,6 @@ internal static class Plugs
                                : kind == LaserPlug.Kinds.ShowNet ? 41855
                                : kind == LaserPlug.Kinds.Idn ? IdnProtocol.Port
                                : 0,
-                            // The basic interface: the first usable NIC. Editable per plug; empty
-                            // on machines without one ("any interface").
-                            LocalAddress = LanInterfaces.GetUsable() is { Count: > 0 } usable
-                                               ? usable[0].Address.ToString()
-                                               : string.Empty,
                         };
         machineConfig.LaserPlugs.Add(laser);
         OutputSetupHandling.SaveActive();
