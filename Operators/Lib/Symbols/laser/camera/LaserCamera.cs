@@ -452,7 +452,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             }
 
             Log.Debug($"LaserCamera: vectorize mode {_lastVectorizeMode} readFailed {_lastVectorizeReadFailed}"
-                      + $" rgb {brightest}/255 alpha {brightestAlpha}/255 shapes {_vectorizeCount}"
+                      + $" rgb {brightest}/255 alpha {brightestAlpha}/255 vectorized pts {_vectorizeCount}"
                       + $" center {cr},{cg},{cb},{ca} target {w}"
                       + $" depth [{depthMin:0.000}..{depthMax:0.000}]", this);
         }
