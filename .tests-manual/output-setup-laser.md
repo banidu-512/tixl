@@ -104,11 +104,11 @@ Feed the [LaserCamera] a dense mesh scene (`SphereMesh` with the default 64 × 3
 ## Step: Wireframe culling reads a mesh as outline and folds
 
 **Action:**
-Feed the [LaserCamera] a `CubeMesh` through [DrawMesh] into its **Scene** input and look at the **Laser frame** preview. Then tick the camera's **BackfaceCulling** and rotate the camera around the cube, and finally raise **CreaseAngle** to 30° while a `SphereMesh` (not a cube) feeds the scene.
+Feed the [LaserCamera] a `CubeMesh` through [DrawMesh] into its **Scene** input and look at the **Laser frame** preview. Rotate the camera to a corner-on view, then to a face-on view where only the near face is visible, and finally raise **CreaseAngle** to 30° while a `SphereMesh` (not a cube) feeds the scene.
 
 **Expected:**
 - At the defaults the cube shows its face borders without triangle diagonals, and shared borders are not brighter than outer ones (each edge is scanned once, even though the cube's faces have separate vertices).
-- With **BackfaceCulling** on, only the edges of the faces turned toward the camera are scanned; rotating the camera brings other faces forward and the hidden ones disappear.
+- The hidden side never scans: at the corner-on view the far-side edges are dropped, at the face-on view only the near face's borders remain. Rotating the camera brings other faces forward and the previously hidden ones disappear.
 - Raising **CreaseAngle** thins a curved mesh's wireframe: the sphere keeps its silhouette and sharp folds while interior tessellation lines drop out, and the camera's point count falls with it.
 
 ## Step: An over-budget scene warns instead of flickering
@@ -119,7 +119,7 @@ Give the [LaserCamera] a dense scene - several [DrawMesh] spheres and **MaxEdgeS
 **Expected:**
 - The camera's outliner item shows a warning and its status message reads "Over budget: the frame is capped at ... points - the excess is dropped."
 - The frame stays stable: the same parts of the picture stay missing while the scene stands still, nothing flickers in and out.
-- Raising **MaxEdgeStep** (or ticking **BackfaceCulling**) clears the warning and the status returns to the point count.
+- Raising **MaxEdgeStep** or **CreaseAngle** clears the warning and the status returns to the point count.
 
 ## Step: Safety masks blank the beam where drawn
 
@@ -150,3 +150,13 @@ On a calibrated laser output streaming content with fast moving colored lines (a
 - At 0, 3, 0 the green component trails the beam by three points: the color boundaries along each stroke move with it, and the first green points of a stroke that had green right at its start go dark.
 - At 0, -3, 0 green leads instead and the boundaries move the other way; a blanked travel move between strokes never lights up under either setting.
 - Values clamp at 32 either way, are whole points, and undo/redo as one edit. The reset button returns all three to 0 and the frame to its unshifted look. The setting survives a project reload.
+
+## Step: The model database moves with the output
+
+**Action:**
+Open the Output Setup, select a laser output (L1) and find its **Projection** section at the top of the card. Pick a model from the **Model** dropdown (e.g. a Kvant ATOM), read the spec lines under it, click **Fit Safe Zone to Model Angle** and check the side-view diagram that draws under the dropdown. Then save, reload the project and reopen the card.
+
+**Expected:**
+- The **Model** dropdown lists the shipped database by manufacturer (with user presets at the top) and shows the picked model's spec sheet: scan rate, angles, modulation, notes.
+- **Fit Safe Zone to Model Angle** resizes the safe zone to the model's suggested angle of its max angle; the hint line reads "X° of Y° = N% of the scanner field - the safe zone is fitted to it." and the side view draws the max aperture faint, the suggested show angle green, and the output's own zone as thin edges only when it sits apart.
+- The model name survives a save/reload on the output (not the plug), and a bound plug card shows "Model ... - picked on the bound output's Projection section." read-only.
