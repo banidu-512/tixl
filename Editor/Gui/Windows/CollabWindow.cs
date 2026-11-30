@@ -49,6 +49,25 @@ internal sealed class CollabWindow : Window
 
     private static Tab _selectedTab = Tab.PartyMatching;
 
+    /// <summary>
+    /// Shows the window, selecting <paramref name="tabName"/> first when given. The menu bar's
+    /// show-control LEDs call this so a click lands on the feature's own tab.
+    /// </summary>
+    internal static void OpenWindow(string? tabName = null)
+    {
+        foreach (var window in WindowManager.GetAllWindows())
+        {
+            if (window is not CollabWindow collabWindow)
+                continue;
+
+            if (tabName != null)
+                collabWindow.TrySelectTab(tabName);
+
+            collabWindow.Config.Visible = true;
+            return;
+        }
+    }
+
     /// <summary>Selects a tab by name (Chat, PartyMatching, PartyManagement, Remote, Boygroup, or
     /// the aliases Session/Search); used by the debug bridge.</summary>
     internal bool TrySelectTab(string name)

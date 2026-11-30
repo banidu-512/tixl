@@ -9,6 +9,7 @@ using T3.Editor.Collab;
 using T3.Editor.Gui.Styling;
 using T3.Editor.Show;
 using T3.Editor.Gui.UiHelpers;
+using T3.Editor.Gui.Windows;
 
 namespace T3.Editor.Gui;
 
@@ -20,7 +21,8 @@ namespace T3.Editor.Gui;
 /// </summary>
 internal static class ShowControlBarStatus
 {
-    private readonly record struct Segment(string Label, Color Color, string[] DetailLines, bool Breathes = false, bool Blinks = false);
+    private readonly record struct Segment(string Label, Color Color, string[] DetailLines, bool Breathes = false, bool Blinks = false,
+                                          string? Tab = null);
 
     private static readonly List<string> _peerAddresses = [];
 
@@ -66,6 +68,9 @@ internal static class ShowControlBarStatus
             drawList.AddCircleFilled(center, radius, ImGui.ColorConvertFloat4ToU32(color.Rgba));
 
             ImGui.InvisibleButton($"##showLed{i}", ledSize);
+            if (ImGui.IsItemClicked() && segment.Tab != null)
+                CollabWindow.OpenWindow(segment.Tab);
+
             if (ImGui.IsItemHovered() && segment.DetailLines.Length > 0)
             {
                 CustomComponents.BeginTooltip(360);
@@ -78,6 +83,13 @@ internal static class ShowControlBarStatus
                         ImGui.TextUnformatted("");
                     else
                         ImGui.TextUnformatted(line);
+                }
+
+                if (segment.Tab != null)
+                {
+                    ImGui.PushStyleColor(ImGuiCol.Text, UiColors.TextMuted.Rgba);
+                    ImGui.TextUnformatted("Click to open the collaboration window.");
+                    ImGui.PopStyleColor();
                 }
 
                 CustomComponents.EndTooltip();
@@ -119,7 +131,7 @@ internal static class ShowControlBarStatus
                                          FailoverArbiter.PeerSummary,
                                          $"Takeovers so far: {FailoverArbiter.TakeoverCount}",
                                      ],
-                                     breathes, blinks));
+                                     breathes, blinks, "Failover"));
         }
 
         var boygroup = BoygroupManager.Instance;
@@ -145,7 +157,7 @@ internal static class ShowControlBarStatus
                                   ? UiColors.StatusAttention
                                   : UiColors.StatusActivated;
             segments.Add(new Segment("Master", masterColor, [.. detail],
-                                     Blinks: boygroup.RestartPending));
+                                     Blinks: boygroup.RestartPending, Tab: "Boygroup"));
         }
         else if (boygroup.State == BoygroupManager.BoygroupState.Client)
         {
@@ -169,13 +181,13 @@ internal static class ShowControlBarStatus
                                      : UiColors.TextMuted;
             segments.Add(new Segment("Slave", slaveColor, [.. detail],
                                      Blinks: !string.IsNullOrEmpty(boygroup.ErrorText) || boygroup.RestartPending,
-                                     Breathes: slaveColor == UiColors.TextMuted));
+                                     Breathes: slaveColor == UiColors.TextMuted, Tab: "Boygroup"));
         }
         else if (UserSettings.Config.BoygroupEnabled)
         {
             segments.Add(new Segment("Boygroup", UiColors.TextMuted,
                                      ["Boygrouping is enabled, but no session is running yet."],
-                                     Breathes: true));
+                                     Breathes: true, Tab: "Boygroup"));
         }
 
         var collab = CollabManager.Instance;
@@ -197,7 +209,7 @@ internal static class ShowControlBarStatus
                                     ? UiColors.StatusActivated
                                     : UiColors.StatusAttention;
                 segments.Add(new Segment("Host", hostColor, [.. detail],
-                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText)));
+                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText), Tab: "Chat"));
             }
             else
             {
@@ -219,7 +231,7 @@ internal static class ShowControlBarStatus
                                       ? UiColors.StatusOkay
                                       : UiColors.StatusAttention;
                 segments.Add(new Segment("Joined", joinedColor, [.. detail],
-                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText)));
+                                         Blinks: !string.IsNullOrEmpty(collab.ErrorText), Tab: "Chat"));
             }
         }
 
@@ -230,13 +242,13 @@ internal static class ShowControlBarStatus
                                          "Collaboration — Connecting…",
                                          $"Relay: {collab.RelayEndpoint}",
                                      ],
-                                     Breathes: true));
+                                     Breathes: true, Tab: "Chat"));
         }
         else if (UserSettings.Config.CollabEnabled && !collab.IsSessionActive)
         {
             segments.Add(new Segment("Collab", UiColors.TextMuted,
                                      ["Collaboration is enabled, but no session is running yet."],
-                                     Breathes: true));
+                                     Breathes: true, Tab: "Matching"));
         }
 
         // Remote management: this installation beats a heartbeat to the backend and can be
@@ -250,7 +262,7 @@ internal static class ShowControlBarStatus
                                          "Remote management — paired",
                                          CollabRemote.InstallationStatus,
                                      ],
-                                     Blinks: troubled));
+                                     Blinks: troubled, Tab: "Remote"));
         }
 
         return segments;
