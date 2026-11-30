@@ -6,7 +6,6 @@ namespace Lib.render.shading.@_;
 
 [Guid("843c9378-6836-4f39-b676-06fd2828af3e")]
 internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFromCam>, IStatusProvider{
-    [Output(Guid = "FB108D2D-04B0-427D-888D-79EB7EBF1E96", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
     private static readonly System.Collections.Generic.List<_TransformsCBufferFromCam> _liveInstances = new();
 
     /// <summary>See _TransformsCBuffer.ForceAllDirty - the laser offscreen depth pass re-fills
@@ -20,6 +19,7 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
         }
     }
 
+    [Output(Guid = "FB108D2D-04B0-427D-888D-79EB7EBF1E96", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
     public readonly Slot<Buffer> Buffer = new();
 
     [Output(Guid = "8EDC2DB1-A214-4B77-A334-FA4BF1FF1AB7", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
