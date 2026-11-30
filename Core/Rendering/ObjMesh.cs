@@ -397,37 +397,38 @@ public sealed class ObjMesh
             return;
         }
             
-        SortedVertexIndices = Enumerable.Range(0, _distinctVertices.Count).ToList();
+        var distinctVertices = DistinctDistinctVertices;
+        SortedVertexIndices = Enumerable.Range(0, distinctVertices.Count).ToList();
         
         switch (sortDirection)
         {
             case SortDirections.XForward:
                 SortedVertexIndices
-                   .Sort((v1, v2) => Positions[_distinctVertices[v1].PositionIndex].X.CompareTo(Positions[_distinctVertices[v2].PositionIndex].X));
+                   .Sort((v1, v2) => Positions[distinctVertices[v1].PositionIndex].X.CompareTo(Positions[distinctVertices[v2].PositionIndex].X));
                 break;
             case SortDirections.XBackwards:
-                SortedVertexIndices.Sort((v1, v2) => Positions[_distinctVertices[v2].PositionIndex].X
-                                                                                                   .CompareTo(Positions[_distinctVertices[v1].PositionIndex]
+                SortedVertexIndices.Sort((v1, v2) => Positions[distinctVertices[v2].PositionIndex].X
+                                                                                                   .CompareTo(Positions[distinctVertices[v1].PositionIndex]
                                                                                                        .X));
                 break;
             case SortDirections.YForward:
-                SortedVertexIndices.Sort((v1, v2) => Positions[_distinctVertices[v1].PositionIndex].Y
-                                                                                                   .CompareTo(Positions[_distinctVertices[v2].PositionIndex]
+                SortedVertexIndices.Sort((v1, v2) => Positions[distinctVertices[v1].PositionIndex].Y
+                                                                                                   .CompareTo(Positions[distinctVertices[v2].PositionIndex]
                                                                                                        .Y));
                 break;
             case SortDirections.YBackwards:
-                SortedVertexIndices.Sort((v1, v2) => Positions[_distinctVertices[v2].PositionIndex].Y
-                                                                                                   .CompareTo(Positions[_distinctVertices[v1].PositionIndex]
+                SortedVertexIndices.Sort((v1, v2) => Positions[distinctVertices[v2].PositionIndex].Y
+                                                                                                   .CompareTo(Positions[distinctVertices[v1].PositionIndex]
                                                                                                        .Y));
                 break;
             case SortDirections.ZForward:
-                SortedVertexIndices.Sort((v1, v2) => Positions[_distinctVertices[v1].PositionIndex].Z
-                                                                                                   .CompareTo(Positions[_distinctVertices[v2].PositionIndex]
+                SortedVertexIndices.Sort((v1, v2) => Positions[distinctVertices[v1].PositionIndex].Z
+                                                                                                   .CompareTo(Positions[distinctVertices[v2].PositionIndex]
                                                                                                        .Z));
                 break;
             case SortDirections.ZBackwards:
-                SortedVertexIndices.Sort((v1, v2) => Positions[_distinctVertices[v2].PositionIndex].Z
-                                                                                                   .CompareTo(Positions[_distinctVertices[v1].PositionIndex]
+                SortedVertexIndices.Sort((v1, v2) => Positions[distinctVertices[v2].PositionIndex].Z
+                                                                                                   .CompareTo(Positions[distinctVertices[v1].PositionIndex]
                                                                                                        .Z));
                 break;
             case SortDirections.Ignore:

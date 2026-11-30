@@ -410,9 +410,9 @@ internal sealed class AssimpImport : Instance<AssimpImport>, IDescriptiveFilenam
     {
         if (data.Vertices.Length > 0 && data.Triangles.Length > 0)
         {
-            ResourceManager.SetupBufferWithViews(data.Vertices, ref _meshBuffers.VertexBuffer);
-            ResourceManager.SetupBufferWithViews(data.Triangles, ref _meshBuffers.IndicesBuffer);
-            ResourceManager.SetupBufferWithViews(data.Chunks, ref _meshBuffers.ChunkDefsBuffer);
+            SetupBuffer(data.Vertices, ref _meshBuffers.VertexBuffer);
+            SetupBuffer(data.Triangles, ref _meshBuffers.IndicesBuffer);
+            SetupBuffer(data.Chunks, ref _meshBuffers.ChunkDefsBuffer);
             _hasMesh = true;
         }
         else
@@ -430,6 +430,16 @@ internal sealed class AssimpImport : Instance<AssimpImport>, IDescriptiveFilenam
             ResourceManager.SetupBufferWithViews(data.SkinWeights!, ref _skinWeightsBuffer);
             ResourceManager.SetupBufferWithViews(data.SkeletonRestPoints, ref _skeletonPointBuffer);
         }
+    }
+
+    /// <summary>Passes a non-nullable mesh buffer to <see cref="ResourceManager.SetupBufferWithViews"/>;
+    /// its nullable ref parameter would otherwise warn on every upload. The helper only ever fills the
+    /// buffer in, so the target stays non-null.</summary>
+    private static void SetupBuffer<T>(T[] data, ref BufferWithViews target) where T : struct
+    {
+        BufferWithViews? buffer = target;
+        ResourceManager.SetupBufferWithViews(data, ref buffer);
+        target = buffer!;
     }
 
     /// <summary>

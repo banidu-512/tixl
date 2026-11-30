@@ -1,4 +1,5 @@
-﻿using System;
+﻿#nullable enable
+using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Text;
@@ -110,7 +111,7 @@ public static class OscConnectionManager
     public static string CurrentBindingAddress =>
         ProtocolInterfaces.ResolveOptionalAddress(ProtocolInterfaces.Keys.Osc) ?? "";
 
-    public static bool TryGetScannedAddressesForPort(int port, out Dictionary<string, string> addresses)
+    public static bool TryGetScannedAddressesForPort(int port, out Dictionary<string, string>? addresses)
     {
         if (_groupsByPort.TryGetValue(port, out var group))
         {

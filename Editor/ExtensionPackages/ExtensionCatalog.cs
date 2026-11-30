@@ -37,7 +37,7 @@ internal static class ExtensionCatalog
         long Size,
         string Sha256,
         string Version,
-        Uri PackageUri,
+        Uri? PackageUri,
         string? Author = null,
         bool IsCommunity = false,
         string? Source = null,
@@ -361,6 +361,9 @@ internal static class ExtensionCatalog
         var path = Path.Combine(Path.GetTempPath(), $"tixl-{extension.Name}-{Guid.NewGuid():N}.nupkg");
         try
         {
+            if (extension.PackageUri == null)
+                throw new InvalidDataException($"{extension.Title} has no package address to download.");
+
             if (extension.PackageUri.IsFile)
             {
                 File.Copy(extension.PackageUri.LocalPath, path);

@@ -81,7 +81,7 @@ internal sealed class CollabPeerConnection
 
     /** Failed password handshakes (malformed or wrong MAC). Past the cap, the host refuses
         further attempts — PBKDF2 runs on the UI thread and must not be spammable. */
-    public int HandshakeFailures;
+    public int HandshakeFailures = 0;
 
     public Guid UserId { get; set; }
     public string Name { get; set; } = "";

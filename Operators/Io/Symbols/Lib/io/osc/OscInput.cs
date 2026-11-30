@@ -210,9 +210,9 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
     private void UpdateStatusMessage()
     {
         // Update status message
-        var portIsActive = OscConnectionManager.TryGetScannedAddressesForPort(_port, out var addresses) && addresses.Count > 0;
+        var portIsActive = OscConnectionManager.TryGetScannedAddressesForPort(_port, out var addresses) && addresses is { Count: > 0 };
         var addressIsDefined = !string.IsNullOrEmpty(_address);
-        var addressIsActive = addressIsDefined && portIsActive && addresses.ContainsKey(_address);
+        var addressIsActive = addressIsDefined && portIsActive && addresses!.ContainsKey(_address);
 
         if (addressIsActive)
         {
@@ -528,7 +528,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
             yield break;
         }
 
-        if (!OscConnectionManager.TryGetScannedAddressesForPort(Port.Value, out var addresses))
+        if (!OscConnectionManager.TryGetScannedAddressesForPort(Port.Value, out var addresses) || addresses == null)
         {
             Log.Warning("No addresses found for port " + Port.Value);
             yield break;
