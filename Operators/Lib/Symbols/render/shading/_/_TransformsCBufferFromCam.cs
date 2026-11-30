@@ -90,8 +90,12 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
         _lastErrorMessage = string.Empty;
         return true;
     }
-    
-    
+
+    protected override void Dispose(bool disposing)
+    {
+        if (!disposing) return;
+        _liveInstances.Remove(this);
+    }
 
     [Input(Guid = "A3190889-5473-4870-97CF-93E6CF94132B")]
     public readonly InputSlot<Object> CameraReference = new();

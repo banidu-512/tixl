@@ -162,6 +162,7 @@ internal sealed class _TransformsCBuffer : Instance<_TransformsCBuffer>
     protected override void Dispose(bool disposing)
     {
         if (!disposing) return;
+        _liveInstances.Remove(this);
         _history.Dispose();
         _beyondCallLimit.Dispose();
     }
