@@ -2646,8 +2646,8 @@ internal static partial class SetupParameterView
                 var index = Array.IndexOf(LaserPresets.Names, presetName);
                 if (index is >= 0 and < 3)
                 {
-                    foreach (var target in CollectEditTargets(setup, output))
-                        LaserPresets.Apply((LaserPresets.Preset)index, target.LaserProcessing ??= new LaserProcessingSettings());
+                    EditOutputs(setup, "Apply laser preset", output,
+                                o => LaserPresets.Apply((LaserPresets.Preset)index, o.LaserProcessing ??= new LaserProcessingSettings()));
                 }
             }
 
@@ -2659,12 +2659,27 @@ internal static partial class SetupParameterView
             if ((speedState & InputEditStateFlags.Modified) != 0)
             {
                 foreach (var target in CollectEditTargets(setup, output))
-                    (target.LaserProcessing ??= new LaserProcessingSettings()).Motion.DrawingSpeedUs = Math.Clamp(drawingSpeed[0], 0f, 100f);
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Motion.DrawingSpeedUs = Math.Clamp(drawingSpeed[0], 0f, 500f);
             }
 
             CommitFieldUndo(setup, "Laser scanner motion", speedState);
             DrawRowReset("ResetDrawingSpeed", "drawing speed",
                          () => EditMotion(setup, "Reset drawing speed", output, m => m.DrawingSpeedUs = 0f), null);
+
+            Span<float> acceleration = [motion.DrawingAccelerationUs];
+            var accelerationState = DrawFloatsRow("Acceleration (µs)", acceleration,
+                                                  "Ramp length for changes of drawing speed, in µs per 1000 ILDA units - a moving beam eases in and out of fast segments (0 = off; typical 250-600).",
+                                                  reserveRight: 22);
+            BeginFieldUndo(setup, accelerationState);
+            if ((accelerationState & InputEditStateFlags.Modified) != 0)
+            {
+                foreach (var target in CollectEditTargets(setup, output))
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Motion.DrawingAccelerationUs = Math.Clamp(acceleration[0], 0f, 2000f);
+            }
+
+            CommitFieldUndo(setup, "Laser scanner motion", accelerationState);
+            DrawRowReset("ResetDrawingAcceleration", "acceleration",
+                         () => EditMotion(setup, "Reset acceleration", output, m => m.DrawingAccelerationUs = 0f), null);
 
             Span<float> motionResponse = [motion.MotionResponseUs];
             var responseState = DrawFloatsRow("Motion response (µs)", motionResponse,
@@ -3668,8 +3683,144 @@ internal static partial class SetupParameterView
             EditContent(setup, "Laser content occlusion", output, c => c.OccludeWithDepth = occlude);
         }
 
-        FormInputs.AddHint("Vectorize detail, depth-lift resolution and occlusion detail are stored with the "
-                           + "output; the essentials are above.");
+        DrawVectorizeSection(setup, output, settings);
+        PanelLayout.EndSection();
+    }
+
+    /// <summary>
+    /// The vectorize stage: raster content (raymarched fields, volumes, video) that the vertex
+    /// capture cannot see is rendered offscreen and traced into laser paths. The mode picks the
+    /// detector; the rows tune what it emits.
+    /// </summary>
+    private static void DrawVectorizeSection(Setup setup, OutputDefinition output, LaserContentSettings settings)
+    {
+        if (!PanelLayout.BeginCollapsibleSection("Vectorize",
+                                                 "Traces raster content the vertex capture cannot see: the scene is "
+                                                 + "rendered offscreen with the same lens and its shapes join the "
+                                                 + "laser frame under the shared transport budget."))
+            return;
+
+        var modeNames = new[] { "Off", "Find paths", "Find contours" };
+        var modeName = modeNames[Math.Clamp(settings.VectorizeMode, 0, 2)];
+        if (FormInputs.AddDropdown(ref modeName, modeNames, "Mode",
+                                   "Off skips the stage. Find paths thresholds the render and traces stroke "
+                                   + "centerlines or region outlines; Find contours runs Canny edges."))
+        {
+            EditContent(setup, "Laser vectorize mode", output, c => c.VectorizeMode = Array.IndexOf(modeNames, modeName));
+        }
+
+        if (settings.VectorizeMode == 0)
+        {
+            FormInputs.AddHint("Off - the frame keeps the captured wireframe only.");
+            PanelLayout.EndSection();
+            return;
+        }
+
+        var resolution = settings.VectorizeResolution;
+        if (FormInputs.AddInt("Resolution", ref resolution, 64, 1024,
+                              tooltip: "Square size of the offscreen render the tracer reads (64..1024). Higher "
+                                       + "resolves thin shapes, at the cost of the readback."))
+        {
+            EditContent(setup, "Laser vectorize resolution", output, c => c.VectorizeResolution = resolution);
+        }
+
+        var threshold = settings.VectorizeThreshold;
+        if (FormInputs.AddFloat("Threshold", ref threshold, 0f, 1f, 0.01f, clampMin: true, clampMax: true,
+                                tooltip: "Brightness a rendered pixel needs to count as content (0..1). Raise it "
+                                         + "to drop dim gradients and background glow."))
+        {
+            EditContent(setup, "Laser vectorize threshold", output, c => c.VectorizeThreshold = threshold);
+        }
+
+        var spacing = settings.VectorizePointSpacing;
+        if (FormInputs.AddFloat("Point spacing", ref spacing, 0.5f, 64f, 0.5f, clampMin: true, clampMax: true,
+                                tooltip: "Working pixels between lit samples along a traced shape. Lower = "
+                                         + "denser, smoother strokes; higher = lighter frames."))
+        {
+            EditContent(setup, "Laser vectorize point spacing", output, c => c.VectorizePointSpacing = spacing);
+        }
+
+        var denoise = settings.VectorizeDenoise;
+        if (FormInputs.AddInt("Denoise", ref denoise, 0, 64,
+                              tooltip: "Drop traced shapes shorter than this many working pixels (0 = keep "
+                                       + "all). Noise specks read as dirt on the wall."))
+        {
+            EditContent(setup, "Laser vectorize denoise", output, c => c.VectorizeDenoise = denoise);
+        }
+
+        var maxPaths = settings.VectorizeMaxPaths;
+        if (FormInputs.AddInt("Max paths", ref maxPaths, 1, 4096,
+                              tooltip: "Most traced shapes per frame - the vectorize stage's share of the "
+                                       + "budget. Vectorized shapes yield to captured content when the shared "
+                                       + "transport budget runs out."))
+        {
+            EditContent(setup, "Laser vectorize max paths", output, c => c.VectorizeMaxPaths = maxPaths);
+        }
+
+        var limitNames = new[] { "First come", "Keep longest", "Keep shortest" };
+        var limitName = limitNames[Math.Clamp(settings.VectorizePathLimitMode, 0, 2)];
+        if (FormInputs.AddDropdown(ref limitName, limitNames, "Path limit",
+                                   "Which traced shapes survive the max-paths cap: the first traced, the "
+                                   + "longest, or the shortest."))
+        {
+            EditContent(setup, "Laser vectorize path limit", output,
+                        c => c.VectorizePathLimitMode = Array.IndexOf(limitNames, limitName));
+        }
+
+        var endRepeat = settings.VectorizeEndRepeat;
+        if (FormInputs.AddInt("End repeats", ref endRepeat, 0, 16,
+                              tooltip: "Lit repeats of a traced shape's first and last sample (0 = off): the "
+                                       + "scanners settle where a stroke starts and stops."))
+        {
+            EditContent(setup, "Laser vectorize end repeats", output, c => c.VectorizeEndRepeat = endRepeat);
+        }
+
+        var fadeIn = settings.VectorizeInFade;
+        if (FormInputs.AddFloat("Fade in", ref fadeIn, 0f, 1f, 0.01f, clampMin: true, clampMax: true,
+                                tooltip: "Share of a traced shape that ramps up to full intensity (0 = hard start)."))
+        {
+            EditContent(setup, "Laser vectorize fade in", output, c => c.VectorizeInFade = fadeIn);
+        }
+
+        var fadeOut = settings.VectorizeOutFade;
+        if (FormInputs.AddFloat("Fade out", ref fadeOut, 0f, 1f, 0.01f, clampMin: true, clampMax: true,
+                                tooltip: "Share of a traced shape that ramps down before its end (0 = hard stop)."))
+        {
+            EditContent(setup, "Laser vectorize fade out", output, c => c.VectorizeOutFade = fadeOut);
+        }
+
+        var minLength = settings.VectorizeMinPathLength;
+        if (FormInputs.AddFloat("Min length %", ref minLength, 0f, 100f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Drop traced shapes shorter than this share of the render's diagonal "
+                                         + "(0 = keep all)."))
+        {
+            EditContent(setup, "Laser vectorize minimum length", output, c => c.VectorizeMinPathLength = minLength);
+        }
+
+        var maxLength = settings.VectorizeMaxPathLength;
+        if (FormInputs.AddFloat("Max length %", ref maxLength, 0f, 1000f, 1f, clampMin: true, clampMax: true,
+                                tooltip: "Drop traced shapes longer than this share of the render's diagonal "
+                                         + "(0 = no limit)."))
+        {
+            EditContent(setup, "Laser vectorize maximum length", output, c => c.VectorizeMaxPathLength = maxLength);
+        }
+
+        var useColor = settings.VectorizeUseColor;
+        if (FormInputs.AddCheckBox("Use render color", ref useColor,
+                                   "Take each traced point's color from the rendered scene instead of drawing it "
+                                   + "white."))
+        {
+            EditContent(setup, "Laser vectorize color", output, c => c.VectorizeUseColor = useColor);
+        }
+
+        var brightness = settings.VectorizeBrightness;
+        if (FormInputs.AddFloat("Brightness", ref brightness, 0f, 1f, 0.01f, clampMin: true, clampMax: true,
+                                tooltip: "Scales the traced points' color - the vectorize stage's share of the "
+                                         + "frame's brightness."))
+        {
+            EditContent(setup, "Laser vectorize brightness", output, c => c.VectorizeBrightness = brightness);
+        }
+
         PanelLayout.EndSection();
     }
 
