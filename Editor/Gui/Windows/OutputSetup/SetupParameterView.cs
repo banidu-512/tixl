@@ -3487,7 +3487,7 @@ internal static partial class SetupParameterView
             DrawRenderFloat(instance, "MaxEdgeStep", "Max edge step", 1f, 20000f, 1f,
                             "Largest gap in working pixels a wireframe edge is resampled at - the line-quality dial. Lower = denser, smoother lines (more points); higher = a lighter frame. Raise it when the status line reports over budget.");
             DrawRenderFloat(instance, "CreaseAngle", "Crease angle (°)", 0f, 180f, 0.5f,
-                            "Interior mesh edges whose faces fold less than this angle count as one flat surface and are skipped; only creases sharper than it are drawn. Coplanar triangle seams (a quad's diagonal) are always dropped even at 0. Raise it when over budget to sketch curved meshes down to their silhouette.");
+                            "Interior mesh edges whose faces fold less than this angle count as one flat surface and are skipped; only creases sharper than it are drawn. Coplanar triangle seams (a quad's diagonal) are always dropped even at 0, while the mesh's visible outline always survives - so on a curved mesh a high value sketches the sharp folds plus the outline. Raise it when over budget.");
             PanelLayout.EndSection();
         }
 

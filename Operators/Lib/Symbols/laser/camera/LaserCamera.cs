@@ -371,7 +371,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
         // Scene capture content changes silently from the GPU's point of view, so it reconverts
         // every frame.
-        _diagEdgesSeen = _diagFlatCulled = _diagHiddenCulled = _diagUnknownNormals = 0;
+        _diagEdgesSeen = _diagFlatCulled = _diagHiddenCulled = _diagUnknownNormals = _diagSilhouettes = 0;
 
         var combined = WorldToCamera * CameraToClipSpace;
         var count = AppendCaptured(captured, combined, dotDwell, maxEdgeStep, cap, creaseCosine, cameraWorldPosition, out var stats);
@@ -403,7 +403,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                   this);
 
         if (stats.Edges > 0 || _diagEdgesSeen > 0)
-            Log.Debug($"LaserCamera: mesh edges seen {_diagEdgesSeen}, flat-culled {_diagFlatCulled}, hidden-culled {_diagHiddenCulled}, unknown-normals {_diagUnknownNormals}, emitted {stats.Edges}"
+            Log.Debug($"LaserCamera: mesh edges seen {_diagEdgesSeen}, flat-culled {_diagFlatCulled}, hidden-culled {_diagHiddenCulled}, silhouettes {_diagSilhouettes}, unknown-normals {_diagUnknownNormals}, emitted {stats.Edges}"
                       + $" | crease {CreaseAngle.GetValue(default):0.0}", this);
 
         // Logged even for a collapsed frame: a broken aim (unresolved reference, NaN projection) is
@@ -1023,7 +1023,9 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// culls and projects: a seam both faces fold into flat is the interior of one surface
     /// (the triangle diagonal inside a quad face), and an edge all of whose faces look away
     /// from the camera sits on the object's hidden side. Both culls are unconditional - the
-    /// scanner draws faces, never triangle splits or see-through interiors.
+    /// scanner draws faces, never triangle splits or see-through interiors. The crease cull's
+    /// one exception is the silhouette: an edge with one face toward and one away from the
+    /// camera is the surface's visible outline and draws regardless of CreaseAngle.
     /// </summary>
     private int AppendMeshWireframe(PbrVertex[] vertices, int[] edgeIndices, int edgeIndexCount, Vector3[] edgeNormals, Matrix4x4 objectToClip,
                                     Vector3 cameraPositionObject, bool cull, float creaseCosine, float maxEdgeStep, int cap, int count,
@@ -1043,18 +1045,28 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             var n0 = edgeNormals[e];
             var n1 = edgeNormals[e + 1];
             _diagEdgesSeen++;
-            if (IsFlatSeam(n0, n1, creaseCosine))
+            var normalsKnown = float.IsFinite(Vector3.Dot(n0, n1)) && float.IsFinite(n0.X + n0.Y + n0.Z + n1.X + n1.Y + n1.Z);
+            if (!normalsKnown)
+                _diagUnknownNormals++;
+
+            if (cull && normalsKnown && IsEdgeHidden(n0, n1, vertices[i0].Position, cameraPositionObject))
             {
-                _diagFlatCulled++;
+                _diagHiddenCulled++;
                 continue;
             }
 
-            if (!(float.IsFinite(Vector3.Dot(n0, n1)) && float.IsFinite(n0.X + n0.Y + n0.Z + n1.X + n1.Y + n1.Z)))
-                _diagUnknownNormals++;
-
-            if (cull && IsEdgeHidden(n0, n1, vertices[i0].Position, cameraPositionObject))
+            // The outline survives the crease cull: a silhouette edge's fold angle is the
+            // surface's own curvature, so a crease threshold high enough to thin a curved
+            // mesh would otherwise erase the shape's visible border along with the interior
+            // grid. Without a usable object-space camera (singular transform) the
+            // classification is meaningless and the crease cull keeps the old say.
+            var silhouette = cull && normalsKnown
+                             && IsSilhouette(n0, n1, vertices[i0].Position, cameraPositionObject);
+            if (silhouette)
+                _diagSilhouettes++;
+            else if (IsFlatSeam(n0, n1, creaseCosine))
             {
-                _diagHiddenCulled++;
+                _diagFlatCulled++;
                 continue;
             }
 
@@ -1208,6 +1220,16 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     {
         var toCamera = cameraPosition - edgePosition;
         return FacesAway(normal0, toCamera) && FacesAway(normal1, toCamera);
+    }
+
+    /// <summary>True when exactly one of the edge's faces is turned toward the camera: the edge
+    /// is the surface's visible outline. Its fold angle is the surface's own curvature - small on
+    /// a curved mesh - so the crease cull must never apply to it, or raising CreaseAngle would
+    /// thin a curved mesh down to nothing instead of down to folds plus its outline.</summary>
+    private static bool IsSilhouette(Vector3 normal0, Vector3 normal1, Vector3 edgePosition, Vector3 cameraPosition)
+    {
+        var toCamera = cameraPosition - edgePosition;
+        return FacesAway(normal0, toCamera) != FacesAway(normal1, toCamera);
     }
 
     /// <summary>Faces tilted more than ~6° past edge-on count as hidden. At exactly edge-on the
@@ -2491,7 +2513,7 @@ private readonly int[] _copyOffsetElements = new int[2];
     private bool _lastVectorizeReadFailed;
 
     /** Wireframe edge-cull counters for the PrintToLog diagnostics (reset per frame). */
-    private int _diagEdgesSeen, _diagFlatCulled, _diagHiddenCulled, _diagUnknownNormals;
+    private int _diagEdgesSeen, _diagFlatCulled, _diagHiddenCulled, _diagUnknownNormals, _diagSilhouettes;
 
     /// <summary>The frame tick and wall-clock of the last capture+encode pass - the repeat-
     /// evaluation guard's memory (see RunPipeline).</summary>
@@ -2645,8 +2667,9 @@ private readonly int[] _copyOffsetElements = new int[2];
 
     /// <summary>Minimum angle in degrees between a mesh edge's faces for the edge to be drawn;
     /// seams that fold less read as one surface. Coplanar triangle seams (a quad's diagonal)
-    /// are always dropped even below this value; higher values sketch only the folds and
-    /// silhouette of a curved mesh, which also saves points.</summary>
+    /// are always dropped even below this value, while the mesh's visible outline always
+    /// survives - so on a curved mesh a high value sketches the sharp folds plus the outline.
+    /// Higher values also save points.</summary>
     [Input(Guid = "5B629016-9618-4B4B-82E9-B266F330355D")]
     public readonly InputSlot<float> CreaseAngle = new(DefaultCreaseAngle);
 
