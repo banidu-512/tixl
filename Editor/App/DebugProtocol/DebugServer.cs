@@ -599,6 +599,10 @@ internal static class DebugServer
                 HandleConnect(request, context);
                 break;
 
+            case "disconnect":
+                HandleDisconnect(request, context);
+                break;
+
             case "deleteOp":
                 HandleDeleteOp(request, context);
                 break;
@@ -694,6 +698,96 @@ internal static class DebugServer
 
                 OutputSetupHandling.SaveActive();
                 context.SendOk(new JObject { ["outputs"] = changed, ["calibrated"] = on });
+                break;
+            }
+
+            case "setLaserAim":
+            {
+                // Live laser calibration: moves/scales the setup rect (the aim rect) of every laser
+                // output - the values the output card's Setup rect row edits. Values in normalized
+                // field units: center -1..1, width/height 0..1.
+                if (EditAllLaserOutputs(context,
+                                        output =>
+                                        {
+                                            var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                                            if (request["centerX"] is { } cx)
+                                                safety.SetupCenterX = Math.Clamp(cx.Value<float>(), -1f, 1f);
+                                            if (request["centerY"] is { } cy)
+                                                safety.SetupCenterY = Math.Clamp(cy.Value<float>(), -1f, 1f);
+                                            if (request["width"] is { } w)
+                                                safety.SetupWidth = Math.Clamp(w.Value<float>(), 0.005f, 1f);
+                                            if (request["height"] is { } h)
+                                                safety.SetupHeight = Math.Clamp(h.Value<float>(), 0.005f, 1f);
+                                        }) is not { } changed)
+                    break;
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed });
+                break;
+            }
+
+            case "setLaserTestScreen":
+            {
+                // The alignment aid: streams the static test frame (square + output name) instead of
+                // content, for camera-based calibration. Non-destructive - content resumes when off
+                // and nothing is saved (the test screen is runtime state).
+                var on = request["on"]?.Value<bool>() ?? true;
+                if (EditAllLaserOutputs(context,
+                                        output => T3.Editor.Gui.Windows.OutputSetup.LaserDriver.SetTestScreen(output.Id, on)) is not { } changed)
+                    break;
+
+                context.SendOk(new JObject { ["outputs"] = changed, ["testScreen"] = on });
+                break;
+            }
+
+            case "setLaserOptimizer":
+            {
+                // Live scanner-quality tuning: the output card's Optimization row values.
+                if (EditAllLaserOutputs(context,
+                                        output =>
+                                        {
+                                            var optimizer = (output.LaserProcessing ??= new LaserProcessingSettings()).Optimizer;
+                                            if (request["blankingDelay"] is { } bp)
+                                                optimizer.BlankingDelayPoints = Math.Clamp(bp.Value<int>(), 0, 64);
+                                            if (request["cornerAnchors"] is { } ca)
+                                                optimizer.CornerAnchorCount = Math.Clamp(ca.Value<int>(), 1, 12);
+                                            if (request["cornerAngle"] is { } cang)
+                                                optimizer.CornerAngleThreshold = Math.Clamp(cang.Value<float>(), 1f, 179f);
+                                            if (request["maxJump"] is { } mj)
+                                                optimizer.MaxJumpDistance = Math.Clamp(mj.Value<float>(), 0f, 30000f);
+                                            if (request["softClose"] is { } sc)
+                                                optimizer.SoftClosePoints = Math.Clamp(sc.Value<int>(), 0, 64);
+                                        }) is not { } changed)
+                    break;
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed });
+                break;
+            }
+
+            case "setLaserWarp":
+            {
+                // Live keystone/rotation: the frame-warp quad corners (normalized field units, y up).
+                // Warps the streamed frame instead of the setup rect; 'on' false disables the warp.
+                var on = request["on"]?.Value<bool>() ?? true;
+                if (EditAllLaserOutputs(context,
+                                        output =>
+                                        {
+                                            var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                                            safety.FrameWarp = on;
+                                            if (request["x1"] is { } x1) safety.WarpCorner1X = Math.Clamp(x1.Value<float>(), -1f, 1f);
+                                            if (request["y1"] is { } y1) safety.WarpCorner1Y = Math.Clamp(y1.Value<float>(), -1f, 1f);
+                                            if (request["x2"] is { } x2) safety.WarpCorner2X = Math.Clamp(x2.Value<float>(), -1f, 1f);
+                                            if (request["y2"] is { } y2) safety.WarpCorner2Y = Math.Clamp(y2.Value<float>(), -1f, 1f);
+                                            if (request["x3"] is { } x3) safety.WarpCorner3X = Math.Clamp(x3.Value<float>(), -1f, 1f);
+                                            if (request["y3"] is { } y3) safety.WarpCorner3Y = Math.Clamp(y3.Value<float>(), -1f, 1f);
+                                            if (request["x4"] is { } x4) safety.WarpCorner4X = Math.Clamp(x4.Value<float>(), -1f, 1f);
+                                            if (request["y4"] is { } y4) safety.WarpCorner4Y = Math.Clamp(y4.Value<float>(), -1f, 1f);
+                                        }) is not { } changed)
+                    break;
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed, ["warp"] = on });
                 break;
             }
 
@@ -2658,6 +2752,32 @@ internal static class DebugServer
             return;
         }
 
+        // Vector inputs parse from objects {"X":..,"Y":..} - an array would ReadValueSafe to
+        // zeros for every component and silently write those. Drivers naturally send [x,y,z],
+        // so map the array form onto the object form here.
+        if (valueToken is JArray array
+            && (input.DefaultValue.ValueType == typeof(System.Numerics.Vector2)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Vector3)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Vector4)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Quaternion)))
+        {
+            var minComponents = input.DefaultValue.ValueType == typeof(System.Numerics.Vector2) ? 2 : 3;
+            if (array.Count < minComponents)
+            {
+                context.SendError("INVALID_PARAM",
+                                  $"A {input.DefaultValue.ValueType.Name} needs {minComponents} components, got {array.Count}");
+                return;
+            }
+
+            var obj = new JObject { ["X"] = array[0], ["Y"] = array[1] };
+            if (input.DefaultValue.ValueType != typeof(System.Numerics.Vector2))
+                obj["Z"] = array[2];
+            if (input.DefaultValue.ValueType == typeof(System.Numerics.Vector4)
+                || input.DefaultValue.ValueType == typeof(System.Numerics.Quaternion))
+                obj["W"] = array.Count > 3 ? array[3] : 1f;
+            valueToken = obj;
+        }
+
         var newValue = input.Value.Clone();
         try
         {
@@ -3452,6 +3572,79 @@ internal static class DebugServer
         context.SendOk(new JObject());
     }
 
+    /// <summary>Runs <paramref name="edit"/> on every laser output of the active setup - the shared
+    /// fan-out of the setLaser* bridge commands. Returns how many outputs were edited, or null
+    /// after replying NO_SETUP (the caller then only breaks).</summary>
+    private static int? EditAllLaserOutputs(RequestContext context, Action<OutputDefinition> edit)
+    {
+        if (ActiveSetup.Current is not { } setup)
+        {
+            context.SendError("NO_SETUP", "No active setup");
+            return null;
+        }
+
+        var changed = 0;
+        foreach (var output in setup.Outputs)
+        {
+            if (output.Kind != OutputDefinition.Kinds.Laser)
+                continue;
+
+            edit(output);
+            changed++;
+        }
+
+        return changed;
+    }
+
+    private static void HandleDisconnect(JObject request, RequestContext context)
+    {
+        if (!TryResolveCompositionSymbol(request, context, out var compositionSymbol))
+            return;
+
+        if (!Guid.TryParse(request["sourceChildId"]?.Value<string>(), out var sourceChildId)
+            || !Guid.TryParse(request["targetChildId"]?.Value<string>(), out var targetChildId))
+        {
+            context.SendError("NOT_FOUND", "disconnect requires sourceChildId and targetChildId");
+            return;
+        }
+
+        // Optional narrowing: without them every connection between the two children goes.
+        var sourceOutputText = request["sourceOutput"]?.Value<string>();
+        var targetInputText = request["targetInput"]?.Value<string>();
+
+        var connections = compositionSymbol.Connections
+                                .Where(c => c.SourceParentOrChildId == sourceChildId
+                                            && c.TargetParentOrChildId == targetChildId)
+                                .ToList();
+        var removed = 0;
+        foreach (var connection in connections)
+        {
+            var outputDef = compositionSymbol.OutputDefinitions.Find(o => o.Id == connection.SourceSlotId);
+            var inputDef = compositionSymbol.InputDefinitions.Find(i => i.Id == connection.TargetSlotId);
+            var outputName = outputDef?.Name;
+            var inputName = inputDef?.Name;
+            var outputMatches = sourceOutputText == null
+                                || string.Equals(outputName, sourceOutputText, StringComparison.OrdinalIgnoreCase)
+                                || (Guid.TryParse(sourceOutputText, out var og) && connection.SourceSlotId == og);
+            var inputMatches = targetInputText == null
+                               || string.Equals(inputName, targetInputText, StringComparison.OrdinalIgnoreCase)
+                               || (Guid.TryParse(targetInputText, out var ig) && connection.TargetSlotId == ig);
+            if (!outputMatches || !inputMatches)
+                continue;
+
+            UndoRedoStack.AddAndExecute(new DeleteConnectionCommand(compositionSymbol, connection, 0));
+            removed++;
+        }
+
+        if (removed == 0)
+        {
+            context.SendError("NOT_FOUND", "No matching connection between the given children");
+            return;
+        }
+
+        context.SendOk(new JObject { ["removed"] = removed });
+    }
+
     private static void HandleDeleteOp(JObject request, RequestContext context)
     {
         if (!TryResolveCompositionSymbol(request, context, out var compositionSymbol))
@@ -3717,8 +3910,8 @@ internal static class DebugServer
             "getFrameSamples", "screenshot", "screenshotWindow", "openProject", "openWindow", "select",
             "getGraphView", "setGraphView", "focusGraphView", "setInput", "getOutput", "pumpFrames",
             "newProject", "addOp", "getAudioInputs", "setAudioInput", "startAudioRecording",
-            "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "deleteOp",
-            "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync",
+            "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "disconnect", "deleteOp",
+            "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync", "setLaserAim", "setLaserTestScreen", "setLaserOptimizer", "setLaserWarp",
             "releaseGpuResources", "setTargetFrameRate", "setFrameLatency", "layoutSelection",
             "deleteSelection", "undo", "redo", "setTime", "setPlayback", "runBenchmark", "getBenchmarkStatus", "getBenchmarkHistory"
         ];

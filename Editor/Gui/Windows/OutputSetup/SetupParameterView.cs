@@ -967,7 +967,7 @@ internal static partial class SetupParameterView
             FormInputs.AddHintSingleLine($"{spec.SuggestedScanAngleDeg:0.#}° of {spec.MaxScanAngleDeg:0.#}° = {fitScale * 100:0}% of the scanner field"
                                          + (zoneIsFit ? " - the safe zone is fitted to it." : "."));
 
-            if (!zoneIsFit && ImGui.Button("Fit safe zone to model angle"))
+            if (!zoneIsFit && ImGui.Button("Fit Safe Zone to Model Angle"))
             {
                 EditSafety(setup, $"Fit safe zone to {spec.Title}", output,
                            s => s.FitSafeZoneToScanAngle(spec.SuggestedScanAngleDeg, spec.MaxScanAngleDeg));
@@ -1077,12 +1077,7 @@ internal static partial class SetupParameterView
 
         var projection = new FieldProjection { Center = (min + max) * 0.5f, Half = side * 0.5f };
 
-        var zoneHalfW = MathF.Max(0f, safety.SafeZoneWidth) * 0.5f;
-        var zoneHalfH = MathF.Max(0f, safety.SafeZoneHeight) * 0.5f;
-        var zoneMin = new Vector2(Math.Clamp(safety.SafeZoneCenterX - zoneHalfW, -1f, 1f),
-                                  Math.Clamp(safety.SafeZoneCenterY - zoneHalfH, -1f, 1f));
-        var zoneMax = new Vector2(Math.Clamp(safety.SafeZoneCenterX + zoneHalfW, -1f, 1f),
-                                  Math.Clamp(safety.SafeZoneCenterY + zoneHalfH, -1f, 1f));
+        GetSafeZoneBounds(safety, out var zoneMin, out var zoneMax);
         dl.AddRect(projection.CanvasToScreen(zoneMin), projection.CanvasToScreen(zoneMax),
                    UiColors.TextMuted.Fade(0.3f), 0, ImDrawFlags.None, MathF.Max(1f, MathF.Round(uiScale)));
 
@@ -1243,6 +1238,47 @@ internal static partial class SetupParameterView
                 safety.WarpCorner4Y = value.Y;
                 break;
         }
+    }
+
+    /// <summary>The safe zone rect in field units (-1..1): the region both the keystone drag and
+    /// the numeric corner fields keep the frame-warp corners inside.</summary>
+    private static void GetSafeZoneBounds(LaserProcessingSettings.SafetySettings safety, out Vector2 zoneMin, out Vector2 zoneMax)
+    {
+        var zoneHalfW = MathF.Max(0f, safety.SafeZoneWidth) * 0.5f;
+        var zoneHalfH = MathF.Max(0f, safety.SafeZoneHeight) * 0.5f;
+        zoneMin = new Vector2(Math.Clamp(safety.SafeZoneCenterX - zoneHalfW, -1f, 1f),
+                              Math.Clamp(safety.SafeZoneCenterY - zoneHalfH, -1f, 1f));
+        zoneMax = new Vector2(Math.Clamp(safety.SafeZoneCenterX + zoneHalfW, -1f, 1f),
+                              Math.Clamp(safety.SafeZoneCenterY + zoneHalfH, -1f, 1f));
+    }
+
+    private const string WarpCornersTooltip =
+        "The trapeze quad's corners in normalized field units (-1..1, y up), top-left → top-right → bottom-right → bottom-left - the same values the draggable handles in the frame preview above set. They stay inside the safe zone.";
+
+    /// <summary>One keystone corner as a numeric vec2 row: the same value the preview's drag handle
+    /// writes, clamped into the safe zone like the drag, as one undo step per edit.</summary>
+    private static void EditWarpCorner(Setup setup, LaserProcessingSettings.SafetySettings safety, int corner, string name,
+                                       Vector2 zoneMin, Vector2 zoneMax)
+    {
+        Span<float> values = GetWarpCorner(safety, corner);
+        var state = DrawFloatsRow($"Corner {name} (x, y)", values, WarpCornersTooltip,
+                                  speed: 0.001f, format: "{0:0.000}");
+        BeginFieldUndo(setup, state);
+        if ((state & InputEditStateFlags.Modified) != 0)
+            SetWarpCorner(safety, corner, ClampToZone(new Vector2(values[0], values[1]), zoneMin, zoneMax));
+
+        CommitFieldUndo(setup, "Edit laser frame corners", state);
+    }
+
+    private static float[] GetWarpCorner(LaserProcessingSettings.SafetySettings safety, int corner)
+    {
+        return corner switch
+                   {
+                       0 => [safety.WarpCorner1X, safety.WarpCorner1Y],
+                       1 => [safety.WarpCorner2X, safety.WarpCorner2Y],
+                       2 => [safety.WarpCorner3X, safety.WarpCorner3Y],
+                       _ => [safety.WarpCorner4X, safety.WarpCorner4Y],
+                   };
     }
 
     /// <summary>Maps normalized field units (-1..1, y up) onto the square preview rect (y down) —
@@ -2050,7 +2086,7 @@ internal static partial class SetupParameterView
         // while it animates.
         var frameMapping = output.FrameMapping;
         if (FormInputs.AddEnumDropdown(ref frameMapping, "Frame mapping",
-                                       "How the camera frame lands in the aimed zone (the setup rectangle). The frame is the scanner field, so sizes stay as the camera framed them: Fit keeps the aspect and fits the field into the rect (a 1.0 x 1.0 rect is a pass-through); Stretch fills both axes and may distort; Crop keeps the aspect, fills the rect and blanks what falls outside the aimed zone; Off streams the field as-is. Applies in calibrated mode.",
+                                       "How the camera frame lands in the aimed zone - the setup rectangle, or the trapeze quad when it is on. The frame is the scanner field, so sizes stay as the camera framed them: Fit keeps the aspect and fits the field into the zone (a 1.0 x 1.0 rect is a pass-through); Stretch fills both axes and may distort; Crop keeps the aspect, fills the zone and blanks what falls outside; Off streams the field as-is. With the trapeze quad on, the zone is the quad: Stretch fills it, Fit letterboxes the aspect-true picture inside its bounds (keystone skew kept), Crop fills it and blanks the overflow. Applies in calibrated mode.",
                                        LaserFrameMappingMode.Fit,
                                        m => m switch
                                                {
@@ -2063,12 +2099,17 @@ internal static partial class SetupParameterView
             EditOutputs(setup, "Set laser frame mapping", output, o => o.FrameMapping = frameMapping);
         }
 
+        // While aiming, the alignment shape IS the frame - the mapping has nothing to fit yet.
+        // Saying so at the control: a dead-looking dropdown reads as "the card ignored my edit".
+        if (!safety.Calibrated)
+            FormInputs.AddHintSingleLine("Takes effect once Calibrated is on.");
+
         // Keystone: four draggable corners in the frame preview above (clamped to the safe zone).
         // Uncalibrated, the green alignment shape IS the quad - trapeze it against a skewed screen.
         // Calibrated, the frame is mapped onto the quad with a homography.
         var frameWarp = safety.FrameWarp;
         if (FormInputs.AddCheckBox("Trapeze frame (4 corners)", ref frameWarp,
-                                   "Warps the frame onto the four corners instead of the setup rectangle: drag the corners in the frame preview above (they stay inside the safe zone). While uncalibrated, the green alignment shape becomes the corner quad itself — trapeze it against a skewed screen. In calibrated mode the camera frame is mapped onto the quad (keystone), replacing the Frame mapping. Switching on adopts the setup rectangle's corners, so nothing moves until a corner is dragged."))
+                                   "Warps the frame onto the four corners instead of the setup rectangle: drag the corners in the frame preview above (they stay inside the safe zone) or set them numerically in the rows below. While uncalibrated, the green alignment shape becomes the corner quad itself — trapeze it against a skewed screen. In calibrated mode the camera frame is mapped onto the quad (keystone), shaped by the Frame mapping above — Stretch fills it, Fit letterboxes the aspect-true picture inside its bounds, Crop fills it and blanks the overflow. Switching on adopts the setup rectangle's corners, so nothing moves until a corner is moved."))
         {
             EditSafety(setup, "Toggle laser frame warp", output, s =>
                        {
@@ -2093,6 +2134,17 @@ internal static partial class SetupParameterView
 
         DrawRowReset("ResetFrameWarp", "frame corners",
                      () => EditSafety(setup, "Reset frame corners", output, s => s.FrameWarp = false), null);
+
+        // The numeric counterpart of the preview's draggable keystone handles: one vec2 row per
+        // corner, clamped into the safe zone like the drag.
+        if (frameWarp)
+        {
+            GetSafeZoneBounds(safety, out var zoneMin, out var zoneMax);
+            EditWarpCorner(setup, safety, 0, "top-left", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 1, "top-right", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 2, "bottom-right", zoneMin, zoneMax);
+            EditWarpCorner(setup, safety, 3, "bottom-left", zoneMin, zoneMax);
+        }
 
         var desiredFps = safety.DesiredFps;
         if (FormInputs.AddInt("Desired FPS", ref desiredFps, 1, 120, 1,
@@ -2145,7 +2197,15 @@ internal static partial class SetupParameterView
             }
         }
 
-        if (!calibrated)
+        if (!calibrated && safety.FrameWarp)
+        {
+            // The trapeze quad replaced the rectangle: the alignment shape streams from the four
+            // corners (edited in the Frame section above), and these rect fields would be dead
+            // numbers that only look like the card ignored the edit.
+            FormInputs.AddHintSingleLine("Trapeze is on - the frame corners above replace the setup rectangle.");
+        }
+
+        if (!calibrated && !safety.FrameWarp)
         {
             Span<float> setupRect =
             [
@@ -2481,12 +2541,25 @@ internal static partial class SetupParameterView
             if ((cornerState & InputEditStateFlags.Modified) != 0)
             {
                 foreach (var target in CollectEditTargets(setup, output))
-                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.CornerAngleThreshold = MathF.Max(0f, corner[0]);
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.CornerAngleThreshold = Math.Clamp(corner[0], 0f, 180f);
             }
 
             CommitFieldUndo(setup, "Laser optimization", cornerState);
             DrawRowReset("ResetCornerAngle", "corner angle",
                          () => EditOptimizer(setup, "Reset corner angle", output, o => o.CornerAngleThreshold = 30f), null);
+
+            Span<float> softClose = [optimizer.SoftClosePoints];
+            var softCloseState = DrawFloatsRow("Soft close", softClose,
+                                               "Fading tail at every shape's end: the beam parks and dims out over this many samples, so the mirrors decelerate instead of hard-stopping (0 = off; typical 10-25).",
+                                               reserveRight: 22);
+            BeginFieldUndo(setup, softCloseState);
+            if ((softCloseState & InputEditStateFlags.Modified) != 0)
+            {
+                foreach (var target in CollectEditTargets(setup, output))
+                    (target.LaserProcessing ??= new LaserProcessingSettings()).Optimizer.SoftClosePoints = Math.Clamp((int)MathF.Round(softClose[0]), 0, 64);
+            }
+
+            CommitFieldUndo(setup, "Laser optimization", softCloseState);
 
             Span<int> anchors = [optimizer.CornerAnchorCount];
             var anchorsState = DrawIntsRow("Corner anchors", anchors, "Repeated points at a corner (1..10) - brighter, steadier corners.",
@@ -3360,6 +3433,12 @@ internal static partial class SetupParameterView
                                  "How this content turns into laser points - the per-source render settings. "
                                  + "Everything device-side (scan rate, blanking, color calibration, safety) lives on the output's card.");
 
+        if (DrawLaserCameraRenderGroups(instance))
+        {
+            PanelLayout.EndSection();
+            return;
+        }
+
         var drewAny = false;
         drewAny |= DrawRenderFloat(instance, "PointSpacing", "Point spacing", 0.5f, 64f, 0.25f,
                                    "Working pixels between lit samples along a path - the density dial. Lower = more points (denser, brighter, heavier); higher = fewer points (lighter on the scanner budget).");
@@ -3383,6 +3462,94 @@ internal static partial class SetupParameterView
             FormInputs.AddHint("This content op has no render knobs - its parameters live on the op in the graph.");
 
         PanelLayout.EndSection();
+    }
+
+    /// <summary>
+    /// The [LaserCamera]'s conversion stages on the content card, in pipeline order: how dots,
+    /// line strips and meshes become laser geometry, the raster-to-dots depth lift, and the
+    /// raster-to-shapes vectorize stage. Detected by input name - no type coupling: an op with
+    /// the camera's VectorizeMode and DepthLiftCapture inputs draws these groups instead of the
+    /// generic knob list. Returns whether the card belongs to such a camera.
+    /// </summary>
+    private static bool DrawLaserCameraRenderGroups(Instance instance)
+    {
+        if (!TryGetInstanceInput(instance, "VectorizeMode", out _)
+            || !TryGetInstanceInput(instance, "DepthLiftCapture", out _))
+            return false;
+
+        var depthLiftOn = GetRenderBool(instance, "DepthLiftCapture") ?? false;
+        var vectorizeMode = GetRenderInt(instance, "VectorizeMode") ?? 0;
+
+        if (PanelLayout.BeginCollapsibleSection("Geometry capture", defaultOpen: true))
+        {
+            DrawRenderInt(instance, "DotDwellPoints", "Dot dwell points", 1, 64,
+                          "Samples held on isolated dots - their point intensity. More = brighter beams that stay put.");
+            DrawRenderFloat(instance, "MaxEdgeStep", "Max edge step", 1f, 20000f, 1f,
+                            "Largest gap in working pixels a wireframe edge is resampled at - the line-quality dial. Lower = denser, smoother lines (more points); higher = a lighter frame. Raise it when the status line reports over budget.");
+            DrawRenderFloat(instance, "CreaseAngle", "Crease angle (°)", 0f, 180f, 0.5f,
+                            "Interior mesh edges whose faces fold less than this angle count as one flat surface and are skipped; only creases sharper than it are drawn. Coplanar triangle seams (a quad's diagonal) are always dropped even at 0. Raise it when over budget to sketch curved meshes down to their silhouette.");
+            PanelLayout.EndSection();
+        }
+
+        if (PanelLayout.BeginCollapsibleSection("Depth lift (raster to dots)",
+                                                "A second render pass that lifts bright raster content the vertex capture cannot see (raymarched fields, volumes) to world-space dots. Costs one more scene pass per frame while on.",
+                                                defaultOpen: depthLiftOn))
+        {
+            DrawRenderBool(instance, "DepthLiftCapture", "Capture depth dots",
+                           "Renders the scene once more and lifts its depth to dwell dots - what raymarched fields and volumes need to stream at all.", flushLeft: true);
+            if (depthLiftOn)
+            {
+                DrawRenderInt(instance, "DepthLiftResolution", "Depth lift resolution", 32, 512,
+                              "The depth-lift render pass's side length in pixels. More = finer dot detail, at a square cost in the pass and the readback.");
+                DrawRenderInt(instance, "DepthLiftStride", "Depth lift stride", 1, 16,
+                              "Keeps every Nth lifted pixel as a dot - the dot-count dial. Higher = fewer, lighter dots.");
+            }
+
+            PanelLayout.EndSection();
+        }
+
+        if (PanelLayout.BeginCollapsibleSection("Vectorize (raster to shapes)",
+                                                "An offscreen render of the scene, vectorized through the ImageToLaserPoints detector: raster content (raymarched fields, volumes, video textures) becomes shapes that merge into the frame. Costs one more scene pass per frame while a mode is on.",
+                                                defaultOpen: vectorizeMode != 0))
+        {
+            DrawRenderDropdown(instance, "VectorizeMode", "Vectorize",
+                               ["Off", "Find paths", "Find contours"],
+                               "What the offscreen render is run through: Off streams captured geometry and depth dots only; Find paths turns bright strokes into lit centerlines (blobs become region outlines, isolated pixels become dots); Find contours traces Canny edges of everything with enough contrast - outlines independent of fill.");
+            if (vectorizeMode != 0)
+            {
+                DrawRenderInt(instance, "VectorizeResolution", "Resolution", 64, 1024,
+                              "The offscreen render's side length in pixels - the detector's working image. More = finer detail, at a square cost in the pass, the readback and the tracing.");
+                DrawRenderFloat(instance, "VectorizeThreshold", "Threshold", 0f, 1f, 0.01f,
+                                "Brightness cut-off for what counts as content. Find paths: blobs wider than it become outlines; Find contours: the Canny edge sensitivity.");
+                DrawRenderFloat(instance, "VectorizePointSpacing", "Point spacing", 0.5f, 64f, 0.25f,
+                                "Pixels between lit samples along each traced shape - the density dial. Lower = denser, brighter, heavier; higher = lighter on the scanner budget.");
+                DrawRenderBool(instance, "VectorizeUseColor", "Use color",
+                               "Keeps the render's per-pixel color for the shapes instead of streaming them white.", flushLeft: true);
+                DrawRenderFloat(instance, "VectorizeBrightness", "Brightness", 0f, 1f, 0.01f,
+                                "Overall dimmer applied to the vectorized shapes.");
+                DrawRenderInt(instance, "VectorizeDenoise", "Denoise", 0, 64,
+                              "Traced shapes shorter than this many working pixels are dropped before filtering - the noise speckle cut.");
+                DrawRenderInt(instance, "VectorizeMaxPaths", "Max shapes", 1, 4096,
+                              "Upper bound on traced shapes per frame; further shapes are dropped.");
+                DrawRenderFloat(instance, "VectorizeMinPathLength", "Min path length %", 0f, 100f, 0.5f,
+                                "Shapes shorter than this percentage of the working image's larger dimension are dropped (noise specks that would cost a blank jump each). 0 = off.");
+                DrawRenderFloat(instance, "VectorizeMaxPathLength", "Max path length %", 0f, 1000f, 10f,
+                                "Shapes longer than this percentage of the working image's larger dimension are dropped (runaway background strokes). 0 = off.");
+                DrawRenderDropdown(instance, "VectorizePathLimitMode", "Path limit mode",
+                                   ["First come", "Keep longest", "Keep shortest"],
+                                   "What the Max shapes cap drops when more shapes were traced: the first traced, or a ranking by length (longest / shortest kept).");
+                DrawRenderInt(instance, "VectorizeEndRepeat", "End repeat", 0, 16,
+                              "Extra lit samples repeated at each traced shape's end, so the scanner settles on the real endpoint instead of rounding it off.");
+                DrawRenderFloat(instance, "VectorizeInFade", "In fade", 0f, 1f, 0.01f,
+                                "Ramps a shape's first samples up from this dim level: the scanner is still catching up when a path starts, which otherwise blooms the start point.");
+                DrawRenderFloat(instance, "VectorizeOutFade", "Out fade", 0f, 1f, 0.01f,
+                                "Ramps the end-repeat samples down, so finishing a shape doesn't leave a bright dot where the beam pauses.");
+            }
+
+            PanelLayout.EndSection();
+        }
+
+        return true;
     }
 
     private static bool DrawRenderFloat(Instance instance, string inputName, string label,
@@ -3411,6 +3578,52 @@ internal static partial class SetupParameterView
             SetInputUndoable(instance, slot, v);
 
         return true;
+    }
+
+    private static bool DrawRenderBool(Instance instance, string inputName, string label,
+                                       string tooltip, bool flushLeft = false)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<bool> value)
+            return false;
+
+        var v = value.Value;
+        if (FormInputs.AddCheckBox(label, ref v, tooltip, isFlushLeft: flushLeft))
+            SetInputUndoable(instance, slot, v);
+
+        return true;
+    }
+
+    /// <summary>A named-dropdown row for an int input backed by a MappedType enum: index picked by
+    /// name, the int value written back through the same by-name path as the other render knobs.</summary>
+    private static void DrawRenderDropdown(Instance instance, string inputName, string label,
+                                           string[] names, string tooltip)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<int> value)
+            return;
+
+        var name = names[Math.Clamp(value.Value, 0, names.Length - 1)];
+        if (FormInputs.AddDropdown(ref name, names, label, tooltip))
+            SetInputUndoable(instance, slot, Array.IndexOf(names, name));
+    }
+
+    private static bool? GetRenderBool(Instance instance, string inputName)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<bool> value)
+            return null;
+
+        return value.Value;
+    }
+
+    private static int? GetRenderInt(Instance instance, string inputName)
+    {
+        if (!TryGetInstanceInput(instance, inputName, out var slot)
+            || slot.Input.Value is not InputValue<int> value)
+            return null;
+
+        return value.Value;
     }
 
     /// <summary>Finds an instance input slot by its definition name (the parameter-panel name).</summary>

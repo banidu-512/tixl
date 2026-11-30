@@ -30,7 +30,7 @@ internal static class LaserOutputPreview
     /// a frame can carry the transport cap (~12k points): drawing all of them pushed ~100k
     /// draw-list primitives per frame through ImGui just for the cards. A card is not the wall -
     /// every Nth sample of a run reads identically at this size.</summary>
-    private const int MaxDrawnPoints = 2000;
+    private const int MaxDrawnPoints = 6000;
 
     /// <summary>
     /// Draws a laser frame onto the ILDA scan field inscribed in the rect. The field stays square —
@@ -67,48 +67,56 @@ internal static class LaserOutputPreview
             var stride = 1 + count / MaxDrawnPoints;
             Vector2 Map(in LaserPoint p) => new(center.X + p.X * posScale, center.Y - p.Y * posScale);
 
-            Vector2? lastLit = null; // the last drawn point of the current run - where lines and jumps start
+            // The frame draws the way the scanner draws it: lines between consecutive lit
+            // samples, and dots ONLY where a run is a single parked point (genuine dot content).
+            // Per-sample dot markers made line content read as beads.
+            Vector2? lastLit = null; // the last point of the current run - where lines and jumps start
+            Vector2? pendingDot = null; // a run's first sample, held until it proves to be a line or a dot
             var previousWasLit = false;
             for (var i = 0; i < count; i++)
             {
                 if (!IsLit(points[i]))
                 {
+                    if (pendingDot is { } dot)
+                        dl.AddCircleFilled(dot, dotRadius, lastLit is { } l ? PointColor(points[Math.Max(0, i - 1)], alpha) : UiColors.ForegroundFull.Fade(alpha));
+
+                    pendingDot = null;
                     previousWasLit = false;
                     continue;
                 }
 
-                var isRunStart = !previousWasLit;
-                var draw = stride == 1 || isRunStart || i % stride == 0;
-                previousWasLit = true;
-                if (!draw)
-                    continue;
-
                 var pos = Map(points[i]);
                 var color = PointColor(points[i], alpha);
 
-                if (!isRunStart && lastLit is { } from && Vector2.DistanceSquared(from, pos) > 0.01f)
+                if (previousWasLit && lastLit is { } from)
                 {
-                    dl.AddLine(from, pos, color, lineThickness);
-                }
-                else if (!isRunStart)
-                {
-                    // Dwell: consecutive drawn points parked on one spot draw as a dot — a
-                    // zero-length line would draw nothing, and a dwell run is how dots are sent.
-                    dl.AddCircleFilled(pos, dotRadius, color);
+                    if (Vector2.DistanceSquared(from, pos) > 0.01f)
+                    {
+                        dl.AddLine(from, pos, color, lineThickness);
+                        pendingDot = null; // the run is a line: no dot marker at its start
+                    }
+                    else
+                    {
+                        pendingDot = pos; // parked: still a dot
+                    }
                 }
                 else
                 {
                     // A run starts: a faint jump hint from the previous run (invisible on the
-                    // wall, but it shows where the beam travels) plus a dot, which also covers
-                    // single-point runs.
+                    // wall, but it shows where the beam travels). The start holds as a pending
+                    // dot until the next sample proves the run is a line.
                     if (lastLit is { } jump)
                         dl.AddLine(jump, pos, UiColors.TextMuted.Fade(0.10f * fade), uiScale);
 
-                    dl.AddCircleFilled(pos, dotRadius, color);
+                    pendingDot = pos;
                 }
 
                 lastLit = pos;
+                previousWasLit = true;
             }
+
+            if (pendingDot is { } heldDot && lastLit is { } tail)
+                dl.AddCircleFilled(heldDot, dotRadius, PointColor(points[count - 1], alpha));
         }
 
         dl.PopClipRect();

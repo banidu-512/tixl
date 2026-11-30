@@ -563,13 +563,32 @@ internal static class LaserDriver
 
         // Test screen: the alignment rectangle with the output's name, regardless of the Calibrated
         // gate - it is the aiming aid used BEFORE calibration. The stream door still applies the
-        // safety config, so the safe zone clamps it like anything else.
+        // safety config, so the safe zone clamps it like anything else. With the frame warp on,
+        // the square is drawn through the keystone like content: it then shows the corrected
+        // shape on a skewed wall, which is what you calibrate the warp corners against.
+        if (!_pipelineSessions.TryGetValue(output.Id, out var session))
+            _pipelineSessions[output.Id] = session = new LaserPipeline.Session();
+
         if (_testScreenOutputs.ContainsKey(output.Id))
         {
             var testSettings = output.LaserProcessing ?? LaserProcessingSettings.Default;
             LaserPipeline.RectFromSafety(testSettings.Safety, out var cx, out var cy, out var hw, out var hh);
             var testFrame = GetTestFrame(output, cx, cy, hw, hh);
-            return new LaserFrame(testFrame, testFrame.Length);
+            if (testSettings.Safety.FrameWarp)
+            {
+                var warped = LaserPipeline.WarpFrameIntoQuad(testFrame, testFrame.Length, testSettings.Safety,
+                                                             output.FrameMapping, session.GetMappedBuffer(testFrame.Length));
+                if (warped != null)
+                    testFrame = warped;
+            }
+
+            // The raw square's corners carry no dwell: at test-frame sizes the replay runs past
+            // 90 fps and the scanner's inertia overshoots every undwelled corner into a visible
+            // gap. Corner dwelling + blank travel (never path reordering - the tour is already
+            // short) condition it like content.
+            var testFrameOut = session.Condition(testSettings, testFrame, testFrame.Length,
+                                                 ResolveOutputScanRate(output), out var testCount);
+            return new LaserFrame(testFrameOut, testCount);
         }
 
         StructuredList? list = null;
@@ -632,43 +651,46 @@ internal static class LaserDriver
             count = typed.NumElements;
         }
 
-        if (!_pipelineSessions.TryGetValue(output.Id, out var session))
-            _pipelineSessions[output.Id] = session = new LaserPipeline.Session();
-
         var settings = output.LaserProcessing ?? LaserProcessingSettings.Default;
 
         // Frame mapping: in calibrated mode the incoming frame's actual extent is rescaled into
         // the aimed zone (the setup rect) - Stretch fills both axes, Fit preserves aspect. With
         // frame warp on, the frame lands on the four keystone corners instead (a homography, so
-        // it can be trapezed onto a skewed screen; an invalid corner set yields no frame, never the
-// unwarped full field). Before the pipeline, so the safety transforms
-        // clamp the mapped result. The input is the camera's live backing array; mapping writes
-        // into the session's reused buffer (a per-pump allocation here lands in the large-object
-        // heap at pump rate and turns into GC stalls across the rig).
+        // it can be trapezed onto a skewed screen), shaped by the same frame mapping mode; an
+        // invalid corner set yields no frame, never the unwarped full field. Before the pipeline,
+        // so the safety transforms clamp the mapped result. The input is the camera's live backing
+        // array; mapping writes into the session's reused buffer (a per-pump allocation here lands
+        // in the large-object heap at pump rate and turns into GC stalls across the rig).
         if (settings.Safety.FrameWarp)
-            input = LaserPipeline.WarpFrameIntoQuad(input, count, settings.Safety, session.GetMappedBuffer(count));
+            input = LaserPipeline.WarpFrameIntoQuad(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
         else if (settings.Safety.Calibrated)
             input = LaserPipeline.MapFrameIntoZone(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
 
         var pipelineStart = Stopwatch.GetTimestamp();
 
-        // The µs motion budgets (drawing speed, motion response, corner settle, transitions)
-        // convert to point counts at the bound plug's scan rate - the same resolution the scan
-        // readout uses. No plug bound: the shared 30 kpps default.
-        var scanRatePps = 30000;
-        var motionBinding = machine?.FindBinding(output.Id);
-        if (motionBinding is { IsLaser: true })
-        {
-            var motionPlug = machine!.FindLaserPlug(motionBinding.PlugId);
-            if (motionPlug != null)
-                scanRatePps = ResolvePlugScanRate(motionPlug);
-        }
-
+        var scanRatePps = ResolveOutputScanRate(output);
         var result = session.Apply(settings, input, count, out var frameCount, scanRatePps);
         if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
             result = session.AppendSafetyShapes(settings.Safety, result, frameCount, out frameCount);
         _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
         return new LaserFrame(result, frameCount, settings.Safety.Calibrated);
+    }
+
+    /// <summary>The µs motion budgets (drawing speed, motion response, corner settle, transitions)
+    /// convert to point counts at the bound plug's scan rate - the same resolution the scan
+    /// readout uses. No plug bound: the shared 30 kpps default.</summary>
+    private static int ResolveOutputScanRate(OutputDefinition output)
+    {
+        var machine = ActiveSetup.Machine;
+        var binding = machine?.FindBinding(output.Id);
+        if (binding is { IsLaser: true })
+        {
+            var plug = machine!.FindLaserPlug(binding.PlugId);
+            if (plug != null)
+                return ResolvePlugScanRate(plug);
+        }
+
+        return 30000;
     }
 
     /// <summary>A pump costlier than the capture budget skips the next editor frame, keeping the
