@@ -50,6 +50,11 @@ public static class LaserOptimizerTransforms
         /// Defaults to the classic 30 kpps when the caller doesn't resolve the rate.</summary>
         public int PointsPerSecond;
 
+        /// <summary>Extra lit samples fading the beam out at every shape's end (the "soft
+        /// close"): the mirrors decelerate through the tail instead of hard-stopping, and the
+        /// fading intensity keeps the parked beam from burning a bright dot. 0 = off.</summary>
+        public int SoftClosePoints;
+
         public static Config Default => new()
                                            {
                                                EnableOptimization = true,
@@ -135,14 +140,16 @@ public static class LaserOptimizerTransforms
         var transitionPoints = PointsFromUs(config.TransitionUs, pps, MaxTransitionPoints);
         var settlePoints = PointsFromUs(config.CornerSettleUs, pps, MaxCornerSettlePoints);
         var cornerAnchors = Math.Clamp(config.CornerAnchorCount + settlePoints, 1, MaxCornerAnchors);
+        var softClosePoints = Math.Clamp(config.SoftClosePoints, 0, MaxSoftClosePoints);
         var maxJumpDistance = float.IsFinite(config.MaxJumpDistance) && config.MaxJumpDistance > 0f
                                   ? config.MaxJumpDistance
                                   : Config.Default.MaxJumpDistance;
         var cornerAngleThreshold = float.IsFinite(config.CornerAngleThreshold)
-                                       ? config.CornerAngleThreshold
+                                       ? Math.Clamp(config.CornerAngleThreshold, 0f, 180f)
                                        : Config.Default.CornerAngleThreshold;
 
-        var resultSize = EstimateResultSize(count, blankingDelay + transitionPoints + motionResponsePoints, cornerAnchors);
+        var resultSize = EstimateResultSize(count, blankingDelay + transitionPoints + motionResponsePoints, cornerAnchors)
+                         + softClosePoints * 4; // headroom for the soft-close tails
         if (scratch.Output.Length < resultSize)
             scratch.Output = new LaserPoint[resultSize];
 
@@ -157,7 +164,62 @@ public static class LaserOptimizerTransforms
                                            cornerAngleThreshold, cornerAnchors, motionResponsePoints, transitionPoints, out outputCount);
         }
 
+        if (softClosePoints > 0)
+            ApplySoftCloseToOutput(scratch.Output, ref outputCount, softClosePoints, scratch);
+
         return scratch.Output;
+    }
+
+    /// <summary>Soft-close tail: at every shape exit (a lit sample followed by a blanked one)
+    /// the beam parks while its intensity ramps to zero over <paramref name="softClosePoints"/>
+    /// samples. The mirrors decelerate through the parked tail instead of hard-stopping, and the
+    /// fading keeps the park from burning a bright dot. A post-pass so both optimizer branches
+    /// and reordered tours get it uniformly.</summary>
+    private static void ApplySoftCloseToOutput(LaserPoint[] output, ref int outputCount, int softClosePoints, Scratch scratch)
+    {
+        var shapes = 0;
+        for (var i = 1; i < outputCount; i++)
+        {
+            if (output[i - 1].I > 0 && output[i].I <= 0)
+                shapes++;
+        }
+
+        if (shapes == 0)
+            return;
+
+        var needed = outputCount + shapes * softClosePoints;
+        if (scratch.Temp.Length < needed)
+            scratch.Temp = new LaserPoint[needed];
+
+        var temp = scratch.Temp;
+        var write = 0;
+        for (var i = 0; i < outputCount; i++)
+        {
+            if (write >= temp.Length)
+                break;
+
+            temp[write++] = output[i];
+
+            var isShapeExit = output[i].I > 0 && (i == outputCount - 1 || output[i + 1].I <= 0);
+            if (!isShapeExit || softClosePoints <= 0)
+                continue;
+
+            var last = output[i];
+            for (var d = 1; d <= softClosePoints && write < temp.Length; d++)
+            {
+                // Linear fade to black over the tail - the parked beam dims away instead of
+                // snapping off while the mirrors are still moving.
+                var fade = 1f - d / (float)(softClosePoints + 1);
+                temp[write++] = new LaserPoint(last.X, last.Y,
+                                               (int)(last.R * fade),
+                                               (int)(last.G * fade),
+                                               (int)(last.B * fade),
+                                               (int)(last.I * fade));
+            }
+        }
+
+        Array.Copy(temp, output, write);
+        outputCount = write;
     }
 
     /// <summary>µs converted to dwell points at the frame's scan rate: ceil(µs · PPS / 10⁶),
@@ -175,6 +237,7 @@ public static class LaserOptimizerTransforms
     private const int MaxTransitionPoints = 128;
     private const int MaxCornerSettlePoints = 64;
     private const int MaxCornerAnchors = 40;
+    private const int MaxSoftClosePoints = 64;
 
     private static LaserPoint[] CopyExact(LaserPoint[] buffer, int outputCount)
     {
@@ -834,7 +897,7 @@ public static class LaserOptimizerTransforms
         if (outputCount == 0)
             return;
 
-        if (!float.IsFinite(maxJumpDistance) || maxJumpDistance <= 0 || blankingDelayPoints <= 0)
+        if (!float.IsFinite(maxJumpDistance) || maxJumpDistance <= 0)
             return;
 
         // Cast to float before squaring: int dx*dx overflows for jumps beyond 46341 units and the
@@ -846,6 +909,17 @@ public static class LaserOptimizerTransforms
 
         if (distance < 0.5f)
             return;
+
+        // A real jump always draws at least ONE dark sample at the target: without it the beam
+        // travels lit and separate shapes chain into lines - a dot ring rendered as a connected
+        // circle was exactly this at a zero blanking delay. The delay knob scales the settle
+        // beyond that minimum, it never gates it.
+        if (blankingDelayPoints <= 0)
+        {
+            if (outputCount < output.Length)
+                output[outputCount++] = LaserPoint.CreateBlanked(toX, toY);
+            return;
+        }
 
         var blankCount = (int)MathF.Ceiling(distance / maxJumpDistance * blankingDelayPoints);
         blankCount = Math.Clamp(blankCount, 1, blankingDelayPoints);

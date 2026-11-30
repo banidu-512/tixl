@@ -398,7 +398,6 @@ public sealed class OutputDefinition
     public LaserProcessingSettings? LaserProcessing;
 
     /// <summary>
-    /// <summary>
     /// The physical laser projector this output is aimed at, from the shipped model database ("Kvant ATOM XR 30 2.0").
     /// The same thinking as the projector side's <see cref="ProjectorCamera.ModelName"/>: picking a model names the
     /// hardware and fills the bound laser plugs' device settings from its spec (scan rate, TTL), and the safety
@@ -406,6 +405,7 @@ public sealed class OutputDefinition
     /// </summary>
     public string LaserModelName = string.Empty;
 
+    /// <summary>
     /// How the incoming laser frame lands in the aimed zone (the setup rect): <see cref="LaserFrameMappingMode.Fit"/>
     /// rescales the frame's actual extent into the rect with its aspect preserved, <see cref="LaserFrameMappingMode.Stretch"/>
     /// fills both axes (may distort), Off streams the frame as the scanner field itself.
@@ -484,9 +484,11 @@ public sealed class OutputDefinition
         writer.WriteInt2("CanvasResolution", CanvasResolution);
         writer.WriteValue("Send", IsSending);
         if (Kind == Kinds.Laser)
+        {
             writer.WriteValue("FrameMapping", (int)FrameMapping);
             if (!string.IsNullOrEmpty(LaserModelName))
                 writer.WriteString("LaserModel", LaserModelName);
+        }
 
         if (!string.IsNullOrEmpty(MachineName))
             writer.WriteString("Machine", MachineName);

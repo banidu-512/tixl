@@ -206,7 +206,7 @@ public static class OutputCompositor
         deviceContext.GeometryShader.Set(null);
         deviceContext.PixelShader.Set(ps);
         deviceContext.PixelShader.SetSampler(0, LinearSampler);
-        deviceContext.Rasterizer.State = CullNoneRasterizerState;
+        deviceContext.Rasterizer.State = DefaultRenderingStates.CullNoneRasterizerState;
         deviceContext.OutputMerger.DepthStencilState = DefaultRenderingStates.DisabledDepthStencilState;
 
         // The shader writes premultiplied colour, so every blend mode is a fixed blend state.
@@ -366,7 +366,7 @@ public static class OutputCompositor
         deviceContext.GeometryShader.Set(null);
         deviceContext.PixelShader.Set(_pixelShaderResource!.Value);
         deviceContext.PixelShader.SetSampler(0, LinearSampler);
-        deviceContext.Rasterizer.State = CullNoneRasterizerState;
+        deviceContext.Rasterizer.State = DefaultRenderingStates.CullNoneRasterizerState;
         deviceContext.OutputMerger.BlendState = GetBlendState(LayerBlendModes.Normal);
         deviceContext.OutputMerger.DepthStencilState = DefaultRenderingStates.DisabledDepthStencilState;
 
@@ -536,25 +536,6 @@ public static class OutputCompositor
         }
     }
 
-    // Corner-pinned quads can be mirrored or crossed, which flips the winding.
-    private static RasterizerState CullNoneRasterizerState
-    {
-        get
-        {
-            if (_cullNoneRasterizerState == null || _cullNoneRasterizerState.IsDisposed)
-            {
-                _cullNoneRasterizerState = new RasterizerState(ResourceManager.Device,
-                                                               new RasterizerStateDescription
-                                                                   {
-                                                                       FillMode = FillMode.Solid,
-                                                                       CullMode = CullMode.None,
-                                                                       IsDepthClipEnabled = true,
-                                                                   });
-            }
-
-            return _cullNoneRasterizerState;
-        }
-    }
 
     private sealed class Target : IDisposable
     {
@@ -660,5 +641,4 @@ public static class OutputCompositor
     private static ShaderParams _shaderParams;
     private static Buffer? _paramBuffer;
     private static SamplerState? _linearSampler;
-    private static RasterizerState? _cullNoneRasterizerState;
 }

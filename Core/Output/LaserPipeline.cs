@@ -55,6 +55,24 @@ public static class LaserPipeline
             return _mapped;
         }
 
+        /// <summary>Corner-dwelling and blanking conditioning only - no path reordering, no
+        /// safety stage. The test screen bypasses the full pipeline (it must draw regardless of
+        /// the Calibrated gate), but its corners still need dwell points to survive the scanner's
+        /// inertia: at test-frame sizes the replay runs past 90 fps and an undwelled corner
+        /// overshoots into a gap. The returned array is session-owned like Apply's.</summary>
+        public LaserPoint[] Condition(LaserProcessingSettings settings, LaserPoint[] input, int count, int scanRatePps, out int frameCount)
+        {
+            var config = settings.Optimizer.ToConfig(settings.Motion, scanRatePps);
+            // The square's tour is already short - reordering it could only tie the glyph's
+            // jump into the border. Dwelling and blank travel are what the corners need.
+            config.EnableOptimization = false;
+            // A small blanking floor: the test screen is static, so the content reason for a 0
+            // delay (dashing fast wireframes) does not apply - without any delay the shutter's
+            // slow turn-off smears the start of every blank jump as a lit streak.
+            config.BlankingDelayPoints = Math.Max(config.BlankingDelayPoints, 3);
+            return LaserOptimizerTransforms.ApplyIntoBuffer(input, count, config, _optimizerScratch, out frameCount);
+        }
+
         /// <summary>
         /// Appends the safety-shape outlines (safe zone + masks, see <see cref="BuildSafetyShapes"/>)
         /// to a calibrated frame: content first into one session-owned buffer, so a stream that
@@ -92,7 +110,7 @@ public static class LaserPipeline
                                                {
                                                    LastRun.NoSettings => "No laser processing settings",
                                                    LastRun.SetupQuad => "Safety setup (frame corners): drag the 4 corners in the frame preview"
-                                                                        + " - switch Calibrated on for content",
+                                                                        + " (or set them numerically) - switch Calibrated on for content",
                                                    LastRun.SetupRectangle => _lastSettings?.Safety.DescribeSetup() ?? string.Empty,
                                                    LastRun.NoInput => "No input points",
                                                    _ => _lastStats.Describe(_resultWritten),
@@ -297,15 +315,21 @@ public static class LaserPipeline
     }
 
     /// <summary>
-    /// Maps the camera frame onto the frame-warp quad with a homography (keystone): the frame's
-    /// full field quad lands on the four corners, so straight lines stay straight while the
-    /// picture can be trapezed onto a skewed screen. Runs instead of <see cref="MapFrameIntoZone"/>;
-    /// the safety transforms still clamp the result afterwards. Returns a new array - the input is
-    /// the camera's live backing list and must not be mutated. A degenerate corner set (repeated or
-    /// collinear corners, a bow-tie) returns null: the frame goes dark. Falling back to the unwarped
-    /// frame would throw the content across the whole field while the user meant a small screen.
+    /// Maps the camera frame onto the frame-warp quad with a homography (keystone): straight lines
+    /// stay straight while the picture can be trapezed onto a skewed screen. Runs instead of
+    /// <see cref="MapFrameIntoZone"/>, shaped by the same frame mapping mode: Stretch (and Off)
+    /// fills the quad and may distort; Fit shows the largest picture of the frame's own aspect
+    /// inside the quad's bounds, with the quad's keystone skew applied (letterboxed inside it);
+    /// Crop zooms so the quad is filled and blanks what falls outside the frame slice that maps
+    /// onto it. The safety transforms still clamp the result afterwards. Returns a new array - the
+    /// input is the camera's live backing list and must not be mutated. A degenerate corner set
+    /// (repeated or collinear corners, a bow-tie) returns null: the frame goes dark. Falling back
+    /// to the unwarped frame would throw the content across the whole field while the user meant a
+    /// small screen.
     /// </summary>
-    public static LaserPoint[]? WarpFrameIntoQuad(LaserPoint[]? input, int count, LaserProcessingSettings.SafetySettings safety, LaserPoint[]? destination = null)
+    public static LaserPoint[]? WarpFrameIntoQuad(LaserPoint[]? input, int count, LaserProcessingSettings.SafetySettings safety,
+                                                  LaserFrameMappingMode mode = LaserFrameMappingMode.Off,
+                                                  LaserPoint[]? destination = null)
     {
         if (input == null || count <= 0)
             return input;
@@ -315,13 +339,80 @@ public static class LaserPipeline
             return input;
 
         const float field = 32767f;
-        Span<Vector2> source =
+        var destinationQuad = WarpQuadFromSafety(safety);
+
+        // The quad's bounds drive the Fit and Crop modes: the largest aspect-true picture inside
+        // them (Fit) and the frame slice that fills them (Crop).
+        var boundsMinX = destinationQuad[0].X;
+        var boundsMaxX = boundsMinX;
+        var boundsMinY = destinationQuad[0].Y;
+        var boundsMaxY = boundsMinY;
+        for (var i = 1; i < 4; i++)
+        {
+            boundsMinX = MathF.Min(boundsMinX, destinationQuad[i].X);
+            boundsMaxX = MathF.Max(boundsMaxX, destinationQuad[i].X);
+            boundsMinY = MathF.Min(boundsMinY, destinationQuad[i].Y);
+            boundsMaxY = MathF.Max(boundsMaxY, destinationQuad[i].Y);
+        }
+
+        var boundsHalfW = (boundsMaxX - boundsMinX) * 0.5f;
+        var boundsHalfH = (boundsMaxY - boundsMinY) * 0.5f;
+        var boundsCenter = new Vector2((boundsMinX + boundsMaxX) * 0.5f, (boundsMinY + boundsMaxY) * 0.5f);
+        if (MathF.Max(boundsHalfW, boundsHalfH) <= 0f)
+            return null;
+
+        Vector2[] source =
         [
             new Vector2(-field, field), new Vector2(field, field),
             new Vector2(field, -field), new Vector2(-field, -field),
         ];
 
-        var destinationQuad = WarpQuadFromSafety(safety);
+        // Crop maps a slice of the frame instead of the whole field, and blanks what falls outside
+        // it - the overflow the quad's fill would cut.
+        var sliceHalfX = field;
+        var sliceHalfY = field;
+        var blankOutsideSlice = false;
+        switch (mode)
+        {
+            case LaserFrameMappingMode.Fit:
+            {
+                // The bounds' inscribed square (the frame's own aspect) plus each corner's keystone
+                // offset from the bounds: the picture keeps its aspect and the quad's skew, and
+                // stays inside the quad - letterboxed where the bounds are longer than the square.
+                var half = MathF.Min(boundsHalfW, boundsHalfH);
+                ReadOnlySpan<float> cornerSignX = [-1f, 1f, 1f, -1f];
+                ReadOnlySpan<float> cornerSignY = [1f, 1f, -1f, -1f];
+                var fitQuad = new Vector2[4];
+                for (var i = 0; i < 4; i++)
+                {
+                    var boundsCorner = new Vector2(boundsCenter.X + cornerSignX[i] * boundsHalfW,
+                                                   boundsCenter.Y + cornerSignY[i] * boundsHalfH);
+                    var squareCorner = new Vector2(boundsCenter.X + cornerSignX[i] * half,
+                                                   boundsCenter.Y + cornerSignY[i] * half);
+                    fitQuad[i] = squareCorner + destinationQuad[i] - boundsCorner;
+                }
+
+                destinationQuad = fitQuad;
+                break;
+            }
+
+            case LaserFrameMappingMode.Crop:
+            {
+                // The central frame slice whose aspect matches the quad's bounds, mapped to fill
+                // the whole quad.
+                var spanHalf = MathF.Max(boundsHalfW, boundsHalfH);
+                sliceHalfX = field * boundsHalfW / spanHalf;
+                sliceHalfY = field * boundsHalfH / spanHalf;
+                source =
+                [
+                    new Vector2(-sliceHalfX, sliceHalfY), new Vector2(sliceHalfX, sliceHalfY),
+                    new Vector2(sliceHalfX, -sliceHalfY), new Vector2(-sliceHalfX, -sliceHalfY),
+                ];
+                blankOutsideSlice = true;
+                break;
+            }
+        }
+
         if (!IsSimpleQuad(destinationQuad))
             return null;
 
@@ -335,6 +426,15 @@ public static class LaserPipeline
             var warped = warp.TransformPoint(new Vector2(p.X, p.Y));
             var x = Math.Clamp((int)MathF.Round(warped.X), -32767, 32767);
             var y = Math.Clamp((int)MathF.Round(warped.Y), -32767, 32767);
+
+            // Points beyond the Crop slice would land outside the quad: blank them rather than
+            // letting the overflow bleed past the aimed picture area.
+            if (blankOutsideSlice && (MathF.Abs(p.X) > sliceHalfX || MathF.Abs(p.Y) > sliceHalfY))
+            {
+                mapped[i] = LaserPoint.CreateBlanked(x, y);
+                continue;
+            }
+
             mapped[i] = new LaserPoint(x, y, p.R, p.G, p.B, p.I);
         }
 
@@ -431,14 +531,19 @@ public static class LaserPipeline
 
     /// <summary>
     /// Manually parameterized alignment rectangle (green). The user starts with a tiny square at
-    /// center and extends width/height step by step — no auto animation. Lifted 1:1 from the
-    /// The setup pipeline emits the same frames the safety transform stage produces.
+    /// center and extends width/height step by step — no auto animation. One continuous lit
+    /// stroke: the four sides wrap lit-to-lit, so the shutter never opens a gap at a corner.
     /// </summary>
     public static LaserPoint[] BuildSetupRectangle(int cx, int cy, int halfW, int halfH)
     {
         const int steps = 40;          // samples per side
-        const int cornerDwell = 3;     // extra lit points per corner
-        var pts = new LaserPoint[4 * (2 + cornerDwell + steps) + 8];
+        // 8 dwell points per corner: the scanner's mirrors arrive fast at the 90-degree
+        // reversal and overshoot past it (a faint tail on the wall) - the first samples are
+        // spent while the beam is still swinging back, so fewer left a visible gap in the
+        // corner. 8 gives the mirrors ~0.27 ms at 30 kpps to settle before the edge starts.
+        const int cornerDwell = 8;
+        // Per side: cornerDwell dwell + (steps - 1) edge samples, lit-to-lit around the loop.
+        var pts = new LaserPoint[4 * (cornerDwell + steps - 1)];
 
         Span<(int X, int Y)> corners = stackalloc (int X, int Y)[4]
         {
@@ -451,9 +556,11 @@ public static class LaserPipeline
         {
             var a = corners[side];
             var b = corners[(side + 1) % 4];
-            pts[n++] = LaserPoint.CreateBlanked(a.X, a.Y);
-            pts[n++] = new LaserPoint(a.X, a.Y, 0, 65535, 0);
-            pts[n++] = new LaserPoint(a.X, a.Y, 0, 65535, 0);
+            // No blank at the corner: the previous side's last lit sample already sits exactly
+            // here, so a blank would only kill the beam for a sample and punch a gap into every
+            // corner. The rectangle is one continuous lit stroke.
+            for (var d = 0; d < cornerDwell; d++)
+                pts[n++] = new LaserPoint(a.X, a.Y, 0, 65535, 0);
             for (var s2 = 1; s2 < steps; s2++)
             {
                 var f = (float)s2 / steps;
@@ -463,9 +570,6 @@ public static class LaserPipeline
             }
         }
 
-        pts[n++] = LaserPoint.CreateBlanked(corners[0].X, corners[0].Y);
-        pts[n++] = LaserPoint.CreateBlanked(0, 0);
-        Array.Resize(ref pts, n);
         return pts;
     }
 
@@ -507,7 +611,8 @@ public static class LaserPipeline
 
     /// <summary>
     /// The alignment shape as a four-corner quad (green) — the frame-warp targets. Same scanning
-    /// pattern as <see cref="BuildSetupRectangle"/>: blanked approach, corner dwell, sampled sides.
+    /// pattern as <see cref="BuildSetupRectangle"/>: corner dwell, sampled sides, one continuous
+    /// lit stroke around the loop.
     /// </summary>
     public static LaserPoint[] BuildSetupQuad(Vector2[] cornersField)
     {
@@ -515,8 +620,13 @@ public static class LaserPipeline
             return [];
 
         const int steps = 40;          // samples per side
-        const int cornerDwell = 3;     // extra lit points per corner
-        var pts = new LaserPoint[4 * (2 + cornerDwell + steps) + 8];
+        // 8 dwell points per corner: the scanner's mirrors arrive fast at the 90-degree
+        // reversal and overshoot past it (a faint tail on the wall) - the first samples are
+        // spent while the beam is still swinging back, so fewer left a visible gap in the
+        // corner. 8 gives the mirrors ~0.27 ms at 30 kpps to settle before the edge starts.
+        const int cornerDwell = 8;
+        // Same sizing as the rectangle: cornerDwell dwell + (steps - 1) edge samples per side.
+        var pts = new LaserPoint[4 * (cornerDwell + steps - 1)];
 
         var n = 0;
         for (var side = 0; side < 4; side++)
@@ -526,8 +636,8 @@ public static class LaserPipeline
             var ax = Math.Clamp((int)a.X, -32767, 32767);
             var ay = Math.Clamp((int)a.Y, -32767, 32767);
 
-            pts[n++] = LaserPoint.CreateBlanked(ax, ay);
-            pts[n++] = new LaserPoint(ax, ay, 0, 65535, 0);
+            // Like the rectangle: no corner blank - the previous side already ends lit exactly
+            // here, and a blank would punch a gap into the corner.
             for (var d = 0; d < cornerDwell; d++)
                 pts[n++] = new LaserPoint(ax, ay, 0, 65535, 0);
 
@@ -540,9 +650,6 @@ public static class LaserPipeline
             }
         }
 
-        pts[n++] = LaserPoint.CreateBlanked((int)cornersField[0].X, (int)cornersField[0].Y);
-        pts[n++] = LaserPoint.CreateBlanked(0, 0);
-        Array.Resize(ref pts, n);
         return pts;
     }
 }

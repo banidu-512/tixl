@@ -40,9 +40,41 @@ public static class LaserTestFrame
         points.AddRange(rect);
 
         if (!string.IsNullOrWhiteSpace(name))
+        {
             AppendText(points, name.Trim().ToUpperInvariant(), cx, cy, halfHeight);
 
+            // Close the frame loop with blanked travel back to the rectangle's first corner: the
+            // DAC wraps the buffer seamlessly, so the last lit sample would otherwise hand the
+            // shutter a single sample to turn off across a full-field diagonal.
+            if (rect.Length > 0 && points.Count > 0)
+            {
+                var last = points[^1];
+                AppendBlankTravel(points, rect[0].X, rect[0].Y, 800f);
+                points.Add(LaserPoint.CreateBlanked(rect[0].X, rect[0].Y));
+            }
+        }
+
         return points.ToArray();
+    }
+
+    /// <summary>Appends blanked travel points from the last emitted point towards the given target,
+    /// one per ~step units: a galvo needs real travel time and the shutter needs samples to switch
+    /// off, or the jump smears lit across the wall.</summary>
+    private static void AppendBlankTravel(List<LaserPoint> points, float toX, float toY, float step)
+    {
+        if (points.Count == 0)
+            return;
+
+        var last = points[^1];
+        var dx = toX - last.X;
+        var dy = toY - last.Y;
+        var length = MathF.Sqrt(dx * dx + dy * dy);
+        var samples = Math.Min(48, Math.Max(1, (int)MathF.Ceiling(length / MathF.Max(1f, step))));
+        for (var s = 1; s <= samples; s++)
+        {
+            var t = s / (float)samples;
+            points.Add(LaserPoint.CreateBlanked((int)MathF.Round(last.X + dx * t), (int)MathF.Round(last.Y + dy * t)));
+        }
     }
 
     /// <summary>Builds a calibration pattern inside the setup rectangle. Each variant targets one
@@ -274,10 +306,17 @@ public static class LaserTestFrame
                 continue;
 
             // Blanked approach to the stroke start, then lit samples along the whole polyline -
-            // corners stay lit (the optimizer adds dwell), only the travel in is dark.
-            var px = originX + stroke[0] * letterHeight;
-            var py = baselineY + stroke[1] * letterHeight;
-            points.Add(LaserPoint.CreateBlanked((int)px, (int)py));
+            // corners stay lit (the optimizer adds dwell), only the travel in is dark. The travel
+            // is distance-scaled: one blank point per ~step units, because a galvo and its shutter
+            // cannot blank a long jump inside a single sample (the beam would smear the travel
+            // across the wall). Two blank settles at the arrival kill the overshoot bloom.
+            var startX = originX + stroke[0] * letterHeight;
+            var startY = baselineY + stroke[1] * letterHeight;
+            AppendBlankTravel(points, startX, startY, step);
+            points.Add(LaserPoint.CreateBlanked((int)startX, (int)startY));
+            points.Add(LaserPoint.CreateBlanked((int)startX, (int)startY));
+            var px = startX;
+            var py = startY;
             points.Add(new LaserPoint((int)px, (int)py, 0, 65535, 0));
 
             for (var i = 2; i + 1 < stroke.Length; i += 2)

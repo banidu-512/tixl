@@ -33,6 +33,7 @@ public sealed class LaserProcessingSettings
         writer.WriteValue("BlankingDelayPoints", Optimizer.BlankingDelayPoints);
         writer.WriteValue("CornerAngleThreshold", Optimizer.CornerAngleThreshold);
         writer.WriteValue("CornerAnchorCount", Optimizer.CornerAnchorCount);
+        writer.WriteValue("SoftClosePoints", Optimizer.SoftClosePoints);
         writer.WriteEndObject();
 
         writer.WritePropertyName("Motion");
@@ -125,13 +126,16 @@ public sealed class LaserProcessingSettings
         var optimizer = token["Optimizer"];
         if (optimizer != null)
         {
+            // Clamped on read, so a hand-edited or stray-dragged file heals on load instead of
+            // streaming a broken frame.
             settings.Optimizer = new OptimizerSettings
                                      {
                                          EnableOptimization = optimizer.ReadValueSafe("EnableOptimization", true),
-                                         MaxJumpDistance = optimizer.ReadValueSafe("MaxJumpDistance", 5000f),
-                                         BlankingDelayPoints = optimizer.ReadValueSafe("BlankingDelayPoints", 5),
-                                         CornerAngleThreshold = optimizer.ReadValueSafe("CornerAngleThreshold", 30f),
-                                         CornerAnchorCount = optimizer.ReadValueSafe("CornerAnchorCount", 3),
+                                         MaxJumpDistance = Math.Max(0f, optimizer.ReadValueSafe("MaxJumpDistance", 5000f)),
+                                         BlankingDelayPoints = Math.Clamp(optimizer.ReadValueSafe("BlankingDelayPoints", 5), 0, 100),
+                                         CornerAngleThreshold = Math.Clamp(optimizer.ReadValueSafe("CornerAngleThreshold", 30f), 0f, 180f),
+                                         CornerAnchorCount = Math.Clamp(optimizer.ReadValueSafe("CornerAnchorCount", 3), 0, 40),
+                                         SoftClosePoints = Math.Clamp(optimizer.ReadValueSafe("SoftClosePoints", 0), 0, 64),
                                      };
         }
 
@@ -232,6 +236,7 @@ public sealed class LaserProcessingSettings
         public int BlankingDelayPoints = 5;
         public float CornerAngleThreshold = 30f;
         public int CornerAnchorCount = 3;
+        public int SoftClosePoints;
 
         public LaserOptimizerTransforms.Config ToConfig() => ToConfig(null, 0);
 
@@ -243,8 +248,11 @@ public sealed class LaserProcessingSettings
                                                                                                          EnableOptimization = EnableOptimization,
                                                                                                          MaxJumpDistance = MaxJumpDistance,
                                                                                                          BlankingDelayPoints = BlankingDelayPoints,
-                                                                                                         CornerAngleThreshold = CornerAngleThreshold,
-                                                                                                         CornerAnchorCount = CornerAnchorCount,
+                                                                                                         // Angles past 180° turn every edge into a "corner": a stray drag once
+                                                                                                         // saved 740° and anchored every point, blowing the frame up x10.
+                                                                                                         CornerAngleThreshold = Math.Clamp(CornerAngleThreshold, 0f, 180f),
+                                                                                                         CornerAnchorCount = Math.Clamp(CornerAnchorCount, 0, 40),
+                                                                                                         SoftClosePoints = Math.Clamp(SoftClosePoints, 0, 64),
                                                                                                          MotionResponseUs = motion?.MotionResponseUs ?? 0f,
                                                                                                          CornerSettleUs = motion?.CornerSettleUs ?? 0f,
                                                                                                          TransitionUs = motion?.TransitionUs ?? 0f,
