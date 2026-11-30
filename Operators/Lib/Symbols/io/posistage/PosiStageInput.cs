@@ -164,6 +164,15 @@ namespace Lib.io.posistage
                         if (!_runListener) break;
                         if (_printToLog) Log.Warning($"Socket exception: {ex.Message}", this);
                     }
+                    catch (Exception e)
+                    {
+                        // A truncated or non-PSN datagram used to escape the parse (the field
+                        // lengths are self-declared) and kill the listener thread for good — one
+                        // stray sender on the multicast group silenced PSN input until the op
+                        // was toggled. Drop the packet, keep listening.
+                        if (!_runListener) break;
+                        if (_printToLog) Log.Debug($"PSN Input: dropped a malformed packet: {e.Message}");
+                    }
                 }
             }
             catch (Exception e)
