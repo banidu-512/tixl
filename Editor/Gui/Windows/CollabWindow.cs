@@ -33,7 +33,7 @@ internal sealed class CollabWindow : Window
 
     internal override IReadOnlyList<Window> GetInstances() => [this];
 
-    /// <summary>The window's areas: chat, party matching, party management, remote and boygroup.</summary>
+    /// <summary>The window's areas: the collaboration tabs (chat, party matching, party management, remote, setup), plus boygrouping and failover, which work without collaboration on.</summary>
     private enum Tab
     {
         Chat,
@@ -83,23 +83,19 @@ internal sealed class CollabWindow : Window
         var collab = CollabManager.Instance;
         UpdateRemoteJoin();
         DrainRemoteUiActions();
-        if (!collab.IsEnabled)
-        {
-            PanelLayout.BeginSection("Collaboration is off",
-                                     "This window hosts parties, lists open sessions and carries the session chat. Turn collaboration on to use it.");
-            if (ImGui.Button("Open Networking Settings"))
-            {
-                var settings = WindowManager.SettingsWindow;
-                settings.Config.Visible = true;
-                settings.TrySelectCategory("Networking");
-            }
 
-            PanelLayout.EndSection();
-            return;
-        }
-
+        // The tab line always shows: boygrouping and failover are independent of collaboration, and
+        // starting either one turns collaboration off by design - gating the whole window on it made
+        // those tabs disappear the moment they were used.
         DrawTabLine();
         PanelLayout.Space(PanelLayout.SpaceS);
+
+        var isCollabTab = _selectedTab is Tab.Chat or Tab.PartyMatching or Tab.PartyManagement or Tab.Remote or Tab.Setup;
+        if (isCollabTab && !collab.IsEnabled)
+        {
+            DrawCollabOffSection();
+            return;
+        }
 
         switch (_selectedTab)
         {
@@ -131,6 +127,30 @@ internal sealed class CollabWindow : Window
                 DrawSetupTab(collab);
                 break;
         }
+    }
+
+    /** Stands in for the collab tabs while collaboration is off; the one place that turns it on. */
+    private static void DrawCollabOffSection()
+    {
+        PanelLayout.BeginSection("Collaboration is off",
+                                 "This window hosts parties, lists open sessions and carries the session chat. Turn collaboration on to use it. Boygrouping and failover keep their own tabs and do not need it.");
+        if (CustomComponents.DrawCtaButton("Turn Collaboration On", Icon.None, UiColors.ForegroundFull, UiColors.StatusActivated,
+                                           Color.Transparent))
+        {
+            ShowControlMode.Activate(ShowControlMode.Collab);
+        }
+
+        CustomComponents.TooltipForLastItem("Enables collaboration and stops boygrouping or failover if either runs - a machine is only ever in one mode.");
+
+        ImGui.SameLine();
+        if (ImGui.Button("Open Networking Settings"))
+        {
+            var settings = WindowManager.SettingsWindow;
+            settings.Config.Visible = true;
+            settings.TrySelectCategory("Networking");
+        }
+
+        PanelLayout.EndSection();
     }
 
     /** The two host-form choices drawn as segmented pills instead of radio rows. */
