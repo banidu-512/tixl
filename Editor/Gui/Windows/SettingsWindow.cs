@@ -254,6 +254,15 @@ internal sealed partial class SettingsWindow : Window
                                                       "Short messages in the menu bar that tell what a keyboard shortcut did, and tips about related shortcuts.",
                                                       UserSettings.Defaults.Toasts.Enabled);
 
+                    changed |= FormInputs.AddCheckBox("Ask for confirmation before closing",
+                                                      ref UserSettings.Config.ConfirmExitBeforeClosing,
+                                                      """
+                                                      Ask before quitting, with the choice to save first. Turn this off to close the editor
+                                                      directly - useful for scripted sessions or when the exit dialog gets in the way.
+                                                      Changes not auto-saved yet are dropped in that case.
+                                                      """,
+                                                      UserSettings.Defaults.ConfirmExitBeforeClosing);
+
                     changed |= FormInputs.AddCheckBox("Show missing symbols warning at startup",
                                                       ref UserSettings.Config.ShowMissingSymbolsWarningOnStartup,
                                                       """

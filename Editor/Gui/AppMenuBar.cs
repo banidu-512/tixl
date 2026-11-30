@@ -24,6 +24,7 @@ using T3.Editor.Gui.Windows.Analyze;
 using T3.Editor.Gui.Windows.Layouts;
 using T3.Editor.Gui.Windows.RenderExport;
 using T3.Editor.Skills.Ui;
+using T3.Editor.SystemUi;
 using T3.Editor.UiModel;
 using T3.Editor.UiModel.Commands;
 using T3.Editor.UiModel.Exporting;
@@ -428,7 +429,10 @@ internal static class AppMenuBar
 
             if (MenuItem("Exit", UserActions.Exit.ListShortcuts(), isEnabled: !T3Ui.IsCurrentlySaving))
             {
-                T3Ui.ExitDialog.ShowNextFrame();
+                if (UserSettings.Config.ConfirmExitBeforeClosing)
+                    T3Ui.ExitDialog.ShowNextFrame();
+                else
+                    EditorUi.Instance.ExitApplication();
             }
 
             if (ImGui.IsItemHovered() && T3Ui.IsCurrentlySaving)

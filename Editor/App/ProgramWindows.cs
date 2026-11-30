@@ -329,6 +329,9 @@ internal static unsafe class ProgramWindows
 #if DEBUG
         return true;
 #else
+        if (!UserSettings.Config.ConfirmExitBeforeClosing)
+            return true;
+
         T3Ui.ExitDialog.ShowNextFrame();
         return false;
 #endif

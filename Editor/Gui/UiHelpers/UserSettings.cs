@@ -306,6 +306,11 @@ public sealed class UserSettings : Settings<UserSettings.ConfigData>
         public bool EnableAutoBackup = true;
         public bool MinimalBackup = true;
 
+        /// <summary>Ask before quitting (Settings → Interface). Off closes the window directly, so a
+        /// headless or automated session can end without a modal dialog; unsaved changes made since
+        /// the last auto-save are lost then.</summary>
+        public bool ConfirmExitBeforeClosing = true;
+
         /// <summary>The shared network adapter of setups configured before the per-service selectors;
         /// migrated into the per-service fields on load and kept only so older files load cleanly.</summary>
         public string NetworkInterface = "";
