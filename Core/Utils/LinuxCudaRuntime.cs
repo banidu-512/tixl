@@ -126,11 +126,7 @@ public static class LinuxCudaRuntime
                     continue;
                 }
 
-                if (NativeLibrary.TryLoad(path, out var handle))
-                {
-                    LoadedHandles.Add(handle);
-                }
-                else if (TensorRtRequiredLibraries.Contains(library))
+                if (!TryLoadOrGlobal(path) && TensorRtRequiredLibraries.Contains(library))
                 {
                     missing.Add(library);
                 }
