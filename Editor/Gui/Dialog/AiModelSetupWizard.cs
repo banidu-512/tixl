@@ -52,10 +52,10 @@ internal sealed class AiModelSetupWizard : ModalDialog
     /// </summary>
     internal void ShowOnFirstStartIfNeeded()
     {
-        if (AiModelSettings.Config.SetupWizardOffered)
+        if (AiModelSettings.Current.SetupWizardOffered)
             return;
 
-        AiModelSettings.Config.SetupWizardOffered = true;
+        AiModelSettings.Current.SetupWizardOffered = true;
         AiModelSettings.Save();
 
         foreach (var entry in AiModelCatalog.Entries)
@@ -305,7 +305,7 @@ internal sealed class AiModelSetupWizard : ModalDialog
         ImGui.PopFont();
 
         FormInputs.SetIndentToParameters();
-        var previous = AiModelSettings.Config.ModelsDirectory;
+        var previous = AiModelSettings.Current.ModelsDirectory;
         var storeFolder = previous;
         if (FormInputs.AddFilePicker("Store folder",
                                      ref storeFolder,
@@ -315,7 +315,7 @@ internal sealed class AiModelSetupWizard : ModalDialog
                                      FileOperations.FilePickerTypes.Folder)
             && !string.Equals(previous, storeFolder, StringComparison.Ordinal))
         {
-            AiModelSettings.Config.ModelsDirectory = storeFolder ?? string.Empty;
+            AiModelSettings.Current.ModelsDirectory = storeFolder ?? string.Empty;
             AiModelSettings.Save();
             RefreshFreeSpace();
         }

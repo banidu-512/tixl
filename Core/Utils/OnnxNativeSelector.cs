@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
@@ -105,7 +105,7 @@ public static class OnnxNativeSelector
 
         // A user-configured DirectML.dll (AI settings) wins over the one beside the build,
         // which is itself preferred over a (possibly older) system DirectML.dll
-        var configured = T3.Core.Settings.AiModelSettings.Config.DirectMlDirectory;
+        var configured = T3.Core.Settings.AiModelSettings.Current.DirectMlDirectory;
         var directMl = !string.IsNullOrEmpty(configured) ? Path.Combine(configured, "DirectML.dll")
                                                          : Path.Combine(folder, "DirectML.dll");
         if (File.Exists(directMl))

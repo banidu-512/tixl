@@ -142,7 +142,7 @@ internal static class AiSetupChecker
 
     private static bool IsDirectMlShipped()
     {
-        var configured = AiModelSettings.Config.DirectMlDirectory;
+        var configured = AiModelSettings.Current.DirectMlDirectory;
         if (!string.IsNullOrEmpty(configured) && File.Exists(Path.Combine(configured, "DirectML.dll")))
             return true;
 

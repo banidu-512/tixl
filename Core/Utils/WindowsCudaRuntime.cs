@@ -199,7 +199,7 @@ public static class WindowsCudaRuntime
         }
 
         var assemblyDir = Path.GetDirectoryName(typeof(WindowsCudaRuntime).Assembly.Location);
-        Add(T3.Core.Settings.AiModelSettings.Config.CudaRuntimeDirectory); // the user's choice wins over everything else
+        Add(T3.Core.Settings.AiModelSettings.Current.CudaRuntimeDirectory); // the user's choice wins over everything else
         Add(Path.Combine(AppContext.BaseDirectory, "CudaRuntime"));
         if (!string.IsNullOrEmpty(assemblyDir))
             Add(Path.Combine(assemblyDir, "CudaRuntime"));
@@ -248,7 +248,7 @@ public static class WindowsCudaRuntime
                 dirs.Add(dir);
         }
 
-        var configuredTensorRtDir = T3.Core.Settings.AiModelSettings.Config.TensorRtDirectory;
+        var configuredTensorRtDir = T3.Core.Settings.AiModelSettings.Current.TensorRtDirectory;
         if (!string.IsNullOrEmpty(configuredTensorRtDir))
         {
             Add(configuredTensorRtDir);

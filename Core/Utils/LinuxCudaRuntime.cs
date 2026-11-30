@@ -156,7 +156,7 @@ public static class LinuxCudaRuntime
                 dirs.Add(dir);
         }
 
-        var configuredTensorRtDir = T3.Core.Settings.AiModelSettings.Config.TensorRtDirectory;
+        var configuredTensorRtDir = T3.Core.Settings.AiModelSettings.Current.TensorRtDirectory;
         if (!string.IsNullOrEmpty(configuredTensorRtDir))
         {
             Add(configuredTensorRtDir);
@@ -195,20 +195,54 @@ public static class LinuxCudaRuntime
 
     private static bool TryLoad(string library, List<string> searchDirs)
     {
-        if (NativeLibrary.TryLoad(library, out var handle))
+        if (TryLoadOrGlobal(library))
+            return true;
+
+        foreach (var dir in searchDirs)
+        {
+            var path = Path.Combine(dir, library);
+            if (File.Exists(path) && TryLoadOrGlobal(path))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Loads a library RTLD_GLOBAL first, so libraries that are opened later can resolve its
+    /// sonames. ONNX Runtime's provider opens libnvinfer.so.10 by name when it is appended, and a
+    /// RTLD_LOCAL preload (what NativeLibrary.TryLoad does) is invisible to that lookup - which is why
+    /// a TensorRT install outside the loader's default paths used to work only with LD_LIBRARY_PATH
+    /// set before the process started.</summary>
+    private static bool TryLoadOrGlobal(string nameOrPath)
+    {
+        if (TryDlOpenGlobal(nameOrPath))
+            return true;
+
+        if (NativeLibrary.TryLoad(nameOrPath, out var handle))
         {
             LoadedHandles.Add(handle);
             return true;
         }
 
-        foreach (var dir in searchDirs)
+        return false;
+    }
+
+    [DllImport("libdl.so.2", EntryPoint = "dlopen")]
+    private static extern IntPtr DlOpen(string fileName, int flags);
+
+    private const int RtldNow = 0x2;
+    private const int RtldGlobal = 0x100;
+
+    private static bool TryDlOpenGlobal(string fileName)
+    {
+        try
         {
-            var path = Path.Combine(dir, library);
-            if (File.Exists(path) && NativeLibrary.TryLoad(path, out handle))
-            {
-                LoadedHandles.Add(handle);
+            if (DlOpen(fileName, RtldNow | RtldGlobal) != IntPtr.Zero)
                 return true;
-            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
+        {
+            // libdl lives in glibc everywhere TiXL runs; fall back to the managed loader regardless.
         }
 
         return false;
@@ -225,7 +259,7 @@ public static class LinuxCudaRuntime
         }
 
         var assemblyDir = Path.GetDirectoryName(typeof(LinuxCudaRuntime).Assembly.Location);
-        Add(T3.Core.Settings.AiModelSettings.Config.CudaRuntimeDirectory); // the user's choice wins over everything else
+        Add(T3.Core.Settings.AiModelSettings.Current.CudaRuntimeDirectory); // the user's choice wins over everything else
         Add(Path.Combine(AppContext.BaseDirectory, "CudaRuntime"));
         if (!string.IsNullOrEmpty(assemblyDir))
             Add(Path.Combine(assemblyDir, "CudaRuntime"));

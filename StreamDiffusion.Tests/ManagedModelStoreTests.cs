@@ -16,13 +16,13 @@ public class ManagedModelStoreTests : IDisposable
 
     public ManagedModelStoreTests()
     {
-        _previousModelsDirectory = AiModelSettings.Config.ModelsDirectory;
-        AiModelSettings.Config.ModelsDirectory = _tempStore;
+        _previousModelsDirectory = AiModelSettings.Current.ModelsDirectory;
+        AiModelSettings.Current.ModelsDirectory = _tempStore;
     }
 
     public void Dispose()
     {
-        AiModelSettings.Config.ModelsDirectory = _previousModelsDirectory ?? "";
+        AiModelSettings.Current.ModelsDirectory = _previousModelsDirectory ?? "";
         try { Directory.Delete(_tempStore, true); } catch { }
     }
 

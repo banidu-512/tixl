@@ -51,7 +51,7 @@ internal sealed partial class SettingsWindow
         PanelLayout.BeginSection("Model Store",
                                  "Where downloaded AI models live. Set this to a drive with room to spare - models are multi-gigabyte and deliberately kept out of the TiXL installation and the git repository. The operators find them here automatically.");
 
-        var previousDirectory = AiModelSettings.Config.ModelsDirectory;
+        var previousDirectory = AiModelSettings.Current.ModelsDirectory;
         var pickedDirectory = previousDirectory;
         if (FormInputs.AddFilePicker("Store folder",
                                      ref pickedDirectory,
@@ -60,11 +60,11 @@ internal sealed partial class SettingsWindow
                                      "Models download into one subfolder per operator package here.",
                                      FileOperations.FilePickerTypes.Folder))
         {
-            AiModelSettings.Config.ModelsDirectory = pickedDirectory ?? string.Empty;
+            AiModelSettings.Current.ModelsDirectory = pickedDirectory ?? string.Empty;
             aiConfigChanged = true;
         }
 
-        if (!string.Equals(previousDirectory, AiModelSettings.Config.ModelsDirectory, StringComparison.Ordinal))
+        if (!string.Equals(previousDirectory, AiModelSettings.Current.ModelsDirectory, StringComparison.Ordinal))
         {
             _aiStoreSizeValid = false;
             try
@@ -282,7 +282,7 @@ internal sealed partial class SettingsWindow
         FormInputs.AddVerticalSpace();
 
         // ---- engine runtime folders: the auto-detection makes them optional
-        var pickedCudaRuntime = AiModelSettings.Config.CudaRuntimeDirectory;
+        var pickedCudaRuntime = AiModelSettings.Current.CudaRuntimeDirectory;
         if (FormInputs.AddFilePicker("CUDA runtime folder",
                                      ref pickedCudaRuntime,
                                      "(search PATH and CUDA_PATH)",
@@ -290,11 +290,11 @@ internal sealed partial class SettingsWindow
                                      "Folder containing cudart64_12.dll and cudnn64_9.dll. Checked before every standard location.",
                                      FileOperations.FilePickerTypes.Folder))
         {
-            AiModelSettings.Config.CudaRuntimeDirectory = pickedCudaRuntime ?? string.Empty;
+            AiModelSettings.Current.CudaRuntimeDirectory = pickedCudaRuntime ?? string.Empty;
             aiConfigChanged = true;
         }
 
-        var pickedTensorRt = AiModelSettings.Config.TensorRtDirectory;
+        var pickedTensorRt = AiModelSettings.Current.TensorRtDirectory;
         if (FormInputs.AddFilePicker("TensorRT runtime folder",
                                      ref pickedTensorRt,
                                      "(search TENSORRT_ROOT and installs)",
@@ -302,13 +302,13 @@ internal sealed partial class SettingsWindow
                                      "Folder containing nvinfer_10.dll. Checked before TENSORRT_ROOT and the standard installs.",
                                      FileOperations.FilePickerTypes.Folder))
         {
-            AiModelSettings.Config.TensorRtDirectory = pickedTensorRt ?? string.Empty;
+            AiModelSettings.Current.TensorRtDirectory = pickedTensorRt ?? string.Empty;
             aiConfigChanged = true;
         }
 
         if (OperatingSystem.IsWindows())
         {
-            var pickedDirectMl = AiModelSettings.Config.DirectMlDirectory;
+            var pickedDirectMl = AiModelSettings.Current.DirectMlDirectory;
             if (FormInputs.AddFilePicker("DirectML.dll folder",
                                          ref pickedDirectMl,
                                          "(use the shipped copy)",
@@ -316,7 +316,7 @@ internal sealed partial class SettingsWindow
                                          "Preferred over the DirectML.dll shipped with the DirectML build.",
                                          FileOperations.FilePickerTypes.Folder))
             {
-                AiModelSettings.Config.DirectMlDirectory = pickedDirectMl ?? string.Empty;
+                AiModelSettings.Current.DirectMlDirectory = pickedDirectMl ?? string.Empty;
                 aiConfigChanged = true;
             }
         }

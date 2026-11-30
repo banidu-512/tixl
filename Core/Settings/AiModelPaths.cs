@@ -20,6 +20,19 @@ public sealed class AiModelSettings : T3.Core.IO.Settings<AiModelSettings.Config
 
     private AiModelSettings() : base("aiModels.json", saveOnQuit: true) { }
 
+    /// <summary>The loaded configuration. Read this instead of the inherited static Config field: Config
+    /// belongs to the generic base class, so touching it alone never runs this type's initializer and it
+    /// still holds the defaults until something else touches <see cref="Instance"/>. Machine folder
+    /// settings read that way silently looked unset (TensorRT "not found" on a machine that had it).</summary>
+    public static ConfigData Current
+    {
+        get
+        {
+            _ = Instance;   // runs the constructor that reads aiModels.json into the static Config
+            return Config;
+        }
+    }
+
     public sealed class ConfigData
     {
         /// <summary>Root of the model store. Empty uses the platform default in %LOCALAPPDATA% (or the XDG data folder).</summary>
