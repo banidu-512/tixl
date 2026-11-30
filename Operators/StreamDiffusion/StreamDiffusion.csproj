@@ -125,13 +125,15 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The managed ONNX Runtime assembly is shared process-wide with Core and every other operator package, so the
-         version must match Core's pin exactly (1.30.0) and must not be newer than the native it loads. The GPU build
-         carries CUDA/TensorRT on Windows and Linux and needs the CUDA 13 runtime plus cuDNN 9 (driver 580+; CUDA 13
-         dropped Pascal); macOS uses the CoreML-capable CPU build.
+         version must match Core's pin on each platform and must not be newer than the native it loads. Windows keeps
+         1.30 (CUDA 13 + cuDNN 9; that machine has a CUDA 13 toolkit and driver). Linux uses Core's pin, 1.24.4: the
+         1.30 Linux providers link CUDA 13, which a driver below 580 cannot load, so nothing but the CPU exists there.
+         macOS uses the CoreML-capable CPU build.
          ONNX Runtime 1.28 dropped the DirectML NuGet build, so selecting DirectML now falls back to CUDA/CPU with a
          readable log line instead of shipping a second native that would collide with the GPU one on the same
          runtimes/<rid>/native/onnxruntime.dll path. -->
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('Windows')) Or $([MSBuild]::IsOSPlatform('Linux'))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.24.4" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
   </ItemGroup>
   <ItemGroup>

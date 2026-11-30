@@ -121,11 +121,14 @@
     <ProjectReference Include="../../Logging/Logging.csproj" Private="false" PrivateAssets="all" />
   </ItemGroup>
   <ItemGroup>
-    <!-- Must match StreamDiffusion's ONNX Runtime version exactly: Windows binds the first loaded native
+    <!-- Must match StreamDiffusion's ONNX Runtime version per platform: Windows binds the first loaded native
          "onnxruntime.dll" by module name process-wide, so a provider of a different version fails to
-         initialize against another build's core (Error 1114) and silently falls back to CPU. 1.30 is CUDA 13
-         + cuDNN 9 (driver 580+, Pascal dropped) and has no DirectML build - DirectML requests snap to CUDA. -->
-    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('Windows')) Or $([MSBuild]::IsOSPlatform('Linux'))" />
+         initialize against another build's core (Error 1114) and silently falls back to CPU. Windows keeps
+         1.30 (CUDA 13 + cuDNN 9; that machine has a CUDA 13 toolkit and driver). Linux uses Core's pin,
+         1.24.4: the 1.30 Linux providers link CUDA 13, which a driver below 580 cannot load, so on the
+         GTX 1070 box every provider failed and inference ran on the CPU. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Gpu" Version="1.24.4" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.30.0" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     <!-- ImageRotationTracker: feature-based camera rotation for pan/tilt cameras; same OpenCV build as the Io and Lib packages -->
     <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
