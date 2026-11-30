@@ -1679,6 +1679,13 @@ internal static partial class SetupParameterView
         if (hasStream)
             DrawWrappedSmallTextStable(opStatus, statusColor, 3); // pump timings change every frame
 
+        if (LaserDriver.HasContentOverride(boundOutput.Id))
+        {
+            PanelLayout.Space(PanelLayout.SpaceXS);
+            PanelLayout.StatusPill("Calibration frame override", UiColors.StatusAttention);
+            CustomComponents.TooltipForLastItem("A calibration frame sent through the debug bridge replaces this output's content until the bridge clears it.");
+        }
+
         PanelLayout.Space(PanelLayout.SpaceM);
     }
 
