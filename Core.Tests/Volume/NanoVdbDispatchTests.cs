@@ -28,8 +28,9 @@ namespace Core.Tests.Volume;
 /// after the counter must be a separator.
 /// </summary>
 /// <remarks>Skips itself where slangc or a Vulkan device is missing.</remarks>
-// ShaderCompiler.Instance is process-wide, so these classes must not run in parallel.
-[Collection("ShaderCompiler")]
+// ShaderCompiler.Instance is process-wide, and only one test at a time may hold a Vulkan device
+// (see VulkanBackendTests), so these classes share the Vulkan collection and never run in parallel.
+[Collection("Vulkan")]
 public class NanoVdbDispatchTests(ITestOutputHelper output)
 {
     [Fact]
