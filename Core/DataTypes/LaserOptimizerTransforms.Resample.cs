@@ -263,9 +263,13 @@ public static partial class LaserOptimizerTransforms
             }
 
             if (distance < 0f)
+            {
                 distance = 0f;
+            }
             else if (distance > total)
+            {
                 distance = total;
+            }
 
             while (p < pointCount - 2 && lengths[p + 1] < distance)
                 p++;
@@ -273,9 +277,13 @@ public static partial class LaserOptimizerTransforms
             var span = lengths[p + 1] - lengths[p];
             var f = span > 0f ? (distance - lengths[p]) / span : 0f;
             if (f < 0f)
+            {
                 f = 0f;
+            }
             else if (f > 1f)
+            {
                 f = 1f;
+            }
 
             var a = source[start + p];
             var b = source[start + p + 1];

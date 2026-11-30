@@ -233,9 +233,13 @@ public static partial class LaserOptimizerTransforms
         // counts *extra* samples on top of the entry sample; the corner budget counts the run.
         var maxLitRepeat = Math.Max(cornerDwellPoints, motionResponsePoints + 1);
         if (velocityProfile)
+        {
             CapRepeatedLitSamples(scratch.Output, ref outputCount, maxLitRepeat);
+        }
         else
+        {
             ApplySimplifiedCornerDwell(scratch.Output, ref outputCount, cornerDwellPoints, maxLitRepeat, scratch);
+        }
 
         if (config.RotateSeamToFlatPoint)
             RotateFrameSeamToFlattestPoint(scratch.Output, outputCount, scratch);
@@ -1149,9 +1153,13 @@ public static partial class LaserOptimizerTransforms
         var cell = scratch.GridEntryCell[entry];
 
         if (prev != -1)
+        {
             scratch.GridNext[prev] = next;
+        }
         else
+        {
             scratch.GridHead[cell] = next;
+        }
 
         if (next != -1)
             scratch.GridPrev[next] = prev;
