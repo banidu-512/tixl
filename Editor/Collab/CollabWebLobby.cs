@@ -189,14 +189,24 @@ internal static class CollabWebLobby
         _registeredRoom = "";
         _ = Task.Run(async () =>
                          {
-                             var (_, error) = await PostAsync("register", payload, CancellationToken.None);
-                             if (error != null)
+                             // Everything guest-facing (listing, tickets, heartbeats) waits for this
+                             // call, so a transient failure here must not dead-end the session:
+                             // retry with backoff and say so in the log when the backend stays away.
+                             for (var attempt = 1; attempt <= 5; attempt++)
                              {
-                                 Log.Debug($"Collab backend: register failed: {error}");
-                                 return;
+                                 var (_, error) = await PostAsync("register", payload, CancellationToken.None);
+                                 if (error == null)
+                                 {
+                                     _registeredRoom = room;
+                                     return;
+                                 }
+
+                                 Log.Debug($"Collab backend: register failed (attempt {attempt}): {error}");
+                                 await Task.Delay(TimeSpan.FromSeconds(2 * attempt));
                              }
 
-                             _registeredRoom = room;
+                             Log.Warning("Collab backend: the session could not be registered after 5 attempts - "
+                                         + "end and re-host the session to try again.");
                          });
     }
 
@@ -275,6 +285,9 @@ internal static class CollabWebLobby
     {
         if (!IsConfigured)
             return;
+
+        if (_registeredRoom == room)
+            _registeredRoom = "";
 
         _ = Task.Run(async () =>
                          {
