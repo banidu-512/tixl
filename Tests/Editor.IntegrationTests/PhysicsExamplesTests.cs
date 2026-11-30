@@ -21,10 +21,9 @@ public sealed class PhysicsExamplesTests(EditorFixture editor)
     [InlineData("RigidBodyGeometryExample")]
     [InlineData("RigidBodyPointsExample")]
     [InlineData("MeshToGeometryExample")]
-    [InlineData("PhysicsVolumesExample")]
     [InlineData("PhysicsSdfFieldExample")]
-    [InlineData("PhysicsVolumeGravityExample")]
-    [InlineData("PhysicsToVolumeExample")]
+    // PhysicsVolumesExample, PhysicsVolumeGravityExample and PhysicsToVolumeExample lived in the
+    // community-examples package and were dropped with it (upstream 4.4.0.17 restructure).
     public void ExampleProducesItsOutputTexture(string name)
     {
         var client = editor.Client;
