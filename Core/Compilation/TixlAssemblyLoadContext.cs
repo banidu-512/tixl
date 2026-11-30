@@ -529,7 +529,10 @@ internal sealed partial class TixlAssemblyLoadContext : AssemblyLoadContext
                                                       | DllImportSearchPath.UseDllDirectoryForDependencies
                                                       | DllImportSearchPath.ApplicationDirectory;
 
-        var search = searchPath ?? defaultSearchPath;
+        // The runtime hands plain DllImports its LegacyBehavior, which does NOT look beside the
+        // assembly - packages keep their natives there (flattened blobs and runtimes/<rid>/native),
+        // so the assembly directory is always part of the search.
+        var search = (searchPath ?? defaultSearchPath) | DllImportSearchPath.AssemblyDirectory;
         if (NativeLibrary.TryLoad(libraryName, assembly, search, out var handle))
         {
             //Log.Debug($"{assembly.FullName!}: Successfully resolved native dll {libraryName}");
@@ -550,7 +553,8 @@ internal sealed partial class TixlAssemblyLoadContext : AssemblyLoadContext
                                                       | DllImportSearchPath.UseDllDirectoryForDependencies
                                                       | DllImportSearchPath.ApplicationDirectory;
 
-        var search = searchPath ?? defaultSearchPath;
+        // Same reasoning as NativeDllResolverStatic: LegacyBehavior skips the assembly directory.
+        var search = (searchPath ?? defaultSearchPath) | DllImportSearchPath.AssemblyDirectory;
         if (NativeLibrary.TryLoad(libraryName, assembly, search, out var handle))
         {
             //Log.Debug($"{assembly.FullName!}: Successfully resolved native dll {libraryName}");
