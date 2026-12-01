@@ -6,8 +6,24 @@ namespace StreamDiffusion.Tests;
 
 public class StreamDiffusionSymbolTests
 {
-    private static readonly string OperatorRoot =
-        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Operators", "StreamDiffusion"));
+    /// <summary>The operator package, found by walking up from the test output - so moving this
+    /// project within the repository needs no path arithmetic here.</summary>
+    private static readonly string OperatorRoot = FindOperatorRoot();
+
+    private static string FindOperatorRoot()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null)
+        {
+            var candidate = Path.Combine(dir.FullName, "Operators", "StreamDiffusion");
+            if (Directory.Exists(candidate))
+                return candidate;
+
+            dir = dir.Parent;
+        }
+
+        throw new DirectoryNotFoundException("Couldn't locate Operators/StreamDiffusion above the test output directory");
+    }
 
     [Fact]
     public void SymbolFile_ExistsAndIsValidJson()
