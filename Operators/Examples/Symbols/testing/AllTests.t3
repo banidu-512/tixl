@@ -52,7 +52,7 @@
         {
           "Id": "31937a13-1e53-45dd-8e6f-91ca5f3aaa19"/*TriggerTest*/,
           "Type": "System.Boolean",
-          "Value": false
+          "Value": true
         },
         {
           "Id": "8b5f1a2e-4c97-43d1-9e2a-7d6b03f5c481"/*IgnoredTestIds*/,
@@ -165,7 +165,7 @@
       "Outputs": []
     },
     {
-      "Id": "8aad18ca-aec8-41c2-835c-2d4da1c5025e"/*DemoProjectTests*/,
+      "Id": "8aad18ca-aec8-41c2-835c-2d4da1c5025e",
       "SymbolId": "cf9a082f-490c-4b59-8a9a-eee161420d06",
       "SymbolName": "pixtur.DemosByStill.DemoProjectTests",
       "InputValues": [],
