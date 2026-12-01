@@ -162,6 +162,12 @@ internal static partial class ExtensionRegistry
             versionsBaseUri = registryUri;
         }
 
+        // An entry with no published versions is a placeholder in someone's collection, not a problem:
+        // it simply isn't listed yet. Only a version list that has entries but none for this editor
+        // is worth a log line.
+        if (versions.Count == 0)
+            return null;
+
         var chosen = ChooseVersion(versions, entry.MaxTixlVersion, Program.Version);
         if (chosen == null)
         {
