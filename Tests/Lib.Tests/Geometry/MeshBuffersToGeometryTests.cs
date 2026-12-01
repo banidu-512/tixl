@@ -1,5 +1,4 @@
 using System.Numerics;
-using Lib.physics;
 using Lib.Utils;
 using T3.Core.DataTypes;
 using T3.Core.DataTypes.Vector;
@@ -54,8 +53,8 @@ public class MeshBuffersToGeometryTests
         Assert.Equal(1, output.Parts[1].FaceStart);
         Assert.Equal(new Vector3(4.5f, 0.5f, 0), output.Parts[1].Pivot);
 
-        // The parts feed physics as two bodies.
-        Assert.Equal(2, PhysicsGeometry.BuildTriangles(output).Length / 3);
+        // Two triangles, one per part, remain in the geometry itself.
+        Assert.Equal(2, output.GetTriangleCount());
     }
 
     [Fact]
