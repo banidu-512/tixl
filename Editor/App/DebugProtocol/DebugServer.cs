@@ -703,6 +703,14 @@ internal static partial class DebugServer
                     break;
                 }
 
+                // "exit": true returns to the operator output, so a pinned op is drawn again.
+                if (request["exit"]?.Value<bool>() == true)
+                {
+                    setupWindow.TryLeaveSetupMode();
+                    context.SendOk(new JObject());
+                    break;
+                }
+
                 if (!setupWindow.TryDriveOutputSetup(request["entity"]?.Value<string>(), request["mode"]?.Value<string>(), out var setupError))
                 {
                     context.SendError("INVALID_PARAM", setupError);
