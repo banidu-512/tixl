@@ -19,7 +19,7 @@ AKA: posistage, tracking, stage, psn, motion capture
 | **Listen** (Boolean) | Enables or disables listening for PosiStageNet packets. |
 | **MulticastIpAddress** (String) | The multicast IP address to join for receiving PosiStageNet data. The default for PSN is typically 236.10.10.10. |
 | **Port** (Int32) | The UDP port to listen for PosiStageNet data on. The default for PSN is typically 12345. |
-| **PrintToLog** (Boolean) | If enabled, prints received tracker data and status information to the T3 log. Useful for debugging. |
+| **PrintToLog** (Boolean) | If enabled, prints received tracker data and status information to the TiXL log. Useful for debugging. |
 
 ## Outputs
 | Name | Type |

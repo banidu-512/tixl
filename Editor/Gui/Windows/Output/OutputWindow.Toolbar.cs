@@ -85,7 +85,7 @@ internal sealed partial class OutputWindow
             (PreviewOverlays.PointIndices, Icon.Sorting, "Point indices"),
             (PreviewOverlays.Selection, Icon.ApplySelection, "Selection"),
             (PreviewOverlays.Hover, Icon.Target, "Hover"),
-            (PreviewOverlays.Normals, Icon.Aim, "Normals"),
+            // PreviewOverlays.Normals is left out until a preview graph draws it; listed, it was a toggle that did nothing
         ];
 
     /** The type of the shown output, e.g. Geometry, even while its preview presents a rendered Command. */
@@ -108,7 +108,7 @@ internal sealed partial class OutputWindow
         CustomComponents.PushToolbarIconBackground();
 
         _setupMode.DrawPinIndicator();
-        Pinning.DrawPinning(_drawOutputMenuExtras);
+        Pinning.DrawPinning(IsPrimary, _drawOutputMenuExtras);
         ImGui.SameLine();
 
         if (CustomComponents.StateButton("1:1",

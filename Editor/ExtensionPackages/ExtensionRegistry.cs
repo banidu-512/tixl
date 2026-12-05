@@ -89,6 +89,9 @@ internal static partial class ExtensionRegistry
             var fromThisRegistry = new List<ExtensionCatalog.Extension>();
             foreach (var entry in registryFile?.Extensions ?? [])
             {
+                if (entry == null)
+                    continue;
+
                 try
                 {
                     var extension = await ResolveAsync(entry, registry.Source!, allowFiles: isOverridden, bypassCaches);

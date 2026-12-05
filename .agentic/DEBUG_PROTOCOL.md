@@ -72,6 +72,19 @@ mouse. Every fold logs one `[fold] metrics …` line at Debug level (read it wit
 rectified surface's on-screen centre path as mean distance from the window centre, path length over
 the chord (1.00 = a straight line) and the largest deviation from the chord.
 
+Snapshots (of the focused composition, so `openProject` with the symbol's `symbolId` first and `pumpFrames` once):
+`setSnapshotEnabled` (`childIds`, optional `enabled`) switches snapshot control for those ops, with all their
+parameters. `saveSnapshot` (optional `title`, `replaceExisting: true` to delete the composition's other snapshots
+first) captures the enabled ops and writes the `.var` file; it returns the snapshot's `id`, `childIds` and
+`parameterCount`. Parameters at their default are not stored. `getSnapshots` lists the snapshots and the
+`enabledChildIds`; `applySnapshot` (`snapshot`: id or title) applies one. Existing snapshots are not updated when
+ops are enabled later, so enable first, then save.
+
+SkillQuest: `syncSkillQuest` (`direction`: `import` or `export`) runs the Skill Map Editor's sync with the
+`skillquest` content repository. It reports created stubs, applied tours and skipped levels only as log lines,
+so read `getLogTail` afterwards. A level's solution is the single snapshot of its symbol: enable the ops the
+player may change, set them to the solved values, `saveSnapshot` with `replaceExisting`, then set the start values.
+
 Rendering: `startRender` (`path` absolute, `durationSecs`, optional `startSecs`, `fps`, `exportAudio`, `codec`) exports the
 pinned `Texture2D` output to a video file through the same path as the render window, without touching the
 composition's saved render settings or version number. It returns at once with the `frameCount`; the export advances
@@ -124,6 +137,10 @@ Parameter shapes are defined in `DebugServer.cs` — read the handler when unsur
   (`Unchanged`, `Improved`, `Regressed`, `NotComparable`; changes count above 10 % and 0.05 ms) and `testChanged`.
   `getBenchmarkHistory` (optional `label`, e.g. `linux-vulkan-debug`) lists saved runs newest first with `commit`,
   `note` and `referenceMs` per test. The run switches VSync off and restores it at the end.
+- `exportOperatorDocs` does what Development Tools → Documentation → Export as WIKI does: it rewrites the
+  operator pages and `index.json` under `.help/docs/operators/` from the loaded symbols and returns `exported`,
+  `failed` (pages or indices that could not be written; see the log) and the absolute `folder`. Run it after
+  adding or renaming operators, before refreshing the video-analysis vocabulary.
 - `stallMainThread` sleeps on the main thread to exercise the stall overlay (`StallWatchdog`).
   With an `estimateKey` it runs inside a `MainThreadActivity` scope, so the second run with the
   same key shows estimated progress. The overlay is presented by another thread, so neither

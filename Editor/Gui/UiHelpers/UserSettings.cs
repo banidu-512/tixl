@@ -25,11 +25,21 @@ public sealed class UserSettings : Settings<UserSettings.ConfigData>
     public const string SyncInternal = "Internal";
     public const string SyncPtp = "PTP";
 
+    /** Below or above this range the editor becomes unreadable or unusable, and a hand-edited settings file could lock users out. */
+    internal const float MinUiScaleFactor = 0.5f;
+    internal const float MaxUiScaleFactor = 3f;
+
     internal UserSettings(bool saveOnQuit) : base("userSettings.json", saveOnQuit: saveOnQuit)
     {
         MigrateSharedNetworkInterface();
         RemoveDuplicateProjectDirectories();
         RemoveDuplicateBoygroupGroups();
+        ClampUiScaleFactor();
+    }
+
+    internal static void ClampUiScaleFactor()
+    {
+        Config.UiScaleFactor = Math.Clamp(Config.UiScaleFactor, MinUiScaleFactor, MaxUiScaleFactor);
     }
 
     protected override void OnBeforeSave()

@@ -9,7 +9,7 @@ This operator can be used to create simple web interfaces, provide data to other
 Tips:
 - Use the `Listen` toggle to start and stop the server.
 - If `Port` is set to 0, the server will automatically pick a free port.
-- The server's URL is http://<adapter from the Networking settings>:<Port>/
+- The server's URL will be `http://<Networking settings page>:<Port>/`
 
 AKA: http, server, web, rest, api
 
@@ -19,7 +19,7 @@ AKA: http, server, web, rest, api
 | **Listen** (Boolean) | Starts or stops the web server. |
 | **Port** (Int32) | The port number for the server to listen on. If set to 0, an available port will be chosen automatically. |
 | **HtmlContent** (String) | The HTML, JSON, or plain text content to be served when a client connects to the server's root URL. |
-| **PrintToLog** (Boolean) | If enabled, prints status information, incoming HTTP requests, and errors to the T3 log. Useful for debugging. |
+| **PrintToLog** (Boolean) | If enabled, prints status information, incoming HTTP requests, and errors to the TiXL log. Useful for debugging. |
 
 ## Outputs
 | Name | Type |

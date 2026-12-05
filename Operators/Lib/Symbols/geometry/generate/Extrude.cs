@@ -1,5 +1,6 @@
 #nullable enable
 using Lib.Utils;
+using T3.Core.Utils;
 
 namespace Lib.geometry.generate;
 
@@ -11,6 +12,9 @@ namespace Lib.geometry.generate;
 /// a zero-width slit, and the two bridge edges carry the IsBridge attribute and get no wall. Contours are oriented by
 /// nesting (outlines counter-clockwise, holes clockwise); overlapping contours are not resolved. Only closed curves
 /// form the outline; open curves and polygons are ignored.
+///
+/// Point and vertex attributes of the curves are interpolated onto the cap and wall points, each face takes the
+/// primitive attributes of the curve its first corner comes from, and part attributes follow the parts.
 /// </summary>
 [Guid("29b77355-3eb3-4d56-a75d-6d129c2e684e")]
 internal sealed class Extrude : Instance<Extrude>, IStatusProvider
@@ -49,6 +53,8 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         var source = Curves.GetValue(context);
         var depth = MathF.Max(Depth.GetValue(context), 0);
         var tolerance = MathF.Max(Tolerance.GetValue(context), 1e-5f);
+        var segments = Math.Clamp(Segments.GetValue(context), 1, 64);
+        var gainAndBias = GainAndBias.GetValue(context);
         var front = Front.GetValue(context);
         var back = Back.GetValue(context);
         var sides = Sides.GetValue(context);
@@ -60,7 +66,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
             return;
         }
 
-        Build(source, depth, tolerance, front, back, sides);
+        Build(source, depth, tolerance, front, back, sides, segments, gainAndBias);
         if (_output.PrimitiveCount == 0)
         {
             _statusMessage = "No closed curves to extrude.";
@@ -71,7 +77,8 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         Result.Value = _output;
     }
 
-    private void Build(Geometry source, float depth, float tolerance, bool front, bool back, bool sides)
+    private void Build(Geometry source, float depth, float tolerance, bool front, bool back, bool sides,
+                       int segments, Vector2 gainAndBias)
     {
         _positions.Clear();
         _corners.Clear();
@@ -82,6 +89,8 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         _parts.Clear();
         _partAttributes.Clear();
         _bridgeEdgePointPairs.Clear();
+        _samples.Clear();
+        _pointSamples.Clear();
 
         var hasWalls = sides && depth > WallDepthEpsilon;
         var curveViews = source.Curves;
@@ -103,7 +112,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
                     continue;
 
                 var contour = BuildContour(loopIndex);
-                AddContour(contour, depth, front, back, hasWalls);
+                AddContour(contour, depth, front, back, hasWalls, segments, gainAndBias);
                 ReturnContour(contour);
             }
 
@@ -125,15 +134,21 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
     private bool CollectLoops(Geometry source, Geometry.CurveEnumerable curveViews, int primitiveStart, int primitiveEnd, float tolerance)
     {
         _loops.Clear();
+        _sampleByPosition.Clear();
         for (var primitive = primitiveStart; primitive < primitiveEnd; primitive++)
         {
             if (source.PrimitiveKind[primitive] != PrimitiveKinds.Curve || !source.PrimitiveClosed[primitive])
                 continue;
 
             _scratch.Clear();
-            curveViews[primitive].Flatten(tolerance, _scratch);
+            _scratchSamples.Clear();
+            _samples.Flatten(curveViews[primitive], tolerance, _scratch, _scratchSamples);
             if (_scratch.Count < 3)
                 continue;
+
+            // Positions are copied unchanged through orienting and splicing, so the cap points find their sample by position
+            for (var index = 0; index < _scratch.Count; index++)
+                _sampleByPosition.TryAdd(_scratch[index], _scratchSamples[index]);
 
             while (_loopPool.Count <= _loops.Count)
                 _loopPool.Add([]);
@@ -287,9 +302,11 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         _contourPool.Push(contour);
     }
 
-    private void AddContour(Contour contour, float depth, bool front, bool back, bool hasWalls)
+    private void AddContour(Contour contour, float depth, bool front, bool back, bool hasWalls,
+                            int segments, Vector2 gainAndBias)
     {
         var count = contour.Points.Count;
+        _ringIds.Clear();
         var addFrontRing = front || hasWalls;
         var addBackRing = depth > WallDepthEpsilon && (back || hasWalls);
         if (!addFrontRing && !addBackRing)
@@ -306,6 +323,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
                 {
                     point = _positions.Count;
                     _positions.Add(position);
+                    _pointSamples.Add(_sampleByPosition.GetValueOrDefault(position, -1));
                     _frontLookup[position] = point;
                 }
 
@@ -325,6 +343,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
                 {
                     point = _positions.Count;
                     _positions.Add(shifted);
+                    _pointSamples.Add(_sampleByPosition.GetValueOrDefault(position, -1));
                     _backLookup[shifted] = point;
                 }
 
@@ -355,6 +374,27 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         if (!hasWalls)
             return;
 
+        // Walls are built between rings; with Segments > 1 the side is split along Z, and
+        // GainAndBias shifts where the split rings sit (same curve as [LinePoints]).
+        _ringIds.Add(_frontIds.ToArray());
+        for (var ring = 1; ring < segments; ring++)
+        {
+            var t = MathUtils.ApplyGainAndBias(ring / (float)segments, gainAndBias.X, gainAndBias.Y);
+            var ringIds = new int[count];
+            for (var i = 0; i < count; i++)
+            {
+                var position = contour.Points[i] - new Vector3(0, 0, depth * t);
+                var point = _positions.Count;
+                _positions.Add(position);
+                _pointSamples.Add(_sampleByPosition.GetValueOrDefault(contour.Points[i], -1));
+                ringIds[i] = point;
+            }
+
+            _ringIds.Add(ringIds);
+        }
+
+        _ringIds.Add(_backIds.ToArray());
+
         // The solid lies to the left of the contour direction and Z decreases towards the back ring,
         // so a -> d -> c -> b faces outwards for outlines and holes alike
         for (var edge = 0; edge < count; edge++)
@@ -362,25 +402,32 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
             if (contour.IsBridgeEdge[edge])
                 continue;
 
-            var next = (edge + 1) % count;
-            var a = _frontIds[edge];
-            var b = _frontIds[next];
-            var d = _backIds[edge];
-            var c = _backIds[next];
-            var pa = _positions[a];
-            var pb = _positions[b];
-            var pd = _positions[d];
-            var normal = Vector3.Cross(pd - pa, pb - pa);
-            if (normal.LengthSquared() < 1e-14f)
-                continue;
+            AddWallsForEdge(edge, (edge + 1) % count);
+        }
 
-            normal = Vector3.Normalize(normal);
-            AddCorner(a, normal);
-            AddCorner(d, normal);
-            AddCorner(c, normal);
-            AddCorner(b, normal);
-            _faceOffsets.Add(_corners.Count);
-            _isSide.Add(1);
+        void AddWallsForEdge(int edge, int next)
+        {
+            for (var ring = 0; ring < segments; ring++)
+            {
+                var a = _ringIds[ring][edge];
+                var b = _ringIds[ring][next];
+                var d = _ringIds[ring + 1][edge];
+                var c = _ringIds[ring + 1][next];
+                var pa = _positions[a];
+                var pb = _positions[b];
+                var pd = _positions[d];
+                var normal = Vector3.Cross(pd - pa, pb - pa);
+                if (normal.LengthSquared() < 1e-14f)
+                    continue;
+
+                normal = Vector3.Normalize(normal);
+                AddCorner(a, normal);
+                AddCorner(d, normal);
+                AddCorner(c, normal);
+                AddCorner(b, normal);
+                _faceOffsets.Add(_corners.Count);
+                _isSide.Add(1);
+            }
         }
     }
 
@@ -411,6 +458,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         _output.SetAllPrimitiveKinds(PrimitiveKinds.Polygon);
         _output.Parts = _parts.ToArray();
         _output.Attributes.Clear();
+        CarryCurveAttributes(source);
 
         if (vertexCount > 0)
         {
@@ -430,6 +478,30 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
         _output.InvalidateTopologyCaches();
         if (_bridgeEdgePointPairs.Count > 0)
             WriteBridgeEdges();
+    }
+
+    private void CarryCurveAttributes(Geometry source)
+    {
+        _pointStencil.Clear();
+        _vertexStencil.Clear();
+        _primitiveStencil.Clear();
+        foreach (var sample in _pointSamples)
+            _samples.AddToStencil(sample, _pointStencil, source, AttributeDomain.Point);
+
+        foreach (var point in _corners)
+            _samples.AddToStencil(_pointSamples[point], _vertexStencil, source, AttributeDomain.Vertex);
+
+        for (var face = 0; face < _faceOffsets.Count - 1; face++)
+        {
+            _primitiveStencil.Begin();
+            var primitive = _samples.GetStrongestPrimitive(_pointSamples[_corners[_faceOffsets[face]]], source);
+            if (primitive >= 0)
+                _primitiveStencil.Push(primitive, 1);
+        }
+
+        _pointStencil.Apply(source.Attributes, _output.Attributes, AttributeDomain.Point, WrittenPointAttributes);
+        _vertexStencil.Apply(source.Attributes, _output.Attributes, AttributeDomain.Vertex, WrittenPointAttributes);
+        _primitiveStencil.Apply(source.Attributes, _output.Attributes, AttributeDomain.Primitive, WrittenPrimitiveAttributes);
     }
 
     /// <summary>Marks the artificial bridge edges, so downstream ops can tell them from the contour.</summary>
@@ -475,6 +547,7 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
     private readonly List<List<Vector3>> _loops = [];
     private readonly List<List<Vector3>> _loopPool = [];
     private readonly List<Vector3> _scratch = [];
+    private readonly List<int[]> _ringIds = [];
     private readonly List<int> _frontIds = [];
     private readonly List<int> _backIds = [];
     private readonly Dictionary<Vector3, int> _frontLookup = [];
@@ -485,6 +558,21 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
     private readonly List<(int A, int B)> _bridgeEdgePointPairs = [];
     private int[] _parents = [];
     private readonly GeometryAttributeStencil _partAttributes = new();
+    private readonly GeometryAttributeStencil _pointStencil = new();
+    private readonly GeometryAttributeStencil _vertexStencil = new();
+    private readonly GeometryAttributeStencil _primitiveStencil = new();
+    private readonly GeometryCurveSamples _samples = new();
+    private readonly List<int> _scratchSamples = [];
+
+    /** Per output point: the sample of the curve point it was built from, -1 if none. */
+    private readonly List<int> _pointSamples = [];
+
+    private readonly Dictionary<Vector3, int> _sampleByPosition = [];
+
+    /** Curve handles don't apply to polygons, and the op writes its own normals and side flags. */
+    private static readonly string[] WrittenPointAttributes = [GeometryAttributeNames.HandleIn, GeometryAttributeNames.HandleOut, GeometryAttributeNames.Normal];
+
+    private static readonly string[] WrittenPrimitiveAttributes = [GeometryAttributeNames.IsSide];
     private readonly Geometry _output = new();
     private string _statusMessage = string.Empty;
 
@@ -525,6 +613,12 @@ internal sealed class Extrude : Instance<Extrude>, IStatusProvider
 
     [Input(Guid = "5722145b-471e-4fa5-95c4-0308b155a096")]
     public readonly InputSlot<float> Tolerance = new();
+
+    [Input(Guid = "2f6d8c41-9b3e-4a72-8d05-6c1e7f2a9b34")]
+    public readonly InputSlot<int> Segments = new(1);
+
+    [Input(Guid = "7a4c1e93-5d28-4b06-9f71-3e8a2c5d0b46")]
+    public readonly InputSlot<Vector2> GainAndBias = new(new Vector2(0.5f, 0.5f));
 
     [Input(Guid = "d827b3e9-301b-4024-9ee4-7ea3f7a1a69f")]
     public readonly InputSlot<bool> Front = new();

@@ -48,10 +48,36 @@ internal static class InstalledExtensions
     /** Installed extensions by name (the package folder name, e.g. "AbletonLink"). */
     public static Dictionary<string, InstalledExtension> ReadInstalled() => Read<Dictionary<string, InstalledExtension>>(InstalledPath) ?? [];
 
-    public static PendingChanges ReadPending() => Read<PendingChanges>(PendingPath) ?? PendingChanges.Empty;
+    public static PendingChanges ReadPending()
+    {
+        var pending = Read<PendingChanges>(PendingPath);
+        if (pending == null)
+            return PendingChanges.Empty;
+
+        // A hand-edited or truncated file can leave either list out
+        return new PendingChanges(pending.Install ?? [], pending.Remove ?? []);
+    }
 
     /** Folder that receives a downloaded extension before the restart moves it into place. */
-    public static string StagingDirectory(string name) => Path.Combine(Directory, PendingFolderName, name);
+    public static string StagingDirectory(string name) => Path.Combine(Directory, PendingFolderName, ValidatedName(name));
+
+    /** Folder of an installed extension. */
+    public static string ExtensionDirectory(string name) => Path.Combine(Directory, ValidatedName(name));
+
+    /// <summary>
+    /// Extension names come from package ids in archives the user picks, and folders derived from them are deleted
+    /// recursively, so a name must stay a single folder name inside the extensions folder.
+    /// </summary>
+    private static string ValidatedName(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name)
+            || name.StartsWith('.')
+            || Path.GetFileName(name) != name
+            || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            throw new InvalidDataException($"'{name}' is not a valid extension name.");
+
+        return name;
+    }
 
     public static void WritePending(PendingChanges pending)
     {
@@ -80,7 +106,7 @@ internal static class InstalledExtensions
         {
             try
             {
-                var directory = Path.Combine(Directory, name);
+                var directory = ExtensionDirectory(name);
                 if (System.IO.Directory.Exists(directory))
                     System.IO.Directory.Delete(directory, recursive: true);
                 installed.Remove(name);
@@ -94,16 +120,16 @@ internal static class InstalledExtensions
 
         foreach (var (name, extension) in pending.Install)
         {
-            var staging = StagingDirectory(name);
-            if (!System.IO.Directory.Exists(staging))
-            {
-                Log.Warning($"Extension {name} was staged for installation, but its files are gone.");
-                continue;
-            }
-
             try
             {
-                var directory = Path.Combine(Directory, name);
+                var staging = StagingDirectory(name);
+                if (!System.IO.Directory.Exists(staging))
+                {
+                    Log.Warning($"Extension {name} was staged for installation, but its files are gone.");
+                    continue;
+                }
+
+                var directory = ExtensionDirectory(name);
                 if (System.IO.Directory.Exists(directory))
                     System.IO.Directory.Delete(directory, recursive: true);
                 System.IO.Directory.Move(staging, directory);
@@ -116,11 +142,27 @@ internal static class InstalledExtensions
             }
         }
 
-        File.WriteAllText(InstalledPath, JsonSerializer.Serialize(installed, _jsonOptions));
-        WritePending(PendingChanges.Empty);
-        var pendingFolder = Path.Combine(Directory, PendingFolderName);
-        if (System.IO.Directory.Exists(pendingFolder))
-            System.IO.Directory.Delete(pendingFolder, recursive: true);
+        // Runs before anything loads, so a locked file must not keep the editor from starting
+        try
+        {
+            File.WriteAllText(InstalledPath, JsonSerializer.Serialize(installed, _jsonOptions));
+            WritePending(PendingChanges.Empty);
+        }
+        catch (Exception e)
+        {
+            Log.Error($"Could not record the installed extensions in {Directory}: {e.Message}");
+        }
+
+        try
+        {
+            var pendingFolder = Path.Combine(Directory, PendingFolderName);
+            if (System.IO.Directory.Exists(pendingFolder))
+                System.IO.Directory.Delete(pendingFolder, recursive: true);
+        }
+        catch (Exception e)
+        {
+            Log.Warning($"Could not remove the staged extension files: {e.Message}");
+        }
     }
 
     /// <summary>

@@ -4,6 +4,7 @@
 
 - [Lib.io.ai](ai/README.md)
 - [Lib.io.audio](audio/README.md)
+- [Lib.io.data](data/README.md)
 - [Lib.io.dmx](dmx/README.md)
 - [Lib.io.file](file/README.md)
 - [Lib.io.freed](freed/README.md)
@@ -18,6 +19,7 @@
 - [Lib.io.tcp](tcp/README.md)
 - [Lib.io.udp](udp/README.md)
 - [Lib.io.video](video/README.md)
+- [Lib.io.web](web/README.md)
 - [Lib.io.websocket](websocket/README.md)
 
 ---

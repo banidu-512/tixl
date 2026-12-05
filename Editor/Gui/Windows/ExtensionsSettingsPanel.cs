@@ -30,6 +30,9 @@ internal static class ExtensionsSettingsPanel
         public bool IsAvailable;
         public bool IsWanted;
 
+        /** Loaded from a project or a source build without an installed copy: shown checked but disabled. */
+        public bool IsLoaded;
+
         /** Installed or staged for installation, and not staged for removal. */
         public bool IsInstalledAfterRestart;
 
@@ -44,9 +47,19 @@ internal static class ExtensionsSettingsPanel
         ExtensionCatalog.LoadIfNeeded();
         RebuildRowsIfNeeded();
 
+        // A download that finished while the panel was hidden must not restart TiXL the next time it is opened;
+        // the staged changes then show as "Restart to Apply" instead.
+        var frame = ImGui.GetFrameCount();
+        if (frame - _lastDrawnFrame > 1)
+            _restartRequested = false;
+        _lastDrawnFrame = frame;
+
         if (_restartRequested)
         {
             _restartRequested = false;
+
+            // The restart exits without saving, so unsaved changes would be lost.
+            T3Ui.Save(false);
             _restartFailed = !EditorRestart.TryRestart();
         }
 
@@ -168,7 +181,17 @@ internal static class ExtensionsSettingsPanel
         if (!row.IsAvailable)
             ImGui.BeginDisabled();
 
-        ImGui.Checkbox("##wanted", ref row.IsWanted);
+        // A package that is already loaded wins over an installed copy, so installing it would only download it
+        if (row.IsLoaded)
+            ImGui.BeginDisabled();
+
+        var isChecked = row.IsWanted || row.IsLoaded;
+        if (ImGui.Checkbox("##wanted", ref isChecked))
+            row.IsWanted = isChecked;
+
+        if (row.IsLoaded)
+            ImGui.EndDisabled();
+
         ImGui.SameLine();
         var textIndent = ImGui.GetCursorPosX();
         ImGui.TextUnformatted(row.Title);
@@ -379,10 +402,6 @@ internal static class ExtensionsSettingsPanel
         var willRemove = pending.Remove.Contains(name);
         var installedAfterRestart = (isInstalled || willInstall) && !willRemove;
 
-        // A package that is already loaded wins over an installed copy, so installing it would only download it
-        if (loadedFrom != null && !installedAfterRestart)
-            isAvailable = false;
-
         string? status = null;
         if (loadedFrom != null)
             status = installedAfterRestart ? $"{loadedFrom} · the installed copy is not used" : loadedFrom;
@@ -410,6 +429,7 @@ internal static class ExtensionsSettingsPanel
                        Status = status,
                        IsAvailable = isAvailable,
                        IsWanted = installedAfterRestart,
+                       IsLoaded = loadedFrom != null && !installedAfterRestart,
                        IsInstalledAfterRestart = installedAfterRestart,
                        NeedsUpdate = needsUpdate && !willInstall,
                        UpdateVersion = needsUpdate && !willInstall ? listedVersion : null,
@@ -461,4 +481,5 @@ internal static class ExtensionsSettingsPanel
     private static volatile bool _restartRequested;
     private static bool _restartFailed;
     private static string _newFeedUrl = "";
+    private static int _lastDrawnFrame = -2;
 }

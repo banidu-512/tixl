@@ -69,6 +69,18 @@ internal sealed class GeometryToMeshChunks : Instance<GeometryToMeshChunks>, ISt
         _compiledVersion = geometry.Version;
 
         _compiler.Compile(geometry, relativeToPartPivots: true);
+
+        // Only curves, or polygons with fewer than 3 vertices: nothing to draw, and GPU buffers can't be empty
+        if (_compiler.Vertices.Length == 0 || _compiler.Triangles.Length == 0)
+        {
+            Buffers.Value = null;
+            Points.Value = null;
+            GPoints.Value = null;
+            ChunkIndices.Value = null;
+            ChunkCount.Value = 0;
+            return;
+        }
+
         var chunks = _compiler.Chunks;
         var parts = geometry.Parts;
 

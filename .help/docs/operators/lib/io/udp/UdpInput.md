@@ -19,7 +19,7 @@ AKA: udp, network, socket, datagram
 | **Listen** (Boolean) | Enables or disables listening for UDP packets. |
 | **ListLength** (Int32) | The maximum number of received lines to store in the `ReceivedLines` output list. |
 | **Port** (Int32) | The UDP port to listen for messages on. |
-| **PrintToLog** (Boolean) | If enabled, prints received data and sender information to the T3 log. Useful for debugging. |
+| **PrintToLog** (Boolean) | If enabled, prints received data and sender information to the TiXL log. Useful for debugging. |
 
 ## Outputs
 | Name | Type |

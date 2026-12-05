@@ -79,6 +79,7 @@ internal static partial class WindowManager
     internal static readonly CollabWindow CollabWindow = new();
     internal static readonly CollabJoinRequestWindow CollabJoinRequestWindow = new();
     internal static readonly Analyze.Benchmark.BenchmarkWindow BenchmarkWindow = new();
+    internal static readonly IconViewerWindow IconViewerWindow = new();
 
     /// <summary>The version-welcome window matching the running build — only the "alpha" suffix gets the import/testing variant.</summary>
     internal static readonly WelcomeWindowBase WelcomeWindow = RuntimeAssemblies.IsAlpha
@@ -110,6 +111,7 @@ internal static partial class WindowManager
                 new IoViewWindow(),
                 new PerformanceWindow(),
                 BenchmarkWindow, // item shown in Help > Development Tools
+                IconViewerWindow, // item shown in Help > Development Tools
                 HelpWindow, // item shown in Help menu
                 Program.ConsoleLogWindow,
                 UtilitiesWindow,    // item shown in TiXL > Development menu

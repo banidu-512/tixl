@@ -785,11 +785,10 @@ internal sealed class SetupFlowOutliner
             CustomComponents.MenuGroupHeader("Add stream sender");
             var providers = OutputStreamRegistry.Providers;
             if (providers.Count == 0)
-                CustomComponents.DrawMenuItem(0, "No stream packages loaded (Spout, NDI, OMT)", isEnabled: false);
-
+                CustomComponents.DrawMenuItem(0, "No stream packages loaded (Spout, NDI, OMT)", isEnabled: false, reserveCheckmarkColumn: false, reserveIconColumn: false);
             for (var i = 0; i < providers.Count; i++)
             {
-                if (CustomComponents.DrawMenuItem(1 + i, providers[i].Kind))
+                if (CustomComponents.DrawMenuItem(1 + i, providers[i].Kind, reserveCheckmarkColumn: false, reserveIconColumn: false))
                 {
                     var stream = Plugs.AddStream(machineConfig, providers[i].Kind);
                     OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, stream.Id, stream.Name);
@@ -797,7 +796,8 @@ internal sealed class SetupFlowOutliner
             }
 
             CustomComponents.MenuGroupHeader("Add laser device");
-            if (CustomComponents.DrawMenuItem(101, "EtherDream DAC"))
+            // Flush left like the sender items above: this popup has no toggles and no icons.
+            if (CustomComponents.DrawMenuItem(101, "EtherDream DAC", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.EtherDream);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -806,7 +806,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("An Ether Dream DAC on the LAN — the bound laser output's frame streams to it directly.",
                                                 "Select the plug to set its DAC address and device settings.");
 
-            if (CustomComponents.DrawMenuItem(102, "PONK endpoint"))
+            if (CustomComponents.DrawMenuItem(102, "PONK endpoint", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Ponk);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -815,7 +815,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("A PONK receiver (e.g. MadMapper) — the bound laser output's frame streams to it directly.",
                                                 "Defaults to the 239.255.10.24:5583 multicast group; select the plug for a unicast host and device settings.");
 
-            if (CustomComponents.DrawMenuItem(103, "CITP capture"))
+            if (CustomComponents.DrawMenuItem(103, "CITP capture", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Citp);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -824,7 +824,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("A CITP laser feed consumer (e.g. a media server's laser module) — the bound laser output's frame streams to it directly.",
                                                 "Leave the port 0 for PLoc multicast discovery, or set a host and port for a direct capture connection.");
 
-            if (CustomComponents.DrawMenuItem(104, "showNET laser"))
+            if (CustomComponents.DrawMenuItem(104, "showNET laser", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.ShowNet);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -833,7 +833,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("A showNET laser (LaserAnimation Sollinger PHOENIX and compatibles) — the bound laser output's frame streams to it directly.",
                                                 "The laser announces itself on the LAN; the address picker lists what the probe listener found.");
 
-            if (CustomComponents.DrawMenuItem(105, "Helios DAC (USB)"))
+            if (CustomComponents.DrawMenuItem(105, "Helios DAC (USB)", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Helios);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -842,7 +842,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("A Helios Laser DAC connected over USB — the bound laser output's frame streams to it directly.",
                                                 "The DAC picker lists every connected Helios by its USB name; leave the device empty to stream to the first one found.");
 
-            if (CustomComponents.DrawMenuItem(106, "IDN laser"))
+            if (CustomComponents.DrawMenuItem(106, "IDN laser", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Idn);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -851,7 +851,7 @@ internal sealed class SetupFlowOutliner
             CustomComponents.TooltipForLastItem("An IDN laser receiver (ILDA IDN over the LAN — an FB4, a Helios OpenIDN adapter or any other IDN device) — the bound laser output's frame streams to it directly.",
                                                 "IDN devices answer the broadcast scan; the address picker lists what the scan listener found.");
 
-            if (CustomComponents.DrawMenuItem(107, "LaserCube"))
+            if (CustomComponents.DrawMenuItem(107, "LaserCube", reserveCheckmarkColumn: false, reserveIconColumn: false))
             {
                 var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.LaserCube);
                 OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
@@ -1079,13 +1079,14 @@ internal sealed class SetupFlowOutliner
 
     if (SetupPopup.Begin(AddContentMenuId))
     {
-        if (CustomComponents.DrawMenuItem(0, "SendToOutput Op"))
+        if (CustomComponents.DrawMenuItem(0, "SendToOutput Op", reserveCheckmarkColumn: false, reserveIconColumn: false))
             ContentSourceSync.AddContentSend(selection);
 
         CustomComponents.TooltipForLastItem("Adds a SendToOutput op to the open composition.",
                                             "A selected texture op is wired straight into it.");
 
-        if (CustomComponents.DrawMenuItem(1, EditorUiContent.DefaultName, isEnabled: editorUiSource == null))
+        if (CustomComponents.DrawMenuItem(1, EditorUiContent.DefaultName, isEnabled: editorUiSource == null,
+                                          reserveCheckmarkColumn: false, reserveIconColumn: false))
             EditorUiContent.AddSource(selection, setup);
 
         CustomComponents.TooltipForLastItem("Mirrors the editor window as content, to map onto a display.",
