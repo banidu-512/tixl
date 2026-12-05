@@ -365,7 +365,7 @@ internal static class AppMenuBar
                 Windows.Output.OutputWindow.EnterSetupOnPrimaryWindow();
 
             if (MenuItem("Edit Composition Settings", isEnabled: projectView != null))
-                WindowManager.ProjectSettingsWindow.Config.Visible = true;
+                WindowManager.CompositionSettingsWindow.Config.Visible = true;
 
             if (MenuItem("Save Project Thumbnail", isEnabled: currentProject != null && RenderProcess.MainOutputTexture != null))
             {
@@ -415,7 +415,7 @@ internal static class AppMenuBar
             WindowManager.SettingsWindow.DrawMenuItemToggle(UserActions.OpenSettings.ListShortcuts());
             {
                 var hasSettings = ProjectView.Focused?.CompositionInstance?.Symbol.CompositionSettings is { Enabled: true };
-                var window = WindowManager.ProjectSettingsWindow;
+                var window = WindowManager.CompositionSettingsWindow;
                 if (MenuItem("Composition Settings", isChecked: hasSettings))
                 {
                     window.Config.Visible = !window.Config.Visible;

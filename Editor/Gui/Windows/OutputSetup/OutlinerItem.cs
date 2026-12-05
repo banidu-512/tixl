@@ -84,6 +84,15 @@ internal sealed class OutlinerItem
         var lineHeight = (float)Math.Round(23 * scale);
         var indent = args.Depth * 12 * scale;
 
+        // The visible order, for shift-range selection: anchor and target must be positions in one list.
+        if (_drawOrderFrame != ImGui.GetFrameCount())
+        {
+            _drawOrderFrame = ImGui.GetFrameCount();
+            _drawOrder.Clear();
+        }
+
+        _drawOrder.Add((args.Kind, args.Id));
+
         var fade = args.IsMuted ? 0.45f : 1f;
 
         ImGui.PushID(args.Id.GetHashCode());
@@ -150,14 +159,17 @@ internal sealed class OutlinerItem
             if (io.KeyCtrl)
             {
                 selection.Toggle(args.Kind, args.Id);
+                _rangeAnchor = (args.Kind, args.Id);
             }
             else if (io.KeyShift)
             {
-                selection.Add(args.Kind, args.Id);
+                SelectRange(selection, args.Kind, args.Id);
+                // The anchor stays: the next shift+click re-spans from it.
             }
             else
             {
                 selection.Select(args.Kind, args.Id);
+                _rangeAnchor = (args.Kind, args.Id);
                 // A content item is a live op — a plain click selects it in the graph and brings it into view.
                 if (args.Kind == SetupEntityKinds.ContentSource)
                     ContentSourceSync.RevealContentOpInGraph(args.Id);
@@ -383,9 +395,41 @@ internal sealed class OutlinerItem
         return action;
     }
 
+    /// <summary>
+    /// Shift+click: selects everything between the anchor (the last item clicked without shift) and the
+    /// clicked item, in the strip's visible order, and replaces the selection with that span. Bounded to
+    /// the anchor's kind, so a range never sweeps across columns; without a usable anchor it just adds.
+    /// </summary>
+    private static void SelectRange(SetupEntitySelection selection, SetupEntityKinds kind, Guid id)
+    {
+        var anchorSeq = _drawOrder.IndexOf(_rangeAnchor);
+        var targetSeq = _drawOrder.IndexOf((kind, id));
+        if (_rangeAnchor.Id == Guid.Empty || _rangeAnchor.Kind != kind || anchorSeq < 0 || targetSeq < 0 || anchorSeq == targetSeq)
+        {
+            // No anchor yet, or one from another column: a shift behaves like ctrl without the toggle-off.
+            if (!selection.IsSelected(kind, id))
+                selection.Add(kind, id);
+
+            return;
+        }
+
+        // The clicked end becomes the primary, then every item of the kind between the two positions joins.
+        selection.Select(kind, id);
+        var from = Math.Min(anchorSeq, targetSeq);
+        var to = Math.Max(anchorSeq, targetSeq);
+        for (var i = from; i <= to; i++)
+        {
+            var (itemKind, itemId) = _drawOrder[i];
+            if (itemKind == kind && !selection.IsSelected(itemKind, itemId))
+                selection.Add(itemKind, itemId);
+        }
+    }
+
     /// <summary>Enters inline-rename mode for an item: selects it, seeds the buffer, and focuses the field next frame.</summary>
     public static void BeginRename(SetupEntitySelection selection, SetupEntityKinds kind, Guid id, string name)
     {
+        // A rename anchors the range as a plain click would — the click that opened it was one.
+        _rangeAnchor = (kind, id);
         selection.Select(kind, id);
         _renamingId = id;
         _renameBuffer = name ?? string.Empty;
@@ -602,6 +646,11 @@ internal sealed class OutlinerItem
     private static bool _movedRowAwaitsCursor;
 
     private static Guid _renamingId;
+
+    /** Visible item order of this frame and the anchor a shift+click spans from: the last item clicked without shift. */
+    private static readonly List<(SetupEntityKinds Kind, Guid Id)> _drawOrder = [];
+    private static int _drawOrderFrame = -1;
+    private static (SetupEntityKinds Kind, Guid Id) _rangeAnchor;
     private static string _renameBuffer = string.Empty;
     private static bool _renameFocusPending;
 }

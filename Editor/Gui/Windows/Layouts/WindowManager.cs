@@ -72,7 +72,7 @@ internal static partial class WindowManager
 
     internal static readonly SymbolLibrary SymbolLibrary = new();
     internal static readonly SettingsWindow SettingsWindow = new();
-    internal static readonly ProjectSettingsWindow ProjectSettingsWindow = new();
+    internal static readonly CompositionSettingsWindow CompositionSettingsWindow = new();
     internal static readonly UtilitiesWindow UtilitiesWindow = new();
     internal static readonly SnixlWindow SnixlWindow = new();
     internal static readonly GuidedFeatureTestsWindow GuidedFeatureTestsWindow = new();
@@ -117,7 +117,7 @@ internal static partial class WindowManager
                 UtilitiesWindow,    // item shown in TiXL > Development menu
                 GuidedFeatureTestsWindow,
                 SettingsWindow, // item shown in TiXL menu
-                ProjectSettingsWindow, // item shown in TiXL menu
+                CompositionSettingsWindow, // item shown in TiXL menu
                 WelcomeWindow, // opened from Help → Welcome / the version-welcome trigger
                 CollabWindow, // item shown in Window menu
                 CollabJoinRequestWindow, // popup only; not in the menus

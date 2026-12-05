@@ -155,6 +155,7 @@ public static partial class T3Ui
         ShareProjectDialog.Draw();
         RestoreBackupDialog.Draw();
         RenameProjectDialog.Draw();
+        ProjectPropertiesDialog.Draw();
         _couldNotLoadProjectDialog.Draw();
         _missingOperatorsDialog.Draw();
         _sendCrashReportsDialog.Draw();

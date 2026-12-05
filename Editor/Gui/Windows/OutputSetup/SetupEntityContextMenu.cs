@@ -1,6 +1,8 @@
 #nullable enable
 using ImGuiNET;
 using T3.Core.Output;
+using T3.Editor.Gui.Interaction;
+using T3.Editor.Gui.Interaction.Keyboard;
 using T3.Editor.Gui.Styling;
 using T3.Editor.UiModel.ProjectHandling;
 using T3.Editor.UiModel.Selection;
@@ -37,6 +39,9 @@ internal static class SetupEntityContextMenu
         // they can't be used.
         var multi = selection.IsSelected(kind, id) && selection.Count > 1;
 
+        // The group duplicate reads the machine config for the plug members; everything else comes off the setup.
+        OutputSetupHandling.TryGetActiveSetup(out _, out var machineConfig);
+
         // These menus carry no toggles or icons, so their labels sit flush left.
         CustomComponents.MenuItemsFlushLeft = true;
         CustomComponents.MenuItemsDisabled = multi;
@@ -66,14 +71,31 @@ internal static class SetupEntityContextMenu
         CustomComponents.MenuItemsDisabled = multi;
         ImGui.BeginDisabled(multi);
 
-        if (SetupActions.CanDuplicate(kind) && CustomComponents.DrawMenuItem(5, "Duplicate"))
+        if (SetupActions.CanDuplicate(kind) && CustomComponents.DrawMenuItem(5, "Duplicate", UserActions.Duplicate.ListShortcuts()))
+        {
             SetupActions.DuplicateEntity(selection, setup, kind, id);
+            CustomComponents.TooltipForLastItem("Clones this entity with a counted name — \"L1\" becomes \"L2\", \"Surface 1\" becomes \"Surface 2\".",
+                                                "Content sources are their own ops in the graph and can't be duplicated.");
+        }
 
         if (SetupActions.CanRename(kind) && CustomComponents.DrawMenuItem(3, "Rename"))
             OutlinerItem.BeginRename(selection, kind, id, name);
 
         ImGui.EndDisabled();
         CustomComponents.MenuItemsDisabled = false;
+
+        // Multi-selections duplicate as a group: every selected entity that can be cloned is copied with a
+        // counted name in one go, and the copies become the selection, so their shared rows can be edited
+        // together right away. Rename is inherently single, so it stays dimmed above.
+        if (multi)
+        {
+            var duplicable = SetupActions.CountDuplicable(selection, machineConfig);
+            if (duplicable > 0 && CustomComponents.DrawMenuItem(5, $"Duplicate {duplicable}", UserActions.Duplicate.ListShortcuts()))
+                SetupActions.DuplicateSelection(selection, setup, machineConfig);
+
+            CustomComponents.TooltipForLastItem("Clones each selected entity that can be duplicated — outputs, surfaces, patches, images, plans and plugs — with counted names, and selects the copies.",
+                                                "Content sources are their own ops in the graph and are skipped.");
+        }
 
         // Acts on the selection as a whole, like Delete below, so it lives outside the disabled block.
         if (SetupActions.CountSelectedSurfaces(selection) > 1 && CustomComponents.DrawMenuItem(6, "Arrange Walls"))
@@ -277,9 +299,11 @@ internal static class SetupEntityContextMenu
                 }
 
                 if (SetupActions.CanDuplicatePlug(plugMachineConfig, id)
-                    && CustomComponents.DrawMenuItem(21, "Duplicate"))
+                    && CustomComponents.DrawMenuItem(21, "Duplicate", UserActions.Duplicate.ListShortcuts()))
                 {
                     SetupActions.DuplicatePlug(plugMachineConfig, id);
+                    CustomComponents.TooltipForLastItem("Clones this device with a counted name — \"PONK\" becomes \"PONK 2\".",
+                                                        "The copy keeps the settings; set its address next.");
                 }
 
                 if (plugMachineConfig.FindStreamPlug(id) != null && CustomComponents.DrawMenuItem(16, "Remove stream"))

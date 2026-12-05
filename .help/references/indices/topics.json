@@ -87,16 +87,16 @@
       "docFile": "references/topics/ui/Settings.md",
       "ns": "ui"
     },
-    "ui:ProjectSettings": {
-      "term": "Project Settings",
+    "ui:CompositionSettings": {
+      "term": "Composition Settings",
       "parent": null,
       "synonyms": [
-        "Composition settings"
+        "Project Settings"
       ],
       "classes": [
-        "ProjectSettingsWindow"
+        "CompositionSettingsWindow"
       ],
-      "docFile": "references/topics/ui/ProjectSettings.md",
+      "docFile": "references/topics/ui/CompositionSettings.md",
       "ns": "ui"
     },
     "ui:Symbol": {
@@ -127,6 +127,20 @@
         "EditableSymbolProject"
       ],
       "docFile": "references/topics/ui/UserProject.md",
+      "ns": "ui"
+    },
+    "ui:ProjectProperties": {
+      "term": "Project Properties",
+      "parent": null,
+      "synonyms": [
+        "Dependencies",
+        "Project Dependencies",
+        "Package Properties"
+      ],
+      "classes": [
+        "ProjectPropertiesDialog"
+      ],
+      "docFile": "references/topics/ui/ProjectProperties.md",
       "ns": "ui"
     },
     "ui:Asset": {

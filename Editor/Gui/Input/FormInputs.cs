@@ -112,6 +112,20 @@ internal static class FormInputs
         string? tooltip = null,
         int defaultValue = NotADefaultValue)
     {
+        var result = AddIntWithEditState(label, ref value, min, max, scale, tooltip, defaultValue);
+        return (result & InputEditStateFlags.Modified) != InputEditStateFlags.Nothing;
+    }
+
+    /// <summary>Like <see cref="AddInt"/> but returns the full edit state, so callers can tell a drag in
+    /// progress (<see cref="InputEditStateFlags.Modified"/>) from its completion (<see cref="InputEditStateFlags.Finished"/>).</summary>
+    public static InputEditStateFlags AddIntWithEditState(string label,
+        ref int value,
+        int min = int.MinValue,
+        int max = int.MaxValue,
+        float scale = 1,
+        string? tooltip = null,
+        int defaultValue = NotADefaultValue)
+    {
         var hasReset = defaultValue != NotADefaultValue;
         var isDefault = hasReset && value == defaultValue;
 
@@ -137,8 +151,7 @@ internal static class FormInputs
         if (isDefault)
             ImGui.PopStyleVar();
 
-        var modified = (result & InputEditStateFlags.Modified) != InputEditStateFlags.Nothing;
-        return modified;
+        return result;
     }
 
     private const float DefaultFadeAlpha = 0.7f;
@@ -643,7 +656,7 @@ internal static class FormInputs
             var drawList = ImGui.GetWindowDrawList();
             var minPos = ImGui.GetItemRectMin();
             var maxPos = ImGui.GetItemRectMax();
-            drawList.PushClipRect(minPos, maxPos);
+            drawList.PushClipRect(minPos, maxPos, true);
             drawList.AddText(minPos + new Vector2(8, 3) * T3Ui.UiScaleFactor, UiColors.ForegroundFull.Fade(0.25f),
                 placeHolder);
             drawList.PopClipRect();
@@ -723,7 +736,7 @@ internal static class FormInputs
             var drawList = ImGui.GetWindowDrawList();
             var minPos = ImGui.GetItemRectMin();
             var maxPos = ImGui.GetItemRectMax();
-            drawList.PushClipRect(minPos, maxPos);
+            drawList.PushClipRect(minPos, maxPos, true);
             drawList.AddText(minPos + new Vector2(8, 3) * T3Ui.UiScaleFactor, UiColors.ForegroundFull.Fade(0.25f),
                 placeHolder);
             drawList.PopClipRect();
@@ -777,7 +790,7 @@ internal static class FormInputs
             var drawList = ImGui.GetWindowDrawList();
             var minPos = ImGui.GetItemRectMin();
             var maxPos = ImGui.GetItemRectMax();
-            drawList.PushClipRect(minPos, maxPos);
+            drawList.PushClipRect(minPos, maxPos, true);
             drawList.AddText(minPos + new Vector2(8, 3), UiColors.ForegroundFull.Fade(0.25f), placeHolder);
             drawList.PopClipRect();
         }

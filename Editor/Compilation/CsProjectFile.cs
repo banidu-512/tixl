@@ -62,6 +62,45 @@ internal sealed class CsProjectFile
     /** A package property such as Title or PackageLicenseExpression, or null if the project doesn't set it. */
     public string? GetPackageProperty(PropertyType propertyType) => _projectRootElement.GetPropertyOrNull(propertyType);
 
+    /** The Title property, cached because the Hub draws it every frame. Null if the project doesn't set one. */
+    public string? Title
+    {
+        get
+        {
+            if (!_isTitleRead)
+            {
+                _title = GetPackageProperty(PropertyType.Title);
+                _isTitleRead = true;
+            }
+
+            return _title;
+        }
+    }
+
+    /** Sets a package property such as Title, or removes it when the value is empty, and saves the project file. */
+    public void SetPackageProperty(PropertyType propertyType, string? value)
+    {
+        if (propertyType == PropertyType.Title)
+            _isTitleRead = false;
+
+        if (string.IsNullOrWhiteSpace(value))
+            _projectRootElement.RemoveProperty(propertyType);
+        else
+            _projectRootElement.SetOrAddProperty(propertyType, value.Trim());
+
+        UpdateLastModifiedDate();
+    }
+
+    /** The packages this project declares it depends on, read from the project file. */
+    public List<PackageDependency> GetDependencies() => _projectRootElement.GetOperatorPackages();
+
+    /** Replaces the declared dependencies and saves the project file. They take effect without a recompile. */
+    public void SetDependencies(IReadOnlyList<PackageDependency> dependencies)
+    {
+        _projectRootElement.SetOperatorPackages(dependencies);
+        UpdateLastModifiedDate();
+    }
+
     public Guid PackageId
     {
         get
@@ -691,4 +730,6 @@ internal sealed class CsProjectFile
     private readonly string _debugRootDirectory;
     private readonly ProjectRootElement _projectRootElement;
     private readonly FileInfo _fileInfo;
+    private string? _title;
+    private bool _isTitleRead;
 }

@@ -275,15 +275,55 @@ internal static partial class SetupParameterView
         return kind is SetupEntityKinds.Output or SetupEntityKinds.Patch;
     }
 
+    /// <summary>
+    /// The other selected surfaces for fanning the card's shape rows out (ctrl/shift-extend, primary
+    /// excluded). Plan-bound surfaces are left out: a wall's size and place come from its plan, so a
+    /// shared resize would fight it.
+    /// </summary>
+    private static List<Surface> OtherSelectedSurfaces(Setup setup, Surface primary)
+    {
+        var others = new List<Surface>();
+        var selection = GlobalSelectionHandling.SetupEntities;
+        if (selection.Count < 2)
+            return others;
+
+        foreach (var target in selection.Targets)
+        {
+            if (target.Kind != SetupEntityKinds.Surface || target.EntityId == primary.Id)
+                continue;
+
+            var surface = setup.FindSurface(target.EntityId);
+            if (surface != null && setup.FindFloorPlanOf(surface.Id, out _) == null)
+                others.Add(surface);
+        }
+
+        return others;
+    }
+
     private static void DrawSurfaceCard(Setup setup, Guid id)
     {
         var surface = setup.FindSurface(id);
         if (surface == null)
             return;
 
+        // Shape rows fan out across a multi-selection, like the output card's shared rows do.
+        var others = OtherSelectedSurfaces(setup, surface);
+        if (others.Count > 0)
+        {
+            FormInputs.AddHint($"Editing {others.Count + 1} surfaces together - size, facing, rotation and the raster rows apply to all of them. "
+                               + "Position and the corner pins stay on this one.");
+        }
+
         var render = surface.IsRendered;
         if (FormInputs.AddCheckBox("Render", ref render, "Skip drawing this surface without removing it."))
-            SetupUndo.RunUndoable("Toggle render", setup, () => surface.IsRendered = render);
+        {
+            SetupUndo.RunUndoable("Toggle render", setup, () =>
+                                                            {
+                                                                surface.IsRendered = render;
+                                                                foreach (var other in others)
+                                                                    other.IsRendered = render;
+                                                            });
+        }
 
         var plan = setup.FindFloorPlanOf(surface.Id, out var planSegment);
         if (plan != null)
@@ -318,7 +358,7 @@ internal static partial class SetupParameterView
         }
 
         if (surface.Kind == Surface.Kinds.Physical)
-            DrawStageOrientationRows(setup, surface, readOnly: plan != null);
+            DrawStageOrientationRows(setup, surface, readOnly: plan != null, others);
 
         // A Layout child inherits its parent's plane, so it's placed in the parent's local space instead of the stage.
         if (surface.Kind == Surface.Kinds.Layout)
@@ -380,6 +420,10 @@ internal static partial class SetupParameterView
             else
             {
                 SurfaceMetrics.RemeterSurface(setup, surface, typed);
+
+                // Same size on every selected surface, each honouring its own aspect lock.
+                foreach (var other in others)
+                    SurfaceMetrics.RemeterSurface(setup, other, ConstrainSize(other.SizeInMeters, new Vector2(size[0], size[1]), other.IsAspectLocked));
             }
         }
 
@@ -389,7 +433,12 @@ internal static partial class SetupParameterView
         if (FormInputs.AddCheckBox("Show size raster", ref showGrid,
                                    "Projects a real-world grid (no content needed) so you can hand-align the corner-pin to physical wall features. Only while the editor runs: an exported show never projects it."))
         {
-            SetupUndo.RunUndoable("Toggle raster", setup, () => surface.ShowGrid = showGrid);
+            SetupUndo.RunUndoable("Toggle raster", setup, () =>
+                                                              {
+                                                                  surface.ShowGrid = showGrid;
+                                                                  foreach (var other in others)
+                                                                      other.ShowGrid = showGrid;
+                                                              });
         }
 
         if (surface.ShowGrid)
@@ -399,7 +448,11 @@ internal static partial class SetupParameterView
                                             "Minor lines per metre; 1 draws metre lines only. They fade out once too dense to resolve.");
             BeginFieldUndo(setup, gridCellState);
             if ((gridCellState & InputEditStateFlags.Modified) != 0)
+            {
                 surface.GridSubdivisions = Math.Clamp(subdivisions[0], 1, 100);
+                foreach (var other in others)
+                    other.GridSubdivisions = surface.GridSubdivisions;
+            }
 
             CommitFieldUndo(setup, "Change raster", gridCellState);
         }
@@ -408,7 +461,12 @@ internal static partial class SetupParameterView
         if (FormInputs.AddCheckBox("Show measuring lines", ref showMeasuringLines,
                                    "Projects the surface's measuring lines onto the wall, so a line can be nudged until it lies along the real feature it was drawn on. Calibrate shows them too while it is on."))
         {
-            SetupUndo.RunUndoable("Toggle measuring lines", setup, () => surface.ShowMeasuringLines = showMeasuringLines);
+            SetupUndo.RunUndoable("Toggle measuring lines", setup, () =>
+                                                                       {
+                                                                           surface.ShowMeasuringLines = showMeasuringLines;
+                                                                           foreach (var other in others)
+                                                                               other.ShowMeasuringLines = showMeasuringLines;
+                                                                       });
         }
 
         DrawMappingModeRows(setup, surface);
@@ -456,8 +514,9 @@ internal static partial class SetupParameterView
         }
     }
 
-    /// <summary>How a physical surface is turned in the stage: yaw, pitch and roll, for reading and fine-tuning a free surface.</summary>
-    private static void DrawStageOrientationRows(Setup setup, Surface surface, bool readOnly)
+    /// <summary>How a physical surface is turned in the stage: yaw, pitch and roll, for reading and fine-tuning a free surface.
+    /// A multi-selection fans the facing and rotation out: every surface keeps its position and takes the same orientation.</summary>
+    private static void DrawStageOrientationRows(Setup setup, Surface surface, bool readOnly, List<Surface>? others = null)
     {
         var orientation = surface.Placement?.Pose.Orientation ?? System.Numerics.Quaternion.Identity;
         var degrees = StagePlacing.ToYawPitchRollDegrees(orientation);
@@ -482,9 +541,13 @@ internal static partial class SetupParameterView
                                 };
                 SetupUndo.RunUndoable($"Face {facing}", setup, () =>
                                                               {
-                                                                  var placement = surface.Placement ??= new Surface.StagePlacement();
-                                                                  placement.Pose = new Pose(placement.Pose.Position,
-                                                                                            StagePlacing.FromYawPitchRollDegrees(new System.Numerics.Vector3(degrees.X, pitch, degrees.Z)));
+                                                                  SetSurfaceFacing(surface, degrees.X, pitch, degrees.Z);
+                                                                  foreach (var other in others ?? [])
+                                                                  {
+                                                                      var otherDegrees = StagePlacing.ToYawPitchRollDegrees(other.Placement?.Pose.Orientation
+                                                                                                                                           ?? System.Numerics.Quaternion.Identity);
+                                                                      SetSurfaceFacing(other, otherDegrees.X, pitch, otherDegrees.Z);
+                                                                  }
                                                               });
                 degrees = StagePlacing.ToYawPitchRollDegrees(surface.Placement!.Pose.Orientation);
             }
@@ -496,12 +559,28 @@ internal static partial class SetupParameterView
         BeginFieldUndo(setup, rotationState);
         if ((rotationState & InputEditStateFlags.Modified) != 0)
         {
-            var placement = surface.Placement ??= new Surface.StagePlacement();
-            placement.Pose = new Pose(placement.Pose.Position,
-                                      StagePlacing.FromYawPitchRollDegrees(new System.Numerics.Vector3(rotation[0], rotation[1], rotation[2])));
+            SetSurfaceOrientation(surface, rotation[0], rotation[1], rotation[2]);
+            foreach (var other in others ?? [])
+                SetSurfaceOrientation(other, rotation[0], rotation[1], rotation[2]);
         }
 
         CommitFieldUndo(setup, "Turn surface", rotationState);
+    }
+
+    /// <summary>Sets one surface's pitch while keeping its yaw and roll, inside the caller's undo step.</summary>
+    private static void SetSurfaceFacing(Surface target, float yawDegrees, float pitchDegrees, float rollDegrees)
+    {
+        var placement = target.Placement ??= new Surface.StagePlacement();
+        placement.Pose = new Pose(placement.Pose.Position,
+                                  StagePlacing.FromYawPitchRollDegrees(new System.Numerics.Vector3(yawDegrees, pitchDegrees, rollDegrees)));
+    }
+
+    /// <summary>Sets one surface's orientation, keeping its position, inside the caller's undo step.</summary>
+    private static void SetSurfaceOrientation(Surface target, float yaw, float pitch, float roll)
+    {
+        var placement = target.Placement ??= new Surface.StagePlacement();
+        placement.Pose = new Pose(placement.Pose.Position,
+                                  StagePlacing.FromYawPitchRollDegrees(new System.Numerics.Vector3(yaw, pitch, roll)));
     }
 
     /// <summary>
@@ -678,6 +757,51 @@ internal static partial class SetupParameterView
         });
     }
 
+    /// <summary>
+    /// The other selected laser plugs of the primary's protocol, for fanning a device row out: same kind
+    /// (ctrl/shift-extend in Local Bindings), primary excluded. Empty for a single plug.
+    /// </summary>
+    private static List<LaserPlug> OtherSelectedLaserPlugs(MachineConfig machineConfig, LaserPlug primary)
+    {
+        var others = new List<LaserPlug>();
+        var selection = GlobalSelectionHandling.SetupEntities;
+        if (selection.Count < 2)
+            return others;
+
+        foreach (var target in selection.Targets)
+        {
+            if (target.Kind != SetupEntityKinds.Plug || target.EntityId == primary.Id)
+                continue;
+
+            var plug = machineConfig.FindLaserPlug(target.EntityId);
+            if (plug != null && plug.Kind == primary.Kind)
+                others.Add(plug);
+        }
+
+        return others;
+    }
+
+    /// <summary>Same as <see cref="OtherSelectedLaserPlugs"/> for stream plugs (Spout, NDI, …).</summary>
+    private static List<StreamPlug> OtherSelectedStreamPlugs(MachineConfig machineConfig, StreamPlug primary)
+    {
+        var others = new List<StreamPlug>();
+        var selection = GlobalSelectionHandling.SetupEntities;
+        if (selection.Count < 2)
+            return others;
+
+        foreach (var target in selection.Targets)
+        {
+            if (target.Kind != SetupEntityKinds.Plug || target.EntityId == primary.Id)
+                continue;
+
+            var plug = machineConfig.FindStreamPlug(target.EntityId);
+            if (plug != null && plug.Kind == primary.Kind)
+                others.Add(plug);
+        }
+
+        return others;
+    }
+
     /// <summary>Safety-settings fan-out: every target gets its own settings object created on demand.</summary>
     private static void EditSafety(Setup setup, string undoLabel, OutputDefinition primary,
                                    Action<LaserProcessingSettings.SafetySettings> edit)
@@ -706,15 +830,20 @@ internal static partial class SetupParameterView
         FormInputs.Indent(OutputCardExtraIndent);
 
         var isLaser = output.Kind == OutputDefinition.Kinds.Laser;
-        if (isLaser)
         {
             var editTargetCount = CollectEditTargets(setup, output).Count;
             if (editTargetCount > 1)
             {
-                FormInputs.AddHint($"Editing {editTargetCount} laser outputs together - the shared settings below apply to all of them. "
-                                   + "Per-device aim (setup rect, warp corners, masks) stays on this one.");
+                FormInputs.AddHint(isLaser
+                                       ? $"Editing {editTargetCount} laser outputs together - the shared settings below apply to all of them. "
+                                         + "Per-device aim (setup rect, warp corners, masks) stays on this one."
+                                       : $"Editing {editTargetCount} outputs together - the shared settings below apply to all of them. "
+                                         + "Per-device geometry (corner pins, keystone) stays on this one.");
             }
+        }
 
+        if (isLaser)
+        {
             DrawLaserStatusStrip(machineConfig, output);
         }
 
@@ -1350,6 +1479,14 @@ internal static partial class SetupParameterView
 
         DrawLaserPlugStatus(plug, boundOutput);
 
+        // Device rows fan out across a multi-selection of same-protocol plugs, like the output card's rows do.
+        var others = OtherSelectedLaserPlugs(machineConfig, plug);
+        if (others.Count > 0)
+        {
+            FormInputs.AddHint($"Editing {others.Count + 1} laser devices together - the device rows below apply to all of them. "
+                               + "Address, sender/feed name and the per-device status stay on this one.");
+        }
+
         PanelLayout.BeginSection("Connection");
         FormInputs.DrawInputLabel("Address");
         if (_laserAddressPlug != plug.Id)
@@ -1617,7 +1754,7 @@ internal static partial class SetupParameterView
 
         PanelLayout.EndSection();
 
-        DrawLaserDeviceSettings(machineConfig, plug);
+        DrawLaserDeviceSettings(machineConfig, plug, others);
     }
 
     /// <summary>The plug's protocol, what it streams for, and the live status of the driver behind it.</summary>
@@ -1786,8 +1923,9 @@ internal static partial class SetupParameterView
         return committed;
     }
 
-    /// <summary>Device settings of the plug — machine state, saved on change like the address.</summary>
-    private static void DrawLaserDeviceSettings(MachineConfig machineConfig, LaserPlug plug)
+    /// <summary>Device settings of the plug — machine state, saved on change like the address.
+    /// <paramref name="others"/> carries the other selected same-protocol plugs the rows fan out to.</summary>
+    private static void DrawLaserDeviceSettings(MachineConfig machineConfig, LaserPlug plug, List<LaserPlug> others)
     {
         // The model is picked on the bound OUTPUT's Projection section (the projector-side thinking); the plug
         // carries the device values the model filled and shows its name read-only.
@@ -1801,9 +1939,12 @@ internal static partial class SetupParameterView
             var device = plug.EtherDreamSettings;
             DrawLaserScanRate("ResetScanRate",
                               "Points per second requested from the DAC; 0 = the output op's own input. Stream more points per second than this or the DAC buffer drains and playback halts.",
-                              ref device.ScanRate);
+                              ref device.ScanRate,
+                              v => { foreach (var other in others) other.EtherDreamSettings.ScanRate = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.EtherDreamSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.EtherDreamSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.Ponk)
         {
@@ -1813,6 +1954,9 @@ internal static partial class SetupParameterView
             if (FormInputs.AddCheckBox("Multicast", ref multicast, "Send to the multicast group (how MadMapper discovers PONK senders); off sends unicast."))
             {
                 device.UseMulticast = multicast;
+                foreach (var other in others)
+                    other.PonkSettings.UseMulticast = multicast;
+
                 OutputSetupHandling.SaveActive();
             }
 
@@ -1820,6 +1964,8 @@ internal static partial class SetupParameterView
                          () =>
                              {
                                  device.UseMulticast = true;
+                                 foreach (var other in others)
+                                     other.PonkSettings.UseMulticast = true;
                                  OutputSetupHandling.SaveActive();
                              }, null);
 
@@ -1832,39 +1978,53 @@ internal static partial class SetupParameterView
             if ((speedState & InputEditStateFlags.Modified) != 0)
             {
                 device.MaxScanSpeed = MathF.Max(0.01f, maxSpeed[0]);
-                OutputSetupHandling.SaveActive();
+                foreach (var other in others)
+                    other.PonkSettings.MaxScanSpeed = device.MaxScanSpeed;
             }
+
+            SaveMachineFieldOnFinished(speedState);
 
             DrawRowReset("ResetScanSpeed", "scan speed",
                          () =>
                              {
                                  device.MaxScanSpeed = 1f;
+                                 foreach (var other in others)
+                                     other.PonkSettings.MaxScanSpeed = 1f;
                                  OutputSetupHandling.SaveActive();
                              }, null);
 
             DrawLaserKeepalive("ResetPonkKeepalive",
                                "Keeps sending blanked repeats while the LASER master is off, so the receiver does not time out. This never streams live content past the master.",
-                               false, ref device.Keepalive);
+                               false, ref device.Keepalive,
+                               v => { foreach (var other in others) other.PonkSettings.Keepalive = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.PonkSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.PonkSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.ShowNet)
         {
             var device = plug.ShowNetSettings;
             DrawLaserScanRate("ResetShowNetScanRate",
                               "Points per second requested from the laser; 0 = the 30 kpps default — the device's ticks-per-point divisor.",
-                              ref device.ScanRate);
+                              ref device.ScanRate,
+                              v => { foreach (var other in others) other.ShowNetSettings.ScanRate = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.ShowNetSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.ShowNetSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.Helios)
         {
             var device = plug.HeliosSettings;
             DrawLaserScanRate("ResetHeliosScanRate",
                               "Points per second requested from the DAC; 0 = the 30 kpps default — the DAC replays each frame for points / rate seconds until the next one arrives.",
-                              ref device.ScanRate);
+                              ref device.ScanRate,
+                              v => { foreach (var other in others) other.HeliosSettings.ScanRate = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.HeliosSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.HeliosSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.Idn)
         {
@@ -1876,31 +2036,42 @@ internal static partial class SetupParameterView
             if ((channelState & InputEditStateFlags.Modified) != 0)
             {
                 device.Channel = Math.Clamp(channel[0], 0, 64);
-                OutputSetupHandling.SaveActive();
+                foreach (var other in others)
+                    other.IdnSettings.Channel = device.Channel;
             }
+
+            SaveMachineFieldOnFinished(channelState);
 
             DrawLaserScanRate("ResetIdnScanRate",
                               "Points per second requested from the receiver; 0 = the 30 kpps default — the sample durations the receiver paces its scanner output by.",
-                              ref device.ScanRate);
+                              ref device.ScanRate,
+                              v => { foreach (var other in others) other.IdnSettings.ScanRate = v; });
 
             DrawLaserKeepalive("ResetIdnKeepalive",
                                "Keeps the session and blanked repeats alive while the LASER master is off. This never streams live content past the master.",
-                               false, ref device.Keepalive);
+                               false, ref device.Keepalive,
+                               v => { foreach (var other in others) other.IdnSettings.Keepalive = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.IdnSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.IdnSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.LaserCube)
         {
             var device = plug.LaserCubeSettings;
             DrawLaserScanRate("ResetLaserCubeScanRate",
                               "Points per second the cube drains its ring buffer at; 0 = the 30 kpps default. Sent with the session opener (SetRate) and reapplied when the master returns.",
-                              ref device.ScanRate);
+                              ref device.ScanRate,
+                              v => { foreach (var other in others) other.LaserCubeSettings.ScanRate = v; });
 
             DrawLaserKeepalive("ResetLaserCubeKeepalive",
                                "Keeps the session warm while the LASER master is off. The cube's output stays disabled; this never streams live content past the master.",
-                               false, ref device.Keepalive);
+                               false, ref device.Keepalive,
+                               v => { foreach (var other in others) other.LaserCubeSettings.Keepalive = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.LaserCubeSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.LaserCubeSettings.SwapColorChannels = v; });
         }
         else if (plug.Kind == LaserPlug.Kinds.Citp)
         {
@@ -1915,9 +2086,12 @@ internal static partial class SetupParameterView
 
             DrawLaserKeepalive("ResetCitpKeepalive",
                                "Keeps the feed streaming while the LASER master is off. CITP is a previz path that never drives projectors, so this defaults to on - Capture keeps showing the show while the real beam is dark.",
-                               true, ref device.Keepalive);
+                               true, ref device.Keepalive,
+                               v => { foreach (var other in others) other.CitpSettings.Keepalive = v; });
 
-            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels);
+            DrawLaserCeilingAndSwap(machineConfig, plug, ref device.MaxBrightness, ref device.SwapColorChannels,
+                                    v => { foreach (var other in others) other.CitpSettings.MaxBrightness = v; },
+                                    v => { foreach (var other in others) other.CitpSettings.SwapColorChannels = v; });
         }
 
         PanelLayout.EndSection();
@@ -1948,31 +2122,43 @@ internal static partial class SetupParameterView
     }
 
     /// <summary>Scan rate in points per second; 30000 is the reset value of every protocol that has one.</summary>
-    private static void DrawLaserScanRate(string resetId, string tooltip, ref int scanRate)
+    private static void DrawLaserScanRate(string resetId, string tooltip, ref int scanRate, Action<int>? applyToOthers = null)
     {
         Span<int> value = [scanRate];
         var state = DrawIntsRow("Scan rate (pps)", value, tooltip, reserveRight: 22);
         if ((state & InputEditStateFlags.Modified) != 0)
         {
             scanRate = Math.Clamp(value[0], 0, 100000);
-            OutputSetupHandling.SaveActive();
+            applyToOthers?.Invoke(scanRate);
         }
+
+        SaveMachineFieldOnFinished(state);
 
         var reset = false;
         DrawRowReset(resetId, "scan rate", () => reset = true, null);
         if (reset)
         {
             scanRate = 30000;
+            applyToOthers?.Invoke(scanRate);
             OutputSetupHandling.SaveActive();
         }
     }
 
-    private static void DrawLaserKeepalive(string resetId, string tooltip, bool defaultValue, ref bool keepalive)
+    /** Machine-side drag rows apply live through the shared settings objects; only the finished gesture
+        persists. SaveActive rewrites both setup files and, as a boygroup server, broadcasts every setup. */
+    private static void SaveMachineFieldOnFinished(InputEditStateFlags state)
+    {
+        if ((state & InputEditStateFlags.Finished) != 0)
+            OutputSetupHandling.SaveActive();
+    }
+
+    private static void DrawLaserKeepalive(string resetId, string tooltip, bool defaultValue, ref bool keepalive, Action<bool>? applyToOthers = null)
     {
         var value = keepalive;
         if (FormInputs.AddCheckBox("Keepalive", ref value, tooltip))
         {
             keepalive = value;
+            applyToOthers?.Invoke(value);
             OutputSetupHandling.SaveActive();
         }
 
@@ -1981,6 +2167,7 @@ internal static partial class SetupParameterView
         if (reset)
         {
             keepalive = defaultValue;
+            applyToOthers?.Invoke(defaultValue);
             OutputSetupHandling.SaveActive();
         }
     }
@@ -2018,7 +2205,8 @@ internal static partial class SetupParameterView
 
     /// <summary>The two device settings every laser protocol shares: the final brightness ceiling
     /// applied at encode (the non-bypassable audit) and the RGB/BGR channel order.</summary>
-    private static void DrawLaserCeilingAndSwap(MachineConfig machineConfig, LaserPlug plug, ref float maxBrightness, ref bool swap)
+    private static void DrawLaserCeilingAndSwap(MachineConfig machineConfig, LaserPlug plug, ref float maxBrightness, ref bool swap,
+                                                Action<float>? applyCeilingToOthers = null, Action<bool>? applySwapToOthers = null)
     {
         Span<float> ceiling = [maxBrightness];
         var ceilingState = DrawFloatsRow("Brightness ceiling", ceiling, "Final intensity ceiling (0..1) applied to every point right before streaming - runs inside the device, so no upstream bug can exceed it.",
@@ -2026,8 +2214,10 @@ internal static partial class SetupParameterView
         if ((ceilingState & InputEditStateFlags.Modified) != 0)
         {
             maxBrightness = Math.Clamp(ceiling[0], 0f, 1f);
-            OutputSetupHandling.SaveActive();
+            applyCeilingToOthers?.Invoke(maxBrightness);
         }
+
+        SaveMachineFieldOnFinished(ceilingState);
 
         // The resets flag through DrawRowReset and apply here: the values are ref parameters,
         // which lambdas must not capture.
@@ -2036,6 +2226,7 @@ internal static partial class SetupParameterView
         if (ceilingReset)
         {
             maxBrightness = 1f;
+            applyCeilingToOthers?.Invoke(maxBrightness);
             OutputSetupHandling.SaveActive();
         }
 
@@ -2043,6 +2234,7 @@ internal static partial class SetupParameterView
         if (FormInputs.AddCheckBox("Swap color channels", ref swapChannels, "Some projectors expect the color channels as BGR - swaps R and B when on."))
         {
             swap = swapChannels;
+            applySwapToOthers?.Invoke(swapChannels);
             OutputSetupHandling.SaveActive();
         }
 
@@ -2051,6 +2243,7 @@ internal static partial class SetupParameterView
         if (swapReset)
         {
             swap = false;
+            applySwapToOthers?.Invoke(false);
             OutputSetupHandling.SaveActive();
         }
     }
@@ -2315,14 +2508,18 @@ internal static partial class SetupParameterView
                                           }), null);
 
         var staticPercent = safety.MaxStaticIntensity * 100f;
-        if (FormInputs.AddFloat("Max static beam %", ref staticPercent, 0f, 100f, 0.5f,
-                                clampMin: true, clampMax: true,
-                                tooltip: "Intensity fraction a stationary beam keeps after the dwell limit, instead of blanking - the venue-controlled equivalent of the safety guide's 'max non-moving beam intensity'. 0 = blank (scan-fail default). WARNING: raising this lets a holding beam output real power - be sure nobody and nothing could be burnt by the beam before changing it."))
+        var staticState = FormInputs.AddFloatWithEditState("Max static beam %", ref staticPercent, 0f, 100f, 0.5f,
+                                                           clampMin: true, clampMax: true,
+                                                           tooltip: "Intensity fraction a stationary beam keeps after the dwell limit, instead of blanking - the venue-controlled equivalent of the safety guide's 'max non-moving beam intensity'. 0 = blank (scan-fail default). WARNING: raising this lets a holding beam output real power - be sure nobody and nothing could be burnt by the beam before changing it.");
+        BeginFieldUndo(setup, staticState);
+        if ((staticState & InputEditStateFlags.Modified) != 0)
         {
             foreach (var target in CollectEditTargets(setup, output))
                 (target.LaserProcessing ??= new LaserProcessingSettings()).Safety.MaxStaticIntensity =
                     Math.Clamp(staticPercent / 100f, 0f, 1f);
         }
+
+        CommitFieldUndo(setup, "Laser static beam", staticState);
 
         Span<float> flips =
         [
@@ -2376,12 +2573,24 @@ internal static partial class SetupParameterView
             BeginFieldUndo(setup, gammaState);
             if ((gammaState & InputEditStateFlags.Modified) != 0)
             {
-                // Linked mode: any channel edit drives all three with its value.
-                var linked = _linkGammaChannels
-                                 && !float.IsNaN(gammas[0])
-                                 && (float.IsNaN(gammas[1]) || gammas[1].Equals(gammas[0]))
-                                 && (float.IsNaN(gammas[2]) || gammas[2].Equals(gammas[0]));
-                var gamma = float.IsNaN(gammas[0]) ? 1f : Math.Clamp(gammas[0], 0.1f, 8f);
+                // Linked mode: any channel edit drives all three with its value. The edited field is found
+                // by comparing against the stored values - the fields themselves can't say which one moved.
+                var edited = float.NaN;
+                if (_linkGammaChannels)
+                {
+                    Span<float> stored = [safety.ColorGammaR, safety.ColorGammaG, safety.ColorGammaB];
+                    for (var i = 0; i < gammas.Length; i++)
+                    {
+                        if (float.IsNaN(gammas[i]) || gammas[i].Equals(stored[i]))
+                            continue;
+
+                        edited = gammas[i];
+                        break;
+                    }
+                }
+
+                var linked = !float.IsNaN(edited);
+                var gamma = linked ? Math.Clamp(edited, 0.1f, 8f) : float.IsNaN(gammas[0]) ? 1f : Math.Clamp(gammas[0], 0.1f, 8f);
                 var gammaG = linked ? gamma : float.IsNaN(gammas[1]) ? 1f : Math.Clamp(gammas[1], 0.1f, 8f);
                 var gammaB = linked ? gamma : float.IsNaN(gammas[2]) ? 1f : Math.Clamp(gammas[2], 0.1f, 8f);
                 foreach (var target in CollectEditTargets(setup, output))
@@ -2810,16 +3019,16 @@ internal static partial class SetupParameterView
                 ImGui.SameLine();
                 ImGui.SetNextItemWidth(60f * T3Ui.UiScaleFactor);
                 var level = mask.Level;
-                if (ImGui.DragFloat("##masklevel", ref level, 0.005f, 0f, 1f, "{0:0.00}"))
+                ImGui.DragFloat("##masklevel", ref level, 0.005f, 0f, 1f, "{0:0.00}");
+                var levelState = EditStateOfLastItem();
+                BeginFieldUndo(setup, levelState);
+                if ((levelState & InputEditStateFlags.Modified) != 0)
                 {
-                    var capturedValue = Math.Clamp(level, 0f, 1f);
-                    var captured = i;
-                    SetupUndo.RunUndoable("Set laser mask level", setup, () =>
-                                                                             {
-                                                                                 safety.Masks[captured].Level = capturedValue;
-                                                                                 safety.MasksChanged();
-                                                                             });
+                    safety.Masks[i].Level = Math.Clamp(level, 0f, 1f);
+                    safety.MasksChanged();
                 }
+
+                CommitFieldUndo(setup, "Set laser mask level", levelState);
 
                 if (ImGui.IsItemHovered())
                     ImGui.SetTooltip("Beam level kept inside the mask: 0 blanks it, 0.05 keeps a faint 5% beam (reduced-level audience scanning), 1 would change nothing.");
@@ -3309,6 +3518,14 @@ internal static partial class SetupParameterView
         if (stream == null)
             return;
 
+        // Device rows fan out across a multi-selection of same-protocol stream plugs.
+        var streamOthers = OtherSelectedStreamPlugs(machineConfig, stream);
+        if (streamOthers.Count > 0)
+        {
+            FormInputs.AddHint($"Editing {streamOthers.Count + 1} {stream.Kind} senders together - the rows below apply to all of them. "
+                               + "The address stays on this one.");
+        }
+
         var provider = OutputStreamRegistry.TryGetProvider(stream.Kind);
         var supported = provider?.Supported ?? OutputStreamOptions.None;
 
@@ -3339,12 +3556,16 @@ internal static partial class SetupParameterView
         if ((supported & OutputStreamOptions.FrameRate) != 0)
         {
             var frameRate = stream.FrameRate;
-            if (FormInputs.AddInt("Frame rate", ref frameRate, 1, 240, 1,
-                                  "Frames per second sent to receivers. Rendered frames in between are skipped, so a rate the render loop divides evenly into (30 from 60) is sent evenly.", 60))
+            var frameRateState = FormInputs.AddIntWithEditState("Frame rate", ref frameRate, 1, 240, 1,
+                                                                "Frames per second sent to receivers. Rendered frames in between are skipped, so a rate the render loop divides evenly into (30 from 60) is sent evenly.", 60);
+            if ((frameRateState & InputEditStateFlags.Modified) != 0)
             {
                 stream.FrameRate = Math.Clamp(frameRate, 1, 240);
-                OutputSetupHandling.SaveActive();
+                foreach (var other in streamOthers)
+                    other.FrameRate = stream.FrameRate;
             }
+
+            SaveMachineFieldOnFinished(frameRateState);
         }
 
         if ((supported & OutputStreamOptions.Alpha) != 0)
@@ -3353,6 +3574,9 @@ internal static partial class SetupParameterView
             if (FormInputs.AddCheckBox("Send alpha", ref alpha, "Carry the alpha channel; off sends an opaque frame."))
             {
                 stream.EnableAlpha = alpha;
+                foreach (var other in streamOthers)
+                    other.EnableAlpha = alpha;
+
                 OutputSetupHandling.SaveActive();
             }
         }

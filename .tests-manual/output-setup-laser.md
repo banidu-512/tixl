@@ -152,6 +152,37 @@ On a calibrated laser output streaming content with fast moving colored lines (a
 - At 0, -3, 0 green leads instead and the boundaries move the other way; a blanked travel move between strokes never lights up under either setting.
 - Values clamp at 32 either way, are whole points, and undo/redo as one edit. The reset button returns all three to 0 and the frame to its unshifted look. The setting survives a project reload.
 
+## Step: Linked gamma, the static-beam cap and a mask level each work as one edit
+
+**Action:**
+On a calibrated laser output, tick **Link gamma channels** in **Colour & Timing** and drag one of the three gamma fields. Then untick it and drag the same field. Next, type 25 into **Max static beam %**, save and reload the project, and press Ctrl+Z. Finally, drag a blank mask's **level** row across its range and press Ctrl+Z once.
+
+**Expected:**
+- With **Link gamma channels** ticked, dragging any of the three gamma fields moves all three values together on screen and on the projection; unticked, only the dragged channel changes.
+- **Max static beam %** keeps its value after the reload, and one Ctrl+Z returns it to its previous value like the neighbouring limiter rows.
+- One Ctrl+Z after the mask level drag reverts the whole drag at once (not one step per frame), and the level change survives a project reload.
+
+## Step: Device values persist after a drag without per-frame saves
+
+**Action:**
+Select a laser plug under **Local Bindings** and drag its **Scan rate** and **Brightness ceiling** rows. Watch the setup file's modification time in the project's `.meta/Setups` folder during the drag. Restart the editor, reopen the project and the plug card.
+
+**Expected:**
+- The fields follow the drag live and the device applies them immediately (visible in the plug's status line).
+- The setup file is written once when the drag ends, not continuously while dragging.
+- Both values are still there after the restart.
+
+## Step: A multi-selection edits its members' shared rows together
+
+**Action:**
+In the outliner, ctrl-click three laser outputs (or three same-protocol laser plugs under **Local Bindings**, or three free surfaces on the Board), press **Ctrl+D** (or right-click one of them and pick **Duplicate 3**). Then select one surface of a three-surface selection and drag its **Size (m)** row; select one laser plug of a three-plug selection and drag **Scan rate (pps)**; finally press Ctrl+Z once after each edit.
+
+**Expected:**
+- **Ctrl+D** (like **Duplicate 3**) clones all three with counted names ("L1 → L2 → L3", plugs likewise) and the three copies become the selection, ready for a shared edit. Ctrl+Z removes all three copies at once. It only fires while the Output window has the focus — the graph's Ctrl+D is unaffected.
+- The card of the primary shows "Editing N ... together" above the rows, naming what stays per-device (outputs: aim/pins; plugs: address and names; surfaces: position and corner pins).
+- Dragging a shared row changes every member: the three surfaces resize (each honouring its own aspect lock; plan-bound surfaces are skipped), the three plugs take the scan rate, and the device applies it.
+- One Ctrl+Z reverts the whole row gesture (surfaces, outputs) or — for plugs — the values snap back when the drag ends; per-device fields (addresses, surface positions) never move.
+
 ## Step: The model database moves with the output
 
 **Action:**

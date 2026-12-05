@@ -957,6 +957,71 @@ internal static class SetupActions
     /// <summary>A content source is its op — duplicating it wouldn't carry the feed; everything else clones.</summary>
     internal static bool CanDuplicate(SetupEntityKinds kind) => SetupEntityKindInfo.Of(kind).CanDuplicate;
 
+    /// <summary>How many of the selected entities can be cloned by <see cref="DuplicateSelection"/>: everything
+    /// whose kind duplicates, plus stream/laser plugs; content sources are graph ops and are skipped.</summary>
+    internal static int CountDuplicable(SetupEntitySelection selection, MachineConfig? machineConfig)
+    {
+        var count = 0;
+        for (var i = 0; i < selection.Targets.Count; i++)
+        {
+            var target = selection.Targets[i];
+            if (target.Kind == SetupEntityKinds.Plug)
+            {
+                if (machineConfig != null && CanDuplicatePlug(machineConfig, target.EntityId))
+                    count++;
+            }
+            else if (CanDuplicate(target.Kind))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Duplicates every selected entity that can be cloned — outputs, surfaces, patches, images, plans and
+    /// plugs together — with counted names, and selects the copies. Entities go through the setup's undo;
+    /// plugs are machine-config state managed outside it, like their single duplicate.
+    /// </summary>
+    internal static void DuplicateSelection(SetupEntitySelection selection, Setup setup, MachineConfig? machineConfig)
+    {
+        _duplicateBuffer.Clear();
+        _duplicateBuffer.AddRange(selection.Targets);
+
+        var copies = new List<SelectionTarget>();
+        foreach (var target in _duplicateBuffer)
+        {
+            if (target.Kind == SetupEntityKinds.Plug)
+            {
+                if (machineConfig == null)
+                    continue;
+
+                var newPlugId = DuplicatePlug(machineConfig, target.EntityId);
+                if (newPlugId != Guid.Empty)
+                    copies.Add(new SelectionTarget(SetupEntityKinds.Plug, newPlugId));
+
+                continue;
+            }
+
+            if (!CanDuplicate(target.Kind))
+                continue;
+
+            // The internal clone selects its copy (replacing the selection) — read it back before the
+            // next iteration replaces it again.
+            DuplicateEntityInternal(selection, setup, target.Kind, target.EntityId);
+            if (selection.Targets.Count > 0)
+                copies.Add(selection.Targets[0]);
+        }
+
+        if (copies.Count == 0)
+            return;
+
+        selection.Clear();
+        foreach (var copy in copies)
+            selection.Add(copy.Kind, copy.EntityId);
+    }
+
     internal static void DuplicateEntity(SetupEntitySelection selection, Setup setup, SetupEntityKinds kind, Guid id)
     {
         SetupUndo.RunUndoable("Duplicate", setup, () => DuplicateEntityInternal(selection, setup, kind, id));
@@ -1005,33 +1070,35 @@ internal static class SetupActions
     internal static bool CanDuplicatePlug(MachineConfig machineConfig, Guid plugId)
         => machineConfig.FindStreamPlug(plugId) != null || machineConfig.FindLaserPlug(plugId) != null;
 
-    /// <summary>Adds a second plug of the same kind and settings, under a counted name.</summary>
-    internal static void DuplicatePlug(MachineConfig machineConfig, Guid plugId)
+    /// <summary>Adds a second plug of the same kind and settings, under a counted name. Returns the copy's id,
+    /// or <see cref="Guid.Empty"/> when the plug could not be cloned.</summary>
+    internal static Guid DuplicatePlug(MachineConfig machineConfig, Guid plugId)
     {
         if (machineConfig.FindStreamPlug(plugId) is { } stream)
         {
             var copy = CloneViaJson(stream.WriteToJson, StreamPlug.ReadFromJson);
             if (copy == null)
-                return;
+                return Guid.Empty;
 
             copy.Id = Guid.NewGuid();
             copy.Name = NextCopyName(stream.Name, n => machineConfig.StreamPlugs.Exists(s => s.Name == n));
             machineConfig.StreamPlugs.Add(copy);
             OutputSetupHandling.SaveActive();
-            return;
+            return copy.Id;
         }
 
         if (machineConfig.FindLaserPlug(plugId) is not { } laser)
-            return;
+            return Guid.Empty;
 
         var laserCopy = CloneViaJson(laser.WriteToJson, LaserPlug.ReadFromJson);
         if (laserCopy == null)
-            return;
+            return Guid.Empty;
 
         laserCopy.Id = Guid.NewGuid();
         laserCopy.Name = NextCopyName(laser.Name, n => machineConfig.LaserPlugs.Exists(l => l.Name == n));
         machineConfig.LaserPlugs.Add(laserCopy);
         OutputSetupHandling.SaveActive();
+        return laserCopy.Id;
     }
 
     /// <summary>Sets how many quarter turns the patch's picture makes, as one undo step.</summary>
@@ -1449,6 +1516,7 @@ internal static class SetupActions
     }
 
     private static readonly List<SelectionTarget> _deleteBuffer = [];
+    private static readonly List<SelectionTarget> _duplicateBuffer = [];
 
     private static string? _imageFileFilter;
 

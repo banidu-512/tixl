@@ -23,7 +23,7 @@ using T3.Editor.UiModel.ProjectHandling;
 namespace T3.Editor.Gui.Hub;
 
 [HelpUiID("ProjectPanel")]
-internal static class ProjectsPanel
+internal static partial class ProjectsPanel
 {
     public static void Draw(GraphWindow window)
     {
@@ -77,14 +77,9 @@ internal static class ProjectsPanel
 
             ImGui.Separator();
             FormInputs.AddSectionHeader("Local projects");
-            foreach (var package in EditableSymbolProject.AllProjects)
-            {
-                if (networkKinds.ContainsKey(package.Folder))
-                    continue;
 
-                DrawProjectItem(window, package);
-            }
-            
+            DrawProjectList(window);
+
             // Broken Projects (failed to load — offer recovery)
             if (ProjectSetup.BrokenProjects.Count > 0)
             {
@@ -100,6 +95,7 @@ internal static class ProjectsPanel
             ImGui.PopStyleVar();
         }
         ImGui.EndChild();
+        CompleteProjectDrag();
         ContentPanel.End();
     }
 
@@ -365,7 +361,14 @@ internal static class ProjectsPanel
         var name = package.DisplayName;
 
         var clicked = ImGui.InvisibleButton(name, ProjectItemSize);
-        var isHovered = ImGui.IsItemHovered();
+        ImGui.OpenPopupOnItemClick(ProjectContextMenuId, ImGuiPopupFlags.MouseButtonRight);
+        HandleProjectDragSource(package, name);
+
+        // Releasing a project dragged onto a group header must not also open it.
+        if (_draggedProjectId == package.Id)
+            clicked = false;
+
+        var isHovered = ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenOverlappedByItem);
         var backgroundColor = isHovered
                                   ? UiColors.ForegroundFull.Fade(0.1f)
                                   : UiColors.ForegroundFull.Fade(0.05f);
@@ -376,6 +379,8 @@ internal static class ProjectsPanel
 
         var padding = 3f * T3Ui.UiScaleFactor;
         var hasCorruptFiles = package.HasCorruptedSymbolFiles;
+        var editableProject = package as EditableSymbolProject;
+        var dependencyProblems = editableProject is { IsBuiltIn: false } ? PackageDependencies.GetProblems(editableProject) : null;
         if (hasCorruptFiles || isOpened)
         {
             // Magenta "needs attention" bar for a project with corrupt files; the normal active bar otherwise.
@@ -384,12 +389,12 @@ internal static class ProjectsPanel
                              hasCorruptFiles ? UiColors.StatusAttention : UiColors.BackgroundActive, 2);
         }
 
-        var rootName = package.RootNamespace.Split(".")[^1];
+        var rootName = editableProject?.CsProjectFile.Title ?? package.RootNamespace.Split(".")[^1];
         if (isOpened)
             rootName += " (loaded)";
 
         var y = padding;
-        var x = 20f;
+        var x = ProjectTitleIndent;
         dl.AddText(Fonts.FontBold,
                    Fonts.FontBold.FontSize,
                    min + new Vector2(x, y),
@@ -418,10 +423,25 @@ internal static class ProjectsPanel
             dl.AddText(Fonts.FontSmall, Fonts.FontSmall.FontSize, min + new Vector2(x, y),
                        UiColors.StatusAttention, GetPendingRenameLabel(pendingRename.NewName));
         }
+        else if (dependencyProblems is { Count: > 0 })
+        {
+            dl.AddText(Fonts.FontSmall, Fonts.FontSmall.FontSize, min + new Vector2(x, y),
+                       UiColors.StatusAttention, PackageDependencies.GetProblemsLabel(editableProject!));
+        }
         else
         {
             dl.AddText(Fonts.FontSmall, Fonts.FontSmall.FontSize, min + new Vector2(x, y),
                        UiColors.TextMuted, GetSavedInfoLabel(package));
+        }
+
+        if (!hasCorruptFiles && dependencyProblems is { Count: > 0 } && isHovered)
+        {
+            ImGui.BeginTooltip();
+            ImGui.TextColored(UiColors.StatusAttention, "Declared dependencies that are missing or too old:");
+            foreach (var problem in dependencyProblems)
+                ImGui.TextUnformatted(problem.Dependency.Id);
+            ImGui.TextColored(UiColors.TextMuted, "Right-click > Project Properties... to review them.");
+            ImGui.EndTooltip();
         }
 
         if (hasCorruptFiles && isHovered)
@@ -473,6 +493,7 @@ internal static class ProjectsPanel
         ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, new Vector2(5, 5));
         if (ImGui.BeginPopupContextItem("windows_context_menu"))
         {
+            CustomComponents.DrawMenuGroupLabel("Project", alignWithIconColumn: false);
             if (CustomComponents.DrawMenuItem(_revealInExplorerId, PlatformNames.RevealInFileBrowser, reserveIconColumn: false))
             {
                 CoreUi.Instance.OpenWithDefaultApplication(package.Folder);
@@ -505,14 +526,19 @@ internal static class ProjectsPanel
 
             if (package is EditableSymbolProject { IsBuiltIn: false } shareableProject)
             {
-                if (CustomComponents.DrawMenuItem(_shareProjectId, "Share Project...", reserveIconColumn: false))
+                if (CustomComponents.DrawMenuItem(_shareProjectId, "Share...", reserveIconColumn: false))
                 {
                     T3Ui.ShareProjectDialog.ShowNextFrame(shareableProject);
                 }
 
-                if (CustomComponents.DrawMenuItem(_renameProjectId, "Rename Project...", reserveIconColumn: false))
+                if (CustomComponents.DrawMenuItem(_renameProjectId, "Rename...", reserveIconColumn: false))
                 {
                     T3Ui.RenameProjectDialog.ShowNextFrame(shareableProject);
+                }
+
+                if (CustomComponents.DrawMenuItem(_projectPropertiesId, "Properties...", reserveIconColumn: false))
+                {
+                    T3Ui.ProjectPropertiesDialog.ShowNextFrame(shareableProject);
                 }
             }
 
@@ -522,7 +548,13 @@ internal static class ProjectsPanel
                 ImGui.EndMenu();
             }
 
-            if (CustomComponents.DrawMenuItem(_unloadProjectId, "Unload Project", isEnabled: isOpened, reserveIconColumn: false))
+            if (CustomComponents.DrawSubMenu(_moveToGroupId, "Move to Group"))
+            {
+                DrawMoveToGroupItems(package.Id);
+                ImGui.EndMenu();
+            }
+
+            if (CustomComponents.DrawMenuItem(_unloadProjectId, "Unload", isEnabled: isOpened, reserveIconColumn: false))
             {
                 if (OpenedProject.TryUnload(package))
                 {
@@ -639,7 +671,7 @@ internal static class ProjectsPanel
                          UiColors.StatusAttention, 2);
 
         var y = padding;
-        var x = 20f;
+        var x = ProjectTitleIndent;
         dl.AddText(Fonts.FontBold, Fonts.FontBold.FontSize, min + new Vector2(x, y), UiColors.Text, broken.Name);
 
         y += Fonts.FontNormal.FontSize + 5;
@@ -692,6 +724,9 @@ internal static class ProjectsPanel
     }
 
     public static Vector2 ProjectItemSize => new Vector2(400, 65) * T3Ui.UiScaleFactor;
+
+    /** Left edge of the text in project rows; group header titles line up with it. */
+    private static float ProjectTitleIndent => MathF.Round(20 * T3Ui.UiScaleFactor);
 
     /// <summary>
     /// "Saved 23 days ago with v4.2" for a project row. Composing it needs file mtime IO, so the
@@ -965,6 +1000,7 @@ internal static class ProjectsPanel
     private static readonly int _renameProjectId = nameof(_renameProjectId).GetHashCode();
     private static readonly int _archiveProjectId = nameof(_archiveProjectId).GetHashCode();
     private static readonly int _reactivateProjectId = nameof(_reactivateProjectId).GetHashCode();
+    private static readonly int _projectPropertiesId = nameof(_projectPropertiesId).GetHashCode();
     private static readonly int _restoreFromBackupId = nameof(_restoreFromBackupId).GetHashCode();
     private static readonly int _unloadProjectId = nameof(_unloadProjectId).GetHashCode();
     private static readonly int _restoreBrokenFromBackupId = nameof(_restoreBrokenFromBackupId).GetHashCode();
