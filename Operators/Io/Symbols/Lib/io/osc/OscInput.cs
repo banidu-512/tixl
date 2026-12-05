@@ -422,7 +422,11 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
         if (!isDisposing)
             return;
 
-        OscConnectionManager.UnregisterConsumer(this);
+        // An input that never registered (IsListening off, invalid port) must not reach the manager:
+        // unregistering a non-registered consumer logs an error on every project load.
+        if (_isConnected)
+            OscConnectionManager.UnregisterConsumer(this);
+
         SimulatedIoBus.OscEventReceived -= HandleSimulatedOsc;
         SimulatedIoBus.OscPacketReceived -= HandleSimulatedOscPacket;
     }
