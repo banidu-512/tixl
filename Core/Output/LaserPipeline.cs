@@ -413,18 +413,6 @@ public static class LaserPipeline
     }
 
     /// <summary>
-    /// Maps the camera frame onto the output's aimed zone (the setup rect). A [LaserCamera] is a
-    /// camera: its frame IS the scanner field (-32767..32767), so this is a fixed transform of that
-    /// field - never a fit of whatever happens to be lit this frame. Fitting the lit bounding box
-    /// would rescale the picture as it animates (a rotating object would pulse in size) and would
-    /// make the frame's framing depend on the content. With
-    /// <see cref="LaserFrameMappingMode.Stretch"/> both axes fill independently (aspect may distort),
-    /// with <see cref="LaserFrameMappingMode.Fit"/> the aspect is preserved (letterboxed in the zone),
-    /// with <see cref="LaserFrameMappingMode.Crop"/> the aspect is preserved, the zone is filled and
-    /// what falls outside it is blanked. Returns a new array - the input is the camera's live backing
-    /// list and must not be mutated.
-    /// </summary>
-    /// <summary>
     /// Re-aims every point through a device calibration measured by [LaserCalibrator]: the
     /// commanded position is warped so the beam - which the projector's galvos and lens bend -
     /// lands where the scene aims it. Runs in the projector's own coordinate space, before the
