@@ -908,12 +908,8 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                 haveLast = true;
             }
 
-            // Material color from the shaded render at the dot position; a dark sample keeps the
-            // point's own color.
-            if (!TrySampleSceneColor(x, y, out var r, out var g, out var b))
-            {
-                ToColor(p.Color.X, p.Color.Y, p.Color.Z, 1f, out r, out g, out b);
-            }
+            // An authored dot color wins; a neutral dot lifts the shaded render's color.
+            ResolvePointColor(p.Color, x, y, out var r, out var g, out var b);
             if (isCircle)
             {
                 // closed circle of lit samples instead of a dwell run
@@ -986,20 +982,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             var half = Math.Clamp(FiniteOrZero((a.Scale.X + b.Scale.X) * 0.5f) * uniformScale * LineHalfWidthBase, 0f, LineHalfWidthMax);
             var isRectangle = half >= 1f;
 
-            // Material color from the shaded render at the segment midpoint; a dark sample keeps
-            // the line's own point colors.
-            int r2, g2, b2;
-            if (TrySampleSceneColor((ax + bx) * 0.5f, (ay + by) * 0.5f, out var r, out var g, out var bl))
-            {
-                r2 = r;
-                g2 = g;
-                b2 = bl;
-            }
-            else
-            {
-                ToColor(a.Color.X, a.Color.Y, a.Color.Z, 1f, out r, out g, out bl);
-                ToColor(b.Color.X, b.Color.Y, b.Color.Z, 1f, out r2, out g2, out b2);
-            }
+            // Per-endpoint precedence: an authored chromatic point color wins; neutral endpoints
+            // lift the shaded render's color at their own positions (gradients survive).
+            ResolvePointColor(a.Color, ax, ay, out var r, out var g, out var bl);
+            ResolvePointColor(b.Color, bx, by, out var r2, out var g2, out var b2);
 
             if (isRectangle)
             {
@@ -1162,13 +1148,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
             _scratch[count++] = LaserPoint.CreateBlanked((int)MathF.Round(x0), (int)MathF.Round(y0));
 
-            // Material color from the shaded render at the edge midpoint; a dark sample (edge
-            // against the black backdrop) keeps the mesh's own vertex color.
-            if (!TrySampleSceneColor(x0 + dx * 0.5f, y0 + dy * 0.5f, out var r, out var g, out var bl))
-            {
-                var c = vertices[i0].ColorRgb;
-                ToColor(c.X, c.Y, c.Z, 1f, out r, out g, out bl);
-            }
+            // An authored edge color wins; neutral vertex colors lift the shaded render's color
+            // at the edge midpoint.
+            ResolvePointColor(vertices[i0].ColorRgb, x0 + dx * 0.5f, y0 + dy * 0.5f,
+                              out var r, out var g, out var bl);
 
             for (var s = 0; s <= steps; s++)
             {
@@ -1390,6 +1373,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// <summary>A color-lift sample must be at least this bright (0..255) to count as content -
     /// below it the edge/dot keeps its own vertex color instead of sampling the dark backdrop.</summary>
     private const int ColorSampleFloor = 16;
+
+    /// <summary>Channel spread (max-min, 0..255) at which a geometry color counts as authored and
+    /// is kept instead of being lifted from the shaded render.</summary>
+    private const int ColorAuthoredSaturation = 24;
 
     private StructuredList Finish(int count)
     {
@@ -2285,6 +2272,34 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
         _vectorizeSession.CopyFrame(_vectorizeColorScratch, width * 4, width, height, LaserVectorizeSession.FmtRgba8);
         _wireframeColorSamplesValid = true;
+    }
+
+    /// <summary>Decides a captured point's color. An explicitly colored geometry wins: a chromatic
+    /// vertex/point color was authored on purpose (magenta strokes, tinted particles). Neutral
+    /// (white/gray) geometry is the "no color set" case and takes the shaded render's color at the
+    /// field position when Use render color has a sample; a dark sample (content against the black
+    /// backdrop) keeps the geometry color.</summary>
+    private void ResolvePointColor(System.Numerics.Vector3 geometryColor, float fieldX, float fieldY,
+                                   out int r, out int g, out int b)
+    {
+        ResolvePointColor(new System.Numerics.Vector4(geometryColor, 1f), fieldX, fieldY, out r, out g, out b);
+    }
+
+    private void ResolvePointColor(System.Numerics.Vector4 geometryColor, float fieldX, float fieldY,
+                                   out int r, out int g, out int b)
+    {
+        ToColor(geometryColor.X, geometryColor.Y, geometryColor.Z, geometryColor.W, out r, out g, out b);
+        var max = MathF.Max(r, MathF.Max(g, b));
+        var min = MathF.Min(r, MathF.Min(g, b));
+        if (max - min >= ColorAuthoredSaturation)
+            return;
+
+        if (TrySampleSceneColor(fieldX, fieldY, out var sampleR, out var sampleG, out var sampleB))
+        {
+            r = sampleR;
+            g = sampleG;
+            b = sampleB;
+        }
     }
 
     /// <summary>Material color lifted from the shaded render at a field position. False when no
