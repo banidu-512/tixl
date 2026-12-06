@@ -185,6 +185,15 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
 
             ImGui.NewFrame();
 
+            // A managed exception unwinding after NewFrame must end the frame before it escapes:
+            // the next NewFrame would hit cimgui's "Forgot to call Render() or EndFrame()" assert
+            // and abort the process (observed on Linux at the first frame after project load).
+            // SEH assertions keep their dedicated handling below; everything else is logged with
+            // its stack and rethrown so the render loop's consecutive-failure exit still works.
+            var frameEnded = false;
+            try
+            {
+
             // Publish the focused project's setup for operators, then keep the content-source list in
             // step with the live send ops — both independent of which windows are open.
             OutputSetupHandling.UpdateFrame();
@@ -214,6 +223,7 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
                 ProgramWindows.RefreshViewport();
 
                 ImGui.Render();
+                frameEnded = true;
                 SdlImGuiInput.ApplyRequestedCursor();
 
                 // Presenting the stall overlay discarded the cleared back buffer of this frame.
@@ -239,6 +249,21 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
             // capture is exact. The kept copy outlives Present, which discards the back buffer.
             ProgramWindows.CaptureUiFrame();
             ProgramWindows.ServePendingUiCapture();
+            }
+            catch (Exception e)
+            {
+                // A managed error (e.g. a graph race) unwinding anywhere after NewFrame would leave
+                // ImGui mid-frame: end it so the process survives to retry, then rethrow into the
+                // render loop's consecutive-failure counter (which exits through normal shutdown
+                // once rendering keeps failing).
+                Log.Error($"Frame failed after NewFrame; ending it before rethrow:\n{e}");
+                if (!frameEnded)
+                {
+                    try { ImGui.EndFrame(); } catch { /* best-effort cleanup */ }
+                }
+
+                throw;
+            }
         }
 
         T3Metrics.CpuFrameCompleted();
