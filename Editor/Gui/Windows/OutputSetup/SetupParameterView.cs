@@ -3909,7 +3909,10 @@ internal static partial class SetupParameterView
 
         if (settings.VectorizeMode == 0)
         {
-            FormInputs.AddHint("Off - the frame keeps the captured wireframe only.");
+            FormInputs.AddHint("Off - the frame keeps the captured wireframe only. Wireframe points draw in "
+                               + "the meshes' vertex colors: scene materials, lighting and video only reach "
+                               + "the laser through the modes above - pick Find paths to trace the rendered "
+                               + "image with its colors.");
             PanelLayout.EndSection();
             return;
         }
