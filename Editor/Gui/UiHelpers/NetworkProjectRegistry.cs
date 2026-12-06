@@ -56,26 +56,27 @@ internal static class NetworkProjectRegistry
         var result = new List<(string, string)>();
         var config = UserSettings.Config;
         var changed = false;
+        List<string>? removals = null;
         foreach (var entry in config.NetworkProjectRefs)
         {
             var separator = entry.IndexOf(':');
-            if (separator <= 0)
+            if (separator <= 0 || !Directory.Exists(entry[(separator + 1)..]))
             {
-                changed = true;
-                config.NetworkProjectRefs.Remove(entry);
+                // Collect first, remove after the loop: mutating the list mid-enumeration threw
+                // "Collection was modified" every frame the Hub drew the network section.
+                (removals ??= new()).Add(entry);
                 continue;
             }
 
-            var kind = entry[..separator];
-            var folder = entry[(separator + 1)..];
-            if (!Directory.Exists(folder))
-            {
-                changed = true;
-                config.NetworkProjectRefs.Remove(entry);
-                continue;
-            }
+            result.Add((entry[..separator], entry[(separator + 1)..]));
+        }
 
-            result.Add((kind, folder));
+        if (removals != null)
+        {
+            foreach (var entry in removals)
+                config.NetworkProjectRefs.Remove(entry);
+
+            changed = true;
         }
 
         if (changed)
