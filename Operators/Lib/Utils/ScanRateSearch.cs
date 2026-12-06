@@ -121,6 +121,11 @@ public static class ScanRateSearch
         if (cut <= GoodCut)
         {
             // Clean: track the fastest clean rate; bisect toward a known-dirty rate, else climb.
+            // The plateau detector's dirty pair is reset - it pairs CONSECUTIVE dirty probes
+            // only; pairing across a clean measurement could settle on the pair's faster rate
+            // while the clean side of the bracket is the real answer.
+            state.LastDirtyRate = 0;
+            state.LastDirtyCut = -1f;
             if (rate > state.LoRate)
             {
                 state.LoRate = rate;

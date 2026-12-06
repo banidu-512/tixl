@@ -430,7 +430,8 @@ public sealed class LaserCalibrationSession
     /// <summary>
     /// Advances the sequence by wall time: each step holds for <paramref name="stepSeconds"/> so the
     /// scanner settles and the camera averages over several frames. Returns true when the step
-    /// changed (the op re-publishes its laser frame). The fit runs when verify ends.
+    /// changed (the op re-publishes its laser frame). The fit runs when verify STARTS; the verify
+    /// window grades the fitted map.
     /// </summary>
     public bool AdvanceTime(double nowSeconds, double stepSeconds)
     {
@@ -480,6 +481,18 @@ public sealed class LaserCalibrationSession
                 _stepIndex = 0;
                 _stepStartSeconds = nowSeconds;
                 FrameVersion++;
+
+                // Fit NOW, from the sweep's own correspondences: the verify frames grade the
+                // fitted map's predictions (VerifyFrame needs Calibration), so the fit must
+                // exist while the verify pattern is on the wall - fitting only at the phase's
+                // end made verification unreachable (the gate never ran and the fit error the
+                // op refines against was always zero).
+                if (!TryFit(out _, out var fitIssue))
+                {
+                    LastIssue = fitIssue;
+                    CurrentPhase = Phase.Failed;
+                }
+
                 return true;
             }
 
@@ -491,15 +504,10 @@ public sealed class LaserCalibrationSession
 
         if (CurrentPhase == Phase.Verify)
         {
-            // The verify frame had its window: fit with what was matched and finish
+            // The verify window ends: the fit already exists (made at the phase's start). The
+            // op's verify gate + refine pass decide the fit's fate from the graded quality.
             CurrentPhase = Phase.Done;
             _stepStartSeconds = nowSeconds;
-            if (!TryFit(out _, out var fitIssue))
-            {
-                LastIssue = fitIssue;
-                CurrentPhase = Phase.Failed;
-            }
-
             return true;
         }
 
@@ -895,10 +903,10 @@ public sealed class LaserCalibrationSession
                     rowW[x] = 255;
             }
 
-            Marshal.Copy(rowR, 0, mR, w);
-            Marshal.Copy(rowG, 0, mG, w);
-            Marshal.Copy(rowB, 0, mB, w);
-            Marshal.Copy(rowW, 0, mW, w);
+            Marshal.Copy(rowR, 0, IntPtr.Add(mR, y * w), w);
+            Marshal.Copy(rowG, 0, IntPtr.Add(mG, y * w), w);
+            Marshal.Copy(rowB, 0, IntPtr.Add(mB, y * w), w);
+            Marshal.Copy(rowW, 0, IntPtr.Add(mW, y * w), w);
             Array.Clear(rowR);
             Array.Clear(rowG);
             Array.Clear(rowB);
@@ -1614,6 +1622,15 @@ public sealed class LaserCalibrationSession
     private void VerifyFrame(List<Vector2> blobs)
     {
         if (_verificationDone || Calibration == null)
+            return;
+
+        // The step's lead-blank gap streams a blanked frame first: a verify measurement taken
+        // there grades the empty wall (0 blobs -> 0 verified) and latches, so the lit verify
+        // dots arriving after the gap would be ignored. Wait until at least half the expected
+        // dots are visible before grading - also skips half-cropped fields. (_grid.Length +
+        // _edgeMidpoints.Length is VerifyTargets' count without re-enumerating the iterator.)
+        var targetCount = _grid.Length + _edgeMidpoints.Length;
+        if (blobs.Count < targetCount / 2)
             return;
 
         foreach (var node in VerifyTargets)

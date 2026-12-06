@@ -77,6 +77,21 @@ public sealed class ScanRateSearchTests
     }
 
     [Fact]
+    public void CleanBetweenDirty_DoesNotPlateauAcrossTheClean()
+    {
+        // A clean measurement must break the plateau pair: 30k dirty, 21k clean, 25.5k dirty
+        // again - the detector must NOT settle on 30k (measured dirty) while 21k is known
+        // clean; the bracket bisects instead.
+        float Cut(int r) => r >= 25000 ? 0.195f : r >= 15000 ? 0.08f : 0.2f;
+        var state = RunSearch(r => (Cut(r), true));
+
+        Assert.True(state.Done);
+        Assert.True(state.MeasuredPps < 25000,
+                    $"settled on {state.MeasuredPps} - a rate measured dirty must not win while a clean rate is bracketed");
+        Assert.True(state.LoCut <= ScanRateSearch.GoodCut);
+    }
+
+    [Fact]
     public void SlowlyImprovingDirty_SettlesAtThePlateau()
     {
         // Cut falls as the rate falls but stays above the line everywhere - and the per-step

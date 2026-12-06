@@ -193,7 +193,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
     /// <summary>Builds and publishes the Debug texture each processed camera frame - the visual
     /// way to aim the camera and tune Threshold/BlobAreaRange during setup.</summary>
-    [Input(Guid = "c25a93e8-6f41-4b0e-8d27-a4519c8be6d2")]
+    [Input(Guid = "5f98a774-5500-4de9-9849-5514cb46ecba")]
     public readonly InputSlot<bool> ShowDebug = new(false);
 
     /// <summary>The processing resolution for detection and the debug view: the camera frame is
@@ -261,9 +261,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     StructuredList? ILaserContentSupplier.GetLaserPoints(EvaluationContext context)
     {
         return Frame.GetValue(context)!;
-    }
-
-    bool ILaserContentSupplier.GetUpdateEnabled(EvaluationContext context) => Update.GetValue(context);
+    }    bool ILaserContentSupplier.GetUpdateEnabled(EvaluationContext context) => Update.GetValue(context);
 
     IInputSlot ILaserContentSupplier.UpdateInput => Update;
 
@@ -279,6 +277,18 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
     /// <summary>The OutputRef input's id as declared in this symbol's definition (.t3).</summary>
     private static readonly Guid RoutingInputId = new("13f2c216-ea42-4c87-bcb5-5a27d8289d88");
+
+    protected override void Dispose(bool isDisposing)
+    {
+        if (!isDisposing)
+            return;
+
+        // The registry survives operator hot-reloads only if suppliers remove themselves:
+        // a calibrator destroyed by a reload must not stay in the static supplier list,
+        // where the output driver would keep enumerating (and pulling) a dead instance.
+        LaserContentRegistry.Unregister(this);
+        _textureReadAccess?.Dispose();
+    }
 
     IStatusProvider.StatusLevel IStatusProvider.GetStatusLevel()
     {
