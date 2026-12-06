@@ -175,17 +175,26 @@ public sealed partial class LaserOutputStream : IDisposable
             var dac = Interlocked.Exchange(ref _dac, null);
             if (dac != null)
             {
-                // Closing the USB interface alone does not command the scanners to stop; the
-                // DAC would keep replaying its last buffer. Stop blanks/centers first.
-                try { dac.Stop(); }
-                catch { /* device may already be unplugged */ }
-                dac.Dispose();
+                StopBeforeDispose(dac);
             }
 
             _isConnected = false;
             _pointQueue.Clear();
             // Teardown races the send loop; drop the retained frame rather than pooling it.
             _lastFrame = null;
+        }
+
+        /// <summary>Stops the DAC before disposing it: closing the USB interface alone does not
+        /// command the scanners to stop, and a powered DAC would keep replaying its last buffer.
+        /// Shared by TearDown and the connection-loss recovery path.</summary>
+        private static void StopBeforeDispose(HeliosUsbDac? dac)
+        {
+            if (dac == null)
+                return;
+
+            try { dac.Stop(); }
+            catch { /* device may already be unplugged */ }
+            dac.Dispose();
         }
 
         private void SetLastFrame(LaserPoint[]? frame)
@@ -240,12 +249,17 @@ public sealed partial class LaserOutputStream : IDisposable
                 }
                 catch (OperationCanceledException)
                 {
-                    dac?.Dispose();
+                    StopBeforeDispose(dac);
                     return;
                 }
                 catch (Exception e) when (!token.IsCancellationRequested && Volatile.Read(ref _disposed) == 0)
                 {
-                    dac?.Dispose();
+                    // Stop BEFORE disposing: a powered DAC keeps replaying its last buffer on its
+                    // own - the hazard TearDown's comment documents - and the frame watchdog can
+                    // not cover this state, because once the device is disposed the host stops
+                    // writing frames for the watchdog to act on. A failing transfer must blank,
+                    // not abandon a lit buffer.
+                    StopBeforeDispose(dac);
                     _isConnected = false;
                     SetStatus($"Connection lost: {e.Message} - retrying...", IStatusProvider.StatusLevel.Warning);
                     if (attempt == 1)

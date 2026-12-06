@@ -61,8 +61,19 @@ public class LaserPathTransformsTests
         var source = input.ToArray();
 
         var plain = new LaserPipeline.Session().Apply(Settings(), source, source.Length, out var plainCount, Pps);
+        // Explicitly neutral: the class defaults are now a recommended starting point
+        // (target count, endpoint repeats, path blanks, speck filter), so a fresh object
+        // conditions the frame and no longer doubles as the neutral case.
+        var neutralSettings = new LaserContentSettings
+                                  {
+                                      TargetPointCount = 0,
+                                      EndpointRepeatPoints = 0,
+                                      PathBlanks = 0,
+                                      MinPathLength = 0,
+                                      MinPathPoints = 0,
+                                  };
         var neutral = new LaserPipeline.Session().Apply(Settings(), source, source.Length, out var neutralCount, Pps,
-                                                        new LaserContentSettings());
+                                                        neutralSettings);
 
         Assert.Equal(plainCount, neutralCount);
         for (var i = 0; i < plainCount; i++)

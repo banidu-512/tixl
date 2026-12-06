@@ -32,18 +32,20 @@ public sealed class LaserContentSettings
 
     /// <summary>Desired lit samples per frame (0 = off). The pipeline derives the drawing speed
     /// that lands closest to this count, so density follows the scan budget instead of a fixed
-    /// step. Blanking and endpoint repeats are reserved from the same budget.</summary>
-    public int TargetPointCount;
+    /// step. Blanking and endpoint repeats are reserved from the same budget. 1500 lands a
+    /// comfortable ~25 fps at the 30 kpps default rate - dense enough for smooth curves,
+    /// light enough that the scanners stay sharp.</summary>
+    public int TargetPointCount = 1500;
 
     /// <summary>Lit repeats of the first and last sample of every drawn path (0 = off): the
     /// ofxIlda endCount. Gives the scanners time to settle where a stroke starts and stops, so
-    /// open paths do not fade in or stop short.</summary>
-    public int EndpointRepeatPoints;
+    /// open paths do not fade in or stop short. 2 is the reference starting point.</summary>
+    public int EndpointRepeatPoints = 2;
 
     /// <summary>Blank samples appended after every drawn path (0 = off): the ofxIlda blankCount
     /// exit half. Jump blanking still applies on top; this only makes a path end explicitly
-    /// dark even when the next path is close.</summary>
-    public int PathBlanks;
+    /// dark even when the next path is close. 2 keeps ghost strokes off between paths.</summary>
+    public int PathBlanks = 2;
 
     /// <summary>Geometry smoothing passes per path (0 = off). Endpoints stay put; corners soften
     /// with every pass, so keep this low on faceted content.</summary>
@@ -55,8 +57,9 @@ public sealed class LaserContentSettings
     public float SimplifyTolerance;
 
     /// <summary>Shortest lit path to keep, in ILDA units (0 = keep every path). Shorter runs are
-    /// noise specks - a stray dot the eye reads as dirt, not drawing - and are dropped.</summary>
-    public float MinPathLength;
+    /// noise specks - a stray dot the eye reads as dirt, not drawing - and are dropped.
+    /// 300 ILDA units ≈ 0.5% of the field: specks go, real strokes stay.</summary>
+    public float MinPathLength = 300f;
 
     /// <summary>Longest lit path to keep, in ILDA units (0 = no limit). Long runs can be split
     /// by dropping them, which reads as a deliberate filter, not as a broken stroke.</summary>
