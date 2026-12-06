@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -930,6 +930,37 @@ internal static partial class DebugServer
                                                                                  -LaserProcessingSettings.SafetySettings.MaxColorDelayUs,
                                                                                  LaserProcessingSettings.SafetySettings.MaxColorDelayUs);
                                             }
+                                        }) is not { } changed)
+                    break;
+
+                OutputSetupHandling.SaveActive();
+                context.SendOk(new JObject { ["outputs"] = changed });
+                break;
+            }
+
+            case "setLaserDeviceCalibration":
+            {
+                // Applies the values the [LaserCalibrator] measured to the output's processing:
+                // the stored galvo warp on/off, per-channel colour shifts (points, caller passes
+                // the NEGATIVE of the measured lag) and per-channel colour gains.
+                if (EditAllLaserOutputs(context,
+                                        output =>
+                                        {
+                                            var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                                            if (request["apply"] is { } ap)
+                                                safety.ApplyDeviceCalibration = ap.Value<bool>();
+                                            if (request["colorShiftR"] is { } csr)
+                                                safety.ColorShiftR = Math.Clamp(csr.Value<int>(), -200, 200);
+                                            if (request["colorShiftG"] is { } csg)
+                                                safety.ColorShiftG = Math.Clamp(csg.Value<int>(), -200, 200);
+                                            if (request["colorShiftB"] is { } csb)
+                                                safety.ColorShiftB = Math.Clamp(csb.Value<int>(), -200, 200);
+                                            if (request["colorGainR"] is { } cgr)
+                                                safety.ColorGainR = Math.Clamp(cgr.Value<float>(), 0f, 2f);
+                                            if (request["colorGainG"] is { } cgg)
+                                                safety.ColorGainG = Math.Clamp(cgg.Value<float>(), 0f, 2f);
+                                            if (request["colorGainB"] is { } cgb)
+                                                safety.ColorGainB = Math.Clamp(cgb.Value<float>(), 0f, 2f);
                                         }) is not { } changed)
                     break;
 

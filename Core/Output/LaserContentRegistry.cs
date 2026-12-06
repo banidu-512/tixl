@@ -33,6 +33,14 @@ public interface ILaserContentSupplier
     /// false and routes nowhere.
     /// </summary>
     bool TryGetRoutingInput(out Symbol.Child.Input input);
+
+    /// <summary>
+    /// True while the supplier is running a calibration capture: the driver then bypasses the
+    /// output's path optimizer for that output, because a calibration pattern must reach the
+    /// projector exactly as built — path reordering and blanking rewrites would displace the
+    /// very dots the camera is measuring. Safety transforms still apply.
+    /// </summary>
+    bool IsCalibrationCaptureActive => false;
 }
 
 /// <summary>

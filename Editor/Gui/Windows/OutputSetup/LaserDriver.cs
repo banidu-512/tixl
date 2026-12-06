@@ -630,10 +630,14 @@ internal static class LaserDriver
         }
 
         StructuredList? list = null;
+        var calibratingNow = false;
         foreach (var camera in LaserContent.Cameras)
         {
             if (camera is not Instance instance || LaserContent.OutputRefOf(instance) != output.Id)
                 continue;
+
+            if (camera is ILaserContentSupplier supplier && supplier.IsCalibrationCaptureActive)
+                calibratingNow = true;
 
             // Keyed per live instance, not per symbol child: the same op child can be instantiated
             // several times (a composition placed twice), and those are separate cameras - one must
@@ -704,6 +708,10 @@ internal static class LaserDriver
 
         var settings = output.LaserProcessing ?? LaserProcessingSettings.Default;
 
+        // A calibration capture must reach the projector exactly as built: the path optimizer
+        // reorders dots and rewrites blanking, which displaces the very dots the camera is
+        // measuring. When the routed supplier is mid-capture, bypass the optimizer for this
+        // pass (restored after Apply — the render thread owns these calls). Safety stays on.
         // Frame mapping: in calibrated mode the incoming frame's actual extent is rescaled into
         // the aimed zone (the setup rect) - Stretch fills both axes, Fit preserves aspect. With
         // frame warp on, the frame lands on the four keystone corners instead (a homography, so
@@ -730,11 +738,23 @@ internal static class LaserDriver
         var pipelineStart = Stopwatch.GetTimestamp();
 
         var scanRatePps = ResolveOutputScanRate(output);
-        var result = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
+        if (calibratingNow && settings.Optimizer.EnableOptimization)
+        {
+            settings.Optimizer.EnableOptimization = false;
+            var rawResult = session.Apply(settings, input, count, out var rawCount, scanRatePps, output.LaserContent);
+            settings.Optimizer.EnableOptimization = true;
+            if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
+                rawResult = session.AppendSafetyShapes(settings.Safety, rawResult, rawCount, out rawCount);
+            _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
+            return new LaserFrame(rawResult, rawCount, settings.Safety.Calibrated,
+                                  settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
+        }
+
+        var result2 = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
         if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
-            result = session.AppendSafetyShapes(settings.Safety, result, frameCount, out frameCount);
+            result2 = session.AppendSafetyShapes(settings.Safety, result2, frameCount, out frameCount);
         _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
-        return new LaserFrame(result, frameCount, settings.Safety.Calibrated,
+        return new LaserFrame(result2, frameCount, settings.Safety.Calibrated,
                               settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
     }
 

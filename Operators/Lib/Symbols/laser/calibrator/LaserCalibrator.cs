@@ -311,6 +311,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     {
         var capturing = Capture.GetValue(context);
         var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+        _captureActive = capturing;
 
         // The sequence starts on the CAPTURE RISING EDGE - never inside the arming block, whose
         // signature re-arm (a stage switch changes _mode) would otherwise reset the sequence to
@@ -957,6 +958,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _savedThisCapture;
     private (int gridSize, int extent, int dwell, int intensity, string modelName, int mode) _lastArmSignature;
     private bool _wasCapturing;
+
+    /// <summary>True while a calibration capture is running - the driver reads this (through the
+    /// interface) to bypass the output's path optimizer, which must not reorder a pattern the
+    /// camera is measuring dot-for-dot.</summary>
+    public bool IsCalibrationCaptureActive => _captureActive;
+    private bool _captureActive;
     private bool _sequenceComplete;
     private bool _galvoRefined;
     private bool _stageSeenLive;
