@@ -133,6 +133,11 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Output(Guid = "71c8e2a3-4d59-4b16-8c07-9e3a1f62b4d8", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> SuggestedGainB = new();
 
+    /// <summary>The active stage's own note: why it has not measured yet (visibility, unreadable
+    /// corners), or its result summary (the corner cut, the colour shifts, the gains).</summary>
+    [Output(Guid = "ee69ec80-035d-4ecf-afd1-4589144fb29f", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<string> StageNotes = new();
+
     [Input(Guid = "fa5ec06f-725e-4609-a1fa-5f089d8c9491")]
     public readonly InputSlot<Texture2D> TextureIn = new();
 
@@ -193,10 +198,29 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Input(Guid = "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70", MappedType = typeof(CalibrationStage))]
     public readonly InputSlot<int> Mode = new((int)CalibrationStage.ScanRate);
 
+    /// <summary>One-button calibration: Capture then runs ALL FOUR stages in order (scan rate ->
+    /// galvo sweep -> colour timing -> diode balance), auto-advancing and guiding on the debug
+    /// view the whole way. Turn off to run only the stage selected in Mode - the scan-rate stage
+    /// stays a manual loop either way: set the plug's scan rate per step and watch CornerCutRatio.</summary>
+    [Input(Guid = "b5f93c74-3b5b-4f11-8001-ff7c24733d96")]
+    public readonly InputSlot<bool> RunAllStages = new(true);
+
     /// <summary>The detection cut picks itself per frame (Otsu on the background-subtracted view).
     /// When off, the manual Threshold value applies. The used cut lands in Threshold Used either way.</summary>
     [Input(Guid = "44c198c4-88c0-408c-9402-0201d7b55f69")]
     public readonly InputSlot<bool> AutoThreshold = new(true);
+
+    /// <summary>Which colour channels this projector actually has - single- and dual-colour lasers
+    /// exist. Colour timing and diode balance only measure the channels that exist; with fewer
+    /// than two colours those stages report that they cannot run.</summary>
+    [Input(Guid = "cc00fa8d-c93c-4266-9963-4e619bd9a93a")]
+    public readonly InputSlot<bool> HasRed = new(true);
+
+    [Input(Guid = "c55d2d28-4fd3-4132-81c8-c808a71ea614")]
+    public readonly InputSlot<bool> HasGreen = new(true);
+
+    [Input(Guid = "44c03761-3f26-424d-a019-72652ab98aa5")]
+    public readonly InputSlot<bool> HasBlue = new(true);
 
     public LaserCalibrator()
     {
@@ -220,6 +244,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         ColorShiftR.UpdateAction += UpdateCalibrator;
         ColorShiftG.UpdateAction += UpdateCalibrator;
         ColorShiftB.UpdateAction += UpdateCalibrator;
+        StageNotes.UpdateAction += UpdateCalibrator;
         DebugTexture.UpdateAction += UpdateCalibrator;
         LaserContentRegistry.Register(this);
     }
@@ -287,6 +312,31 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var capturing = Capture.GetValue(context);
         var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
+        // The sequence starts on the CAPTURE RISING EDGE - never inside the arming block, whose
+        // signature re-arm (a stage switch changes _mode) would otherwise reset the sequence to
+        // stage 0 forever.
+        if (capturing && !_wasCapturing)
+        {
+            _wasCapturing = true;
+            // The sequence owns the running stage from here; the Mode input only seeds the
+            // starting stage (and drives the stage directly when RunAllStages is off)
+            _sequenceIndex = _runAllStages ? 0 : -1;
+            _sequenceComplete = false;
+            _stage = _runAllStages ? (int)CalibrationStage.ScanRate : _modeInput;
+            _sequenceStageStart = now;
+        }
+        else if (!capturing && _wasCapturing)
+        {
+            _wasCapturing = false;
+            _sequenceIndex = -1;
+            _sequenceComplete = false;
+        }
+
+        // Manual mode follows the Mode input directly (the signature below re-arms on a change);
+        // sequence mode ignores it - the advance block owns the stage
+        if (!_runAllStages && _modeInput != _stage)
+            _stage = _modeInput;
+
         // Cache the knob values on the eval thread: the readback callback has no EvaluationContext,
         // and its .Value reads return the slots' initial values, never the live ones.
         _thresholdValue = Math.Clamp((int)Threshold.GetValue(context), 0, 255);
@@ -297,7 +347,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         _printToLog = PrintToLog.GetValue(context);
         _saveOnSuccess = SaveOnSuccess.GetValue(context);
         _autoThreshold = AutoThreshold.GetValue(context);
-        _mode = Math.Clamp((int)Mode.GetValue(context), 0, 3);
+        _hasRed = HasRed.GetValue(context);
+        _hasGreen = HasGreen.GetValue(context);
+        _hasBlue = HasBlue.GetValue(context);
+        _session.SetChannels(_hasRed, _hasGreen, _hasBlue);
+        _availableChannels = (_hasRed ? 1 : 0) + (_hasGreen ? 1 : 0) + (_hasBlue ? 1 : 0);
+        _modeInput = Math.Clamp((int)Mode.GetValue(context), 0, 3);
+        _runAllStages = RunAllStages.GetValue(context);
         _maxDimension = (int)Resolution.GetValue(context) switch
                             {
                                 (int)ProcessResolution.Small512 => 512,
@@ -332,11 +388,15 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var texture = TextureIn.GetValue(context);
         _textureConnected = texture != null && !texture.IsDisposed;
 
-        var armSignature = (gridSize, extent, dwell, intensity, modelName);
-        if (_session.CurrentPhase == LaserCalibrationSession.Phase.Idle
-            || _session.CurrentPhase == LaserCalibrationSession.Phase.Done
-            || _session.CurrentPhase == LaserCalibrationSession.Phase.Failed
-            || armSignature != _lastArmSignature)
+        var armSignature = (gridSize, extent, dwell, intensity, modelName, _stage);
+        var stageHoldsResult = _runAllStages && _sequenceIndex >= 0
+                               && _session.CurrentPhase is LaserCalibrationSession.Phase.Done
+                               && _stage == (int)CalibrationStage.GalvoSweep;
+        if (!stageHoldsResult
+            && (_session.CurrentPhase == LaserCalibrationSession.Phase.Idle
+                || _session.CurrentPhase == LaserCalibrationSession.Phase.Done
+                || _session.CurrentPhase == LaserCalibrationSession.Phase.Failed
+                || armSignature != _lastArmSignature))
         {
             if (texture == null)
             {
@@ -346,16 +406,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 return;
             }
 
-            switch ((CalibrationStage)_mode)
+            switch ((CalibrationStage)_stage)
             {
                 case CalibrationStage.ScanRate:
-                    _session.StartScanRate(extent);
+                    _session.StartScanRate(extent, intensity);
                     break;
                 case CalibrationStage.ColorTiming:
                     _session.StartColorTiming(extent);
                     break;
                 case CalibrationStage.DiodeBalance:
-                    _session.StartBalance(extent);
+                    _session.StartBalance(extent, intensity);
                     break;
                 default:
                     _session.StartCapture(gridSize, extent, dwell, intensity, modelName,
@@ -368,6 +428,45 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _statusLevel = IStatusProvider.StatusLevel.Notice;
             _statusMessage = "Capturing: aim the camera at the whole pattern.";
         }
+
+        // The one-button sequence: advance to the next stage when this one's dwell elapsed. The
+        // changed stage alters the arm signature, so the NEXT eval re-arms into the new pattern -
+        // one frame of overlap, harmless.
+        if (_runAllStages && _sequenceIndex >= 0
+            && now - _sequenceStageStart > StageDwellSeconds[Math.Clamp(_sequenceIndex, 0, 3)])
+        {
+            // advance, skipping stages this projector cannot run (fewer than two colours)
+            while (_sequenceIndex < SequenceStages.Length - 1)
+            {
+                _sequenceIndex++;
+                _stage = (int)SequenceStages[_sequenceIndex];
+                _sequenceStageStart = now;
+                if (StagePossible((CalibrationStage)_stage))
+                    break;
+            }
+
+            if (!StagePossible((CalibrationStage)_stage))
+                _sequenceComplete = true;
+            else if (_sequenceIndex == SequenceStages.Length - 1 && !_sequenceComplete)
+            {
+                // parked on the last stage's window end: done
+                if (now - _sequenceStageStart > StageDwellSeconds[_sequenceIndex])
+                    _sequenceComplete = true;
+            }
+        }
+
+        if (_sequenceComplete)
+        {
+            PublishFrame(_blankedFrame ??= LaserCalibrationPatternBuilder.BuildBackgroundFrame());
+            _statusLevel = IStatusProvider.StatusLevel.Success;
+            _statusMessage = "Calibration sequence complete - results on the outputs.";
+            Guidance.Value = "CALIBRATION SEQUENCE COMPLETE - every measurement is on the outputs (corner cut, calibration, colour shifts, gains). Turn Capture off.";
+            return;
+        }
+
+        _session.GuidancePrefix = _runAllStages && capturing
+            ? $"Stage {_sequenceIndex + 1}/4 {_sequenceStageName(_sequenceIndex)}: "
+            : string.Empty;
 
         // Camera readback: one request in flight, processed in the TextureReadAccess callback
         _textureReadAccess ??= new TextureReadAccess();
@@ -403,6 +502,27 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             PublishFrame(_session.BuildCurrentFrame());
 
         PublishTelemetry();
+    }
+
+    private bool StagePossible(CalibrationStage stage)
+    {
+        return stage switch
+        {
+            CalibrationStage.ColorTiming => _availableChannels >= 2,
+            CalibrationStage.DiodeBalance => _availableChannels >= 2,
+            _ => true,
+        };
+    }
+
+    private static string _sequenceStageName(int index)
+    {
+        return SequenceStages[Math.Clamp(index, 0, 3)] switch
+        {
+            CalibrationStage.ScanRate => "SCAN RATE",
+            CalibrationStage.GalvoSweep => "GALVO SWEEP",
+            CalibrationStage.ColorTiming => "COLOUR TIMING",
+            _ => "DIODE BALANCE",
+        };
     }
 
     private void OnCameraFrame(TextureReadAccess.ReadRequestItem request)
@@ -462,11 +582,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                     Log.Debug($"{nameof(LaserCalibrator)}: frame readback #{_framesLogged} {desc.Width}x{desc.Height} fmt {desc.Format} showDebug={showDebug} threshold={_thresholdValue}", this);
                 }
 
-                if (sample != _lastFrameSample)
+                if (sample == _lastFrameSample)
                 {
-                    _lastFrameSample = sample;
-                    _lastCameraFrameSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+                    // Frozen frame (the stream died but the last texture is still delivered):
+                    // processing it again would duplicate correspondences and poison the fit -
+                    // the watchdog already blanks the pattern on the eval thread.
+                    return;
                 }
+
+                _lastFrameSample = sample;
+                _lastCameraFrameSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
                 _session.TryProcessCameraFrame(_stagingBytes, rowPitch, desc.Width, desc.Height,
                                                _thresholdValue,
@@ -593,6 +718,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         ColorShiftR.Value = _session.ColorShiftR;
         ColorShiftG.Value = _session.ColorShiftG;
         ColorShiftB.Value = _session.ColorShiftB;
+        StageNotes.Value = _session.LastStageNote;
         CornerCutRatio.Value = _session.CornerCutRatio;
         SuggestedGainR.Value = _session.SuggestedGainR;
         SuggestedGainG.Value = _session.SuggestedGainG;
@@ -685,13 +811,29 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _showDebug;
     private bool _printToLog;
     private bool _saveOnSuccess = true;
+    private bool _hasRed = true;
+    private bool _hasGreen = true;
+    private bool _hasBlue = true;
+    private int _availableChannels = 3;
     private bool _autoThreshold = true;
-    private int _mode;
+    private bool _runAllStages = true;
+
+    /// <summary>Auto-sequence state: the current stage index and when it began (wall seconds).</summary>
+    private int _sequenceIndex;
+    private double _sequenceStageStart;
+    private static readonly double[] StageDwellSeconds = [5.0, 14.0, 6.0, 6.0];
+    private static readonly CalibrationStage[] SequenceStages =
+        [CalibrationStage.ScanRate, CalibrationStage.GalvoSweep, CalibrationStage.ColorTiming, CalibrationStage.DiodeBalance];
+    /// <summary>The stage actually running (the sequence owns it while RunAllStages is on).</summary>
+    private int _stage;
+    private int _modeInput;
     private int _maxDimension;
     private bool _textureConnected;
     private float _watchdogSeconds = 2f;
     private bool _savedThisCapture;
-    private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmSignature;
+    private (int gridSize, int extent, int dwell, int intensity, string modelName, int mode) _lastArmSignature;
+    private bool _wasCapturing;
+    private bool _sequenceComplete;
     private int _lastCameraWidth;
     private int _lastCameraHeight;
     private IStatusProvider.StatusLevel _statusLevel = IStatusProvider.StatusLevel.Notice;

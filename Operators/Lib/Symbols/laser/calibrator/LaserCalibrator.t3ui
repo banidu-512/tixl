@@ -90,9 +90,29 @@
       "Description": "The detection cut picks itself per frame: Otsu's method separates the dots from the subtracted background automatically - usually the right answer indoors. Turn off to use the manual Threshold value; the used cut is always on Threshold Used."
     },
     {
-      "InputId": "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70"/*Mode*/,
+      "InputId": "cc00fa8d-c93c-4266-9963-4e619bd9a93a"/*HasRed*/,
       "Position": {"X": 0.0, "Y": 765.0},
+      "Description": "This projector has a red diode. Untick what it does not have - single- and dual-colour lasers exist: colour timing and diode balance only measure the channels that exist and are skipped when fewer than two remain."
+    },
+    {
+      "InputId": "c55d2d28-4fd3-4132-81c8-c808a71ea614"/*HasGreen*/,
+      "Position": {"X": 0.0, "Y": 810.0},
+      "Description": "This projector has a green diode."
+    },
+    {
+      "InputId": "44c03761-3f26-424d-a019-72652ab98aa5"/*HasBlue*/,
+      "Position": {"X": 0.0, "Y": 855.0},
+      "Description": "This projector has a blue diode."
+    },
+    {
+      "InputId": "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70"/*Mode*/,
+      "Position": {"X": 0.0, "Y": 900.0},
       "Description": "The calibration stage, in run order: ScanRate grades the corners at the device's current rate (set the plug's scan rate, capture, raise/lower, repeat - the corner cut readout tells you when to stop). GalvoSweep is the dot-grid geometry sweep (homography + residual warp so every beam lands where the scene aims). ColorTiming streams the colour square and reads how far each channel bleeds past corners. DiodeBalance streams R/G/B patches and reads the per-channel gains. Run them in that order."
+    },
+    {
+      "InputId": "b5f93c74-3b5b-4f11-8001-ff7c24733d96"/*RunAllStages*/,
+      "Position": {"X": 0.0, "Y": 945.0},
+      "Description": "One-button calibration: Capture runs ALL FOUR stages in order (scan rate grade, galvo sweep, colour timing, diode balance), auto-advancing with the guidance bar narrating each stage on the debug view. Stages this projector cannot run (colour stages on fewer than two colours) are skipped. About 30 s total at the default dwell. Turn off to run only the stage selected in Mode."
     }
   ],
   "OutputUis": [

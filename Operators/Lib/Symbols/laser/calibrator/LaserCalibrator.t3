@@ -73,7 +73,25 @@
     {
       "Id": "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70"/*Mode*/,
       "DefaultValue": 0
+    },
+    {
+      "Id": "b5f93c74-3b5b-4f11-8001-ff7c24733d96"/*RunAllStages*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "cc00fa8d-c93c-4266-9963-4e619bd9a93a"/*HasRed*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "c55d2d28-4fd3-4132-81c8-c808a71ea614"/*HasGreen*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "44c03761-3f26-424d-a019-72652ab98aa5"/*HasBlue*/,
+      "DefaultValue": true
     }
+
+
 
 
 

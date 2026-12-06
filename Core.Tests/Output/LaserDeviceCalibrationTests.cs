@@ -162,9 +162,9 @@ public class LaserDeviceCalibrationTests
         Assert.Equal(-30000f, grid[0].X, 0f);          // first node: -max on both axes
         Assert.Equal(30000f, grid[80].X, 0f);          // last node: +max on both axes
 
-        // Row 3 lights exactly that row's 9 dots, each held for the dwell and preceded by blanked travel
+        // Row 3: every dot held for the dwell, dots 2..9 preceded by interpolated blanked travel
         var frame = LaserCalibrationPatternBuilder.BuildRowFrame(grid, 9, 3, dwell: 40, intensity: 20000);
-        Assert.Equal(9 * (2 + 40), frame.Length);
+        Assert.Equal(9 * (3 + 40) + 8 * 4 + 6, frame.Length); // + the loop-closing travel
 
         var lit = 0;
         var blanked = 0;
@@ -177,7 +177,7 @@ public class LaserDeviceCalibrationTests
         }
 
         Assert.Equal(9 * 40, lit);
-        Assert.Equal(9 * 2, blanked);
+        Assert.Equal(frame.Length - lit, blanked);
         Assert.All(frame, p =>
                               {
                                   Assert.True(Math.Abs(p.X) <= 32000);
@@ -208,7 +208,12 @@ public class LaserDeviceCalibrationTests
         // None duplicates a grid node; the verify frame carries grid + midpoints
         var verify = LaserCalibrationPatternBuilder.BuildGridFrame(grid, n, dwell: 5, intensity: 1000,
                                                                    extraPoints: midpoints);
-        Assert.Equal((n * n + midpoints.Length) * (2 + 5), verify.Length);
+        // grid dots + midpoints, each with travel + settle + dwell; count the lit dots instead of
+        // the exact frame length (the travel count depends on dot order)
+        var litDots = verify.Count(p => p.R > 0);
+        Assert.Equal((n * n + midpoints.Length) * 5, litDots);
+        // the frame now closes its loop: the last 6 points are blanked travel back to grid[0]
+        Assert.True(verify[^1].R == 0 && verify[^6].R == 0);
     }
 
     [Fact]

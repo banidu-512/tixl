@@ -85,34 +85,42 @@ public sealed class LaserCalibrationSession
     public string ComputeGuidance(bool cameraConnected, bool cameraFrozen, bool captureOn, string modelName, bool saved)
     {
         if (!cameraConnected)
-            return "CONNECT A CAMERA: wire a video source (Video Stream Input, Webcam) into Texture In";
+            return GuidancePrefix + "CONNECT A CAMERA: wire a video source (Video Stream Input, Webcam) into Texture In";
 
         if (cameraFrozen)
-            return "CAMERA FROZEN: the view is not changing - reconnect the video stream";
+            return GuidancePrefix + "CAMERA FROZEN: the view is not changing - keep THIS editor in the foreground, or reconnect the video stream";
 
         if (!captureOn)
-            return "READY: turn Capture on to start the sweep (the pattern will go to the laser)";
+            return GuidancePrefix + "READY: turn Capture on to run the calibration (the pattern goes to the laser)";
+
+        var prefix = GuidancePrefix;
 
         return CurrentPhase switch
         {
-            Phase.Background => "AMBIENT: measuring the room light - keep the scene still",
-            Phase.Sweep when MatchedCount == 0 => "ANCHOR: the first dot must appear alone - green glow = detected, cyan = locked",
-            Phase.Sweep => $"SWEEP: rows lock automatically - {RowsLocked}/{StepsExpected} locked"
+            Phase.Background => prefix + "AMBIENT: measuring the room light - keep the scene still",
+            Phase.Sweep when MatchedCount == 0 => prefix + "ANCHOR: the first dot must appear alone - green glow = detected, cyan = locked",
+            Phase.Sweep => prefix + $"SWEEP: rows lock automatically - {RowsLocked}/{StepsExpected} locked"
                            + (string.IsNullOrEmpty(LastIssue) ? "" : $"  ({LastIssue})"),
-            Phase.Verify => "VERIFY: grading the corrected aim against the wall",
-            Phase.ScanSquare => CornerCutRatio <= 0.02f
-                ? "SCAN RATE: corner cut is good at this rate - raise the plug's scan rate and capture again"
-                : "SCAN RATE: corners cut too much at this rate - lower the plug's scan rate and capture again",
+            Phase.Verify => prefix + "VERIFY: grading the corrected aim against the wall",
+            Phase.ColorSquare => ColorTimingMeasured
+                ? prefix + "COLOUR TIMING measured - R " + ColorShiftR.ToString("+0.#;-0.#") + "  G " + ColorShiftG.ToString("+0.#;-0.#")
+                  + "  B " + ColorShiftB.ToString("+0.#;-0.#") + " points (see Colour Shift outputs)"
+                : prefix + "COLOUR TIMING: streaming the colour square - keep the camera still until all four corners read",
+            Phase.ScanSquare => !ScanRateMeasured
+                ? prefix + "SCAN RATE: streaming the corner square - watch the corner cut readout"
+                : CornerCutRatio <= 0.02f
+                    ? prefix + "SCAN RATE: corner cut is good at this rate - raise the plug's scan rate and capture again"
+                    : prefix + "SCAN RATE: corners cut too much at this rate - lower the plug's scan rate and capture again",
             Phase.Balance => BalanceMeasured
-                ? "DIODE BALANCE measured - set Colour Gain R/G/B on the output card to these gains"
-                : "DIODE BALANCE: streaming R/G/B patches - keep the camera still until all three read",
+                ? prefix + "DIODE BALANCE measured - set Colour Gain R/G/B on the output card to these gains"
+                : prefix + "DIODE BALANCE: streaming R/G/B patches - keep the camera still until all three read",
             Phase.Done => saved
                               ? $"CALIBRATED - stored for '{modelName}'. Turn Capture off to resume shows"
                               : string.IsNullOrWhiteSpace(modelName)
                                   ? "CALIBRATED - set Model Name to store it in the device database"
                                   : "CALIBRATED",
-            Phase.Failed => $"FAILED: {LastIssue ?? "the fit did not converge"} - fix and turn Capture off/on to retry",
-            _ => "Turn Capture on to start",
+            Phase.Failed => $"{prefix}FAILED: {LastIssue ?? "the fit did not converge"} - fix and turn Capture off/on to retry",
+            _ => prefix + "Turn Capture on to start",
         };
     }
 
@@ -173,6 +181,10 @@ public sealed class LaserCalibrationSession
     /// <summary>The annotated setup view for the op's Debug texture output; null until a frame was
     /// processed with the debug build requested.</summary>
     public Mat? DebugView => _debugMat;
+
+    /// <summary>The most recent stage-specific note (why a stage has not measured, or its result
+    /// summary): the scan-rate, colour-timing and balance stages report here.</summary>
+    public string LastStageNote { get; private set; } = string.Empty;
 
     /// <summary>The detection cut the last processed frame actually used (Otsu's pick in auto mode,
     /// the manual Threshold otherwise) - the HUD shows it and the op exposes it.</summary>
@@ -245,6 +257,7 @@ public sealed class LaserCalibrationSession
     public void StartColorTiming(int halfExtent)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _intensity = Math.Clamp(_intensity, 0, 65535);
         _samplesPerSide = 160;
         _backgroundGray = null;
         MatchedCount = 0;
@@ -256,9 +269,10 @@ public sealed class LaserCalibrationSession
 
     /// <summary>Starts the scan-rate capture: the corner square streams in a loop at the device's
     /// CURRENT scan rate (set it on the plug card first), and the camera grades the corner cut.</summary>
-    public void StartScanRate(int halfExtent)
+    public void StartScanRate(int halfExtent, int intensity)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _intensity = Math.Clamp(intensity, 0, 65535);
         _backgroundGray = null;
         MatchedCount = 0;
         LastIssue = null;
@@ -268,9 +282,10 @@ public sealed class LaserCalibrationSession
 
     /// <summary>Starts the diode-balance capture: R/G/B patches stream in a loop and the camera
     /// reads the per-channel response. Results in <see cref="SuggestedGainR/G/B"/>.</summary>
-    public void StartBalance(int halfExtent)
+    public void StartBalance(int halfExtent, int intensity)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _intensity = Math.Clamp(intensity, 0, 65535);
         _backgroundGray = null;
         MatchedCount = 0;
         LastIssue = null;
@@ -326,13 +341,15 @@ public sealed class LaserCalibrationSession
             return LaserCalibrationPatternBuilder.BuildGridFrame(_grid, _gridSize, _dwell, _intensity, _edgeMidpoints);
 
         if (CurrentPhase == Phase.ColorSquare)
-            return LaserCalibrationPattern.BuildColorSquare(_halfExtent, _samplesPerSide);
+            return LaserCalibrationPatternBuilder.BuildColorSquareFrame(_halfExtent, _samplesPerSide, _intensity,
+                                                                       _hasRed, _hasGreen, _hasBlue);
 
         if (CurrentPhase == Phase.ScanSquare)
-            return LaserCalibrationPatternBuilder.BuildSquareFrame(_halfExtent, 200);
+            return LaserCalibrationPatternBuilder.BuildSquareFrame(_halfExtent, 200, _intensity);
 
         if (CurrentPhase == Phase.Balance)
-            return LaserCalibrationPatternBuilder.BuildBalanceFrame(_halfExtent, 65535, 80);
+            return LaserCalibrationPatternBuilder.BuildBalanceFrame(_halfExtent, _intensity, 80,
+                                                                    _hasRed, _hasGreen, _hasBlue);
 
         // Idle/Done/Failed stream nothing
         return [];
@@ -571,6 +588,40 @@ public sealed class LaserCalibrationSession
     private bool _captureOn;
     private bool _savedToDatabase;
 
+    /// <summary>The op sets this each frame when running the auto sequence, so the guidance bar
+    /// and the Guidance output both carry the stage banner ("Stage 2/4 GALVO SWEEP").</summary>
+    public string GuidancePrefix { get; set; } = string.Empty;
+
+    private bool _hasRed = true;
+    private bool _hasGreen = true;
+    private bool _hasBlue = true;
+    private int[] _colorSides = [0, 1, 2, 3];
+    private int _availableChannelCount = 3;
+
+    /// <summary>Which colour channels this projector actually has (single- and dual-colour lasers
+    /// exist). Colour timing and diode balance only measure the channels that exist.</summary>
+    public void SetChannels(bool red, bool green, bool blue)
+    {
+        _hasRed = red;
+        _hasGreen = green;
+        _hasBlue = blue;
+        _availableChannelCount = (red ? 1 : 0) + (green ? 1 : 0) + (blue ? 1 : 0);
+
+        if (_hasRed && _hasGreen && _hasBlue)
+            _colorSides = [0, 1, 2, 3]; // R G B W
+        else
+        {
+            var available = new List<int>();
+            if (_hasRed) available.Add(0);
+            if (_hasGreen) available.Add(1);
+            if (_hasBlue) available.Add(2);
+            var sides = new List<int>();
+            while (sides.Count < 4)
+                sides.Add(available[sides.Count % available.Count]);
+            _colorSides = sides.ToArray();
+        }
+    }
+
     /// <summary>Feeds the op-side state the guidance needs (the session cannot see the op's inputs).</summary>
     public void SetGuidanceState(bool cameraConnected, bool cameraFrozen, bool captureOn, bool savedToDatabase)
     {
@@ -796,10 +847,19 @@ public sealed class LaserCalibrationSession
 
     private (float R, float G, float B, string Note) MeasureColorTiming(Mat[] masks, List<OpenCvSharp.Point> litPts, int width, int height)
     {
+        if (_availableChannelCount < 2)
+        {
+            ColorTimingMeasured = false;
+            ColorTimingNote = "needs at least two colours - set the Red/Green/Blue checkboxes to what this projector has";
+            LastStageNote = ColorTimingNote;
+            return (0, 0, 0, ColorTimingNote);
+        }
+
         if (litPts.Count < 150)
         {
             ColorTimingMeasured = false;
             ColorTimingNote = "square not bright enough in view";
+            LastStageNote = ColorTimingNote;
             return (0, 0, 0, ColorTimingNote);
         }
 
@@ -809,6 +869,7 @@ public sealed class LaserCalibrationSession
         {
             ColorTimingMeasured = false;
             ColorTimingNote = "square outline unclear";
+            LastStageNote = ColorTimingNote;
             return (0, 0, 0, ColorTimingNote);
         }
 
@@ -817,13 +878,12 @@ public sealed class LaserCalibrationSession
         var radius = 0.045f * Math.Min(width, height);
         var classified = new ColorCorner[4];
         var usedCorners = new bool[4];
-        (int Incoming, int Outgoing)[] pairs =
-        [
-            (0, 1), // R>G
-            (1, 2), // G>B
-            (2, 3), // B>W
-            (3, 0), // W>R
-        ];
+        // Corner k sits between side k-1 and side k (cyclic): the incoming colour is side k-1's,
+        // the outgoing is side k's. With a subset laser the sides repeat the available channels.
+        var n = _colorSides.Length;
+        var pairs = new (int Incoming, int Outgoing)[4];
+        for (var i = 0; i < 4; i++)
+            pairs[i] = (_colorSides[(i - 1 + n) % n], _colorSides[i]);
 
         for (var pairIndex = 0; pairIndex < pairs.Length; pairIndex++)
         {
@@ -850,6 +910,7 @@ public sealed class LaserCalibrationSession
             {
                 ColorTimingMeasured = false;
                 ColorTimingNote = "corner " + ChannelName(incoming) + ">" + ChannelName(outgoing) + " not readable - check aim/exposure";
+                LastStageNote = ColorTimingNote;
                 return (0, 0, 0, ColorTimingNote);
             }
 
@@ -904,6 +965,7 @@ public sealed class LaserCalibrationSession
                               ? "R " + ColorShiftR.ToString("+0.#;-0.#") + "  G " + ColorShiftG.ToString("+0.#;-0.#")
                                 + "  B " + ColorShiftB.ToString("+0.#;-0.#") + " points"
                               : "some corners unreadable - values incomplete";
+        LastStageNote = ColorTimingNote;
         return (ColorShiftR, ColorShiftG, ColorShiftB, ColorTimingNote);
     }
 
@@ -1025,6 +1087,7 @@ public sealed class LaserCalibrationSession
             ScanRateMeasured = false;
             CornerCutRatio = 0;
             ColorTimingNote = "square not visible - check aim";
+            LastStageNote = ColorTimingNote;
             if (buildDebug)
             {
                 _debugMat ??= new Mat();
@@ -1049,8 +1112,9 @@ public sealed class LaserCalibrationSession
             return;
         }
 
-        // corner cut: the drawn path's farthest inward deviation from each ideal corner, as a
-        // fraction of the square's mean side length
+        // corner cut: how far the drawn path stays away from each ideal corner (the fill
+        // distance along the diagonal), as a fraction of the mean side length. A chamfer of
+        // size c sits at c/sqrt(2) from the corner, so the fraction converts back to the chamfer.
         var sideLen = 0f;
         for (var k = 0; k < 4; k++)
         {
@@ -1060,15 +1124,33 @@ public sealed class LaserCalibrationSession
         }
 
         sideLen /= 4f;
+        var searchRadius = sideLen * 0.3f;
+        var cutDistance = 0f;
+        for (var k = 0; k < 4; k++)
+        {
+            var c = corners[k];
+            var nearest = float.MaxValue;
+            foreach (var pt in pts)
+            {
+                var dx = pt.X - c.X;
+                var dy = pt.Y - c.Y;
+                var d = dx * dx + dy * dy;
+                if (d < nearest)
+                    nearest = d;
+            }
 
-        // the drawn area vs the ideal rect area: a cut corner shrinks the area; the ratio is a
-        // robust single-number quality metric even with rotation/tilt
-        var drawnArea = Math.Abs(box.Size.Width * box.Size.Height);
-        var idealArea = sideLen * sideLen;
-        var cut = idealArea > 1f ? Math.Clamp(1f - drawnArea / idealArea, 0f, 1f) : 0f;
+            nearest = MathF.Sqrt(nearest);
+            if (nearest > searchRadius)
+                nearest = searchRadius; // the corner region is empty beyond this - treat as the cap
+            cutDistance += nearest;
+        }
+
+        cutDistance /= 4f;
+        var cut = Math.Clamp(cutDistance * 1.4142f / sideLen, 0f, 1f);
 
         CornerCutRatio = cut;
         ScanRateMeasured = true;
+        LastStageNote = $"corner cut {cut * 100f:0.0}%";
 
         if (buildDebug)
         {
@@ -1100,15 +1182,17 @@ public sealed class LaserCalibrationSession
     {
         int w = color.Width, h = color.Height;
 
-        // split into thirds along X; the patches sit in the left/middle/right thirds
-        var third = w / 3;
-        var sums = new double[3][];
-        for (var i = 0; i < 3; i++)
-            sums[i] = new double[3];
-
-        var counts = new int[3];
+        // Per-channel dominance means: for every pixel where one channel clearly dominates, that
+        // pixel belongs to that channel's patch - no position assumptions, so the patches can sit
+        // anywhere the camera sees the field. The mean of the DOMINANT channel's own value over
+        // its pixels is the patch's on-camera response.
         var colorPtr = color.Ptr(0);
         var row = new byte[w * 4];
+        var sumResponse = new double[3];
+        var count = new int[3];
+        const int margin = 25;
+        const int floor = 40;
+
         for (var y = 0; y < h; y++)
         {
             Marshal.Copy(IntPtr.Add(colorPtr, y * 4 * w), row, 0, w * 4);
@@ -1118,26 +1202,33 @@ public sealed class LaserCalibrationSession
                 var b = row[o];
                 var g = row[o + 1];
                 var r = row[o + 2];
-                if (b + g + r < 120)
-                    continue;
-
-                var region = x < third ? 0 : x < third * 2 ? 1 : 2;
-                sums[region][0] += r;
-                sums[region][1] += g;
-                sums[region][2] += b;
-                counts[region]++;
+                if (r > g + margin && r > b + margin && r > floor)
+                {
+                    sumResponse[0] += r;
+                    count[0]++;
+                }
+                else if (g > r + margin && g > b + margin && g > floor)
+                {
+                    sumResponse[1] += g;
+                    count[1]++;
+                }
+                else if (b > r + margin && b > g + margin && b > floor)
+                {
+                    sumResponse[2] += b;
+                    count[2]++;
+                }
             }
         }
 
-        // mean R response of the red patch etc.
-        var meanR = counts[0] > 0 ? sums[0][0] / counts[0] : 0;
-        var meanG = counts[1] > 0 ? sums[1][1] / counts[1] : 0;
-        var meanB = counts[2] > 0 ? sums[2][2] / counts[2] : 0;
+        var meanR = count[0] > 60 ? sumResponse[0] / count[0] : 0;
+        var meanG = count[1] > 60 ? sumResponse[1] / count[1] : 0;
+        var meanB = count[2] > 60 ? sumResponse[2] / count[2] : 0;
         var lit = Math.Min(meanR, Math.Min(meanG, meanB));
         if (lit < 12)
         {
             BalanceMeasured = false;
-            BalanceNote = "patches not bright enough in view";
+            BalanceNote = "patches not bright enough in view (need all three colours clearly)";
+            LastStageNote = BalanceNote;
             if (buildDebug)
             {
                 _debugMat ??= new Mat();
@@ -1152,6 +1243,7 @@ public sealed class LaserCalibrationSession
         SuggestedGainB = (float)(lit / meanB);
         BalanceMeasured = true;
         BalanceNote = $"R x{SuggestedGainR:0.00}  G x{SuggestedGainG:0.00}  B x{SuggestedGainB:0.00}";
+        LastStageNote = BalanceNote;
 
         if (buildDebug)
         {
@@ -1507,7 +1599,7 @@ public sealed class LaserCalibrationSession
                                      SampleCount = inliers,
                                      TimestampUtc = DateTime.UtcNow,
                                  };
-        BuildResiduals(homography, calibrationOut);
+        BuildResiduals(homography, calibrationOut, maskValues);
         calibration = calibrationOut;
         Calibration = calibrationOut;
         return true;
@@ -1518,7 +1610,7 @@ public sealed class LaserCalibrationSession
     /// centroid by the residual (camera pixels), and the corrected command's predicted landing
     /// grades the correction itself.
     /// </summary>
-    private void BuildResiduals(Mat homography, LaserDeviceCalibration calibrationOut)
+    private void BuildResiduals(Mat homography, LaserDeviceCalibration calibrationOut, byte[] inlierMask)
     {
         var n = _gridSize;
         var residuals = new float[n * n * 2];
@@ -1534,6 +1626,11 @@ public sealed class LaserCalibrationSession
 
         for (var i = 0; i < _laserPoints.Count; i++)
         {
+            // RANSAC-rejected correspondences must not shape the residual grid: one bad dot here
+            // used to displace exactly that spot on the wall after the calibration was applied
+            if (inlierMask != null && i < inlierMask.Length && inlierMask[i] == 0)
+                continue;
+
             var laser = _laserPoints[i];
             var camera = _cameraPoints[i];
             var predicted = Transform(homography, laser);
@@ -1559,7 +1656,7 @@ public sealed class LaserCalibrationSession
         }
 
         calibrationOut.Residuals = residuals;
-        calibrationOut.MeanErrorPx = rawMean / Math.Max(1, _laserPoints.Count);
+        calibrationOut.MeanErrorPx = rawMean / Math.Max(1, correctedCount);
         calibrationOut.MaxErrorPx = rawMax;
         calibrationOut.CorrectedMeanErrorPx = correctedCount > 0 ? correctedMean / correctedCount : 0;
         calibrationOut.CorrectedMaxErrorPx = correctedMax;
