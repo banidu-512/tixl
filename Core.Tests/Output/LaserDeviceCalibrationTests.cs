@@ -164,7 +164,7 @@ public class LaserDeviceCalibrationTests
 
         // Row 3: every dot held for the dwell, dots 2..9 preceded by interpolated blanked travel
         var frame = LaserCalibrationPatternBuilder.BuildRowFrame(grid, 9, 3, dwell: 40, intensity: 20000);
-        Assert.Equal(5 + 40 + 8 * (4 + 3 + 40) + 6, frame.Length); // first dot settles 5; + travel; + loop close
+        Assert.Equal(9 * (1 + 12 + 40) + 3, frame.Length); // jump-blank + settle + dwell per dot; + 3 loop-hold at the first dot
 
         var lit = 0;
         var blanked = 0;
@@ -208,25 +208,23 @@ public class LaserDeviceCalibrationTests
         // None duplicates a grid node; the verify frame carries grid + midpoints
         var verify = LaserCalibrationPatternBuilder.BuildGridFrame(grid, n, dwell: 5, intensity: 1000,
                                                                    extraPoints: midpoints);
-        // grid dots + midpoints, each with travel + settle + dwell; count the lit dots instead of
-        // the exact frame length (the travel count depends on dot order)
         var litDots = verify.Count(p => p.R > 0);
         Assert.Equal((n * n + midpoints.Length) * 5, litDots);
-        // the frame now closes its loop: the last 6 points are blanked travel back to grid[0]
-        Assert.True(verify[^1].R == 0 && verify[^6].R == 0);
+        // the frame closes its loop: the last 3 points are blanked holds at the first dot
+        Assert.All(verify[^3..], p => Assert.Equal(0, p.R));
     }
 
     [Fact]
     public void PatternBuilder_SinglePoint_HoldsDwell()
     {
         var frame = LaserCalibrationPatternBuilder.BuildSinglePointFrame(new Vector2(15000f, -10000f), dwell: 30, intensity: 12000);
-        Assert.Equal(35, frame.Length); // five blanked approaches now
+        Assert.Equal(42, frame.Length); // twelve blanked approaches + 30 lit
         Assert.All(frame, p =>
                               {
                                   Assert.Equal(15000, p.X);
                                   Assert.Equal(-10000, p.Y);
                               });
-        Assert.Equal(30, frame.Length - 5); // five blanked approaches + 30 lit
+        Assert.Equal(30, frame.Length - 12); // twelve blanked approaches + 30 lit
     }
 
     /// <summary>A 7x7 calibration over the test model with a tiny diagonal residual ramp, so the

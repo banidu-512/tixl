@@ -360,24 +360,34 @@ public sealed class LaserCalibrationSession
     /// <summary>The laser frame for the current step (builder-made, already safety-clamped).</summary>
     public LaserPoint[] BuildCurrentFrame()
     {
+        var frame = BuildPhaseFrame();
+
+        // Lead blank: every step's first moments stream dark, parked AT the first lit point of
+        // the upcoming pattern - the projector flushes the previous step's dots and the beam is
+        // already sitting where the next frame starts, so no travel line is ever drawn. Without
+        // this the wall shows the old row (parked at the field centre) plus a centre-to-dot
+        // travel line, and the anchor can never appear alone.
+        var inGap = CurrentPhase is Phase.Sweep or Phase.Verify
+                        ? _nowSeconds - _stepStartSeconds < LeadBlankSeconds
+                        : CurrentPhase is Phase.ScanSquare or Phase.Balance or Phase.ColorSquare
+                            ? _nowSeconds - _stepStartSeconds < LeadBlankSeconds * 2
+                            : false;
+        if (inGap && frame.Length > 0)
+        {
+            foreach (var p in frame)
+            {
+                if (p.R > 0 || p.G > 0 || p.B > 0)
+                    return LaserCalibrationPatternBuilder.BuildBackgroundFrame(new Vector2(p.X, p.Y));
+            }
+        }
+
+        return frame;
+    }
+
+    private LaserPoint[] BuildPhaseFrame()
+    {
         if (CurrentPhase == Phase.Background)
             return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
-
-        // Lead blank: every step's first moments stream dark so the projector flushes the
-        // previous step's dots before the next pattern lights. Without it the wall shows the
-        // old row while the session expects the anchor alone - the anchor can never match.
-        if (CurrentPhase is Phase.Sweep or Phase.Verify)
-        {
-            if (_nowSeconds - _stepStartSeconds < LeadBlankSeconds)
-                return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
-        }
-        else if (CurrentPhase is Phase.ScanSquare or Phase.Balance or Phase.ColorSquare)
-        {
-            // The loop stages start from whatever the previous stage streamed (often the full
-            // grid) - a dark lead-in flushes it before the analyser sees the new pattern
-            if (_nowSeconds - _stepStartSeconds < LeadBlankSeconds * 2)
-                return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
-        }
 
         if (CurrentPhase == Phase.Sweep)
         {
