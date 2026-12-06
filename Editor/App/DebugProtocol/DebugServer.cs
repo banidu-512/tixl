@@ -946,6 +946,11 @@ internal static partial class DebugServer
                 if (EditAllLaserOutputs(context,
                                         output =>
                                         {
+                                            // The device-calibration database is keyed by the model
+                                            // name: setting it here binds the output to the stored
+                                            // calibration the calibrator measured for that model.
+                                            if (request["modelName"] is { } mn)
+                                                output.LaserModelName = mn.Value<string>().Trim();
                                             var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
                                             if (request["apply"] is { } ap)
                                                 safety.ApplyDeviceCalibration = ap.Value<bool>();

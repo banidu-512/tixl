@@ -646,7 +646,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         }
         catch (Exception e)
         {
-            Log.Debug($"{nameof(LaserCalibrator)}: camera readback failed, keeping the last state: {e.Message}");
+            // Full exception (not just Message): the intermittent null-Mat cases must name the
+            // OpenCV call that threw, or they stay invisible behind the banner
+            Log.Debug($"{nameof(LaserCalibrator)}: camera readback failed, keeping the last state: {e.GetType().Name}: {e.Message} @ {e.StackTrace}");
         }
     }
 
