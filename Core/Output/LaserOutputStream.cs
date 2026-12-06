@@ -56,6 +56,12 @@ public sealed partial class LaserOutputStream : IDisposable
     {
         try
         {
+            // Optional packages may supply a transport for this kind (see
+            // LaserTransportProviders); the built-in protocols stay in the switch below, so a
+            // missing package degrades to "not available" instead of failing to load.
+            if (LaserTransportProviders.TryCreateExternal(plug) is { } external)
+                return new LaserOutputStream(external);
+
             return plug.Kind switch
                        {
                            LaserPlug.Kinds.EtherDream => new LaserOutputStream(new EtherDreamStream(plug)),
@@ -75,13 +81,13 @@ public sealed partial class LaserOutputStream : IDisposable
         }
     }
 
-    private LaserOutputStream(IStream inner)
+    private LaserOutputStream(ILaserTransport inner)
     {
         _inner = inner;
         _safetyStats = new LaserSafetyTransforms.Stats();
     }
 
-    private readonly IStream _inner;
+    private readonly ILaserTransport _inner;
     private readonly List<LaserPoint> _safetyWorkList = new(4096);
     private readonly List<LaserPoint> _safetySpareList = new(4096);
     private LaserPoint[] _safetyOutput = Array.Empty<LaserPoint>();
@@ -168,7 +174,10 @@ public sealed partial class LaserOutputStream : IDisposable
         _inner.SubmitBlank();
     }
 
-    internal static readonly LaserPoint[] DarkFrame = [LaserPoint.CreateBlanked(0, 0)];
+    /// <summary>One blanked point in the centre of the field: the dark frame a transport queues
+    /// when the stream asks for a blank. Public because a package-supplied transport uses the
+    /// same default through <see cref="ILaserTransport.SubmitBlank"/>.</summary>
+    public static readonly LaserPoint[] DarkFrame = [LaserPoint.CreateBlanked(0, 0)];
 
     public bool IsConnected => _inner.IsConnected;
 
@@ -216,8 +225,9 @@ public sealed partial class LaserOutputStream : IDisposable
         }
     }
 
-    /// <summary>Protocol-specific transport behind a <see cref="LaserOutputStream"/>.</summary>
-    private interface IStream : IDisposable
+    /// <summary>The built-in transports conform to the public seam interface, so an optional
+    /// package's transport and Core's own run through the identical stream path.</summary>
+    private interface IStream : ILaserTransport
     {
         void SubmitFrame(in LaserFrame frame);
 
