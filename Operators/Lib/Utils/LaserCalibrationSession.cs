@@ -1162,12 +1162,41 @@ public sealed class LaserCalibrationSession
         var litPtr = lit.Ptr(0);
         int w = color.Width, h = color.Height;
         var litRow = new byte[w];
+
+        // The square only: connected components first, because ANY stray lit pixel elsewhere in
+        // the camera view (bloom, ambient, reflections) inflates the min-area rectangle and puts
+        // its corners in empty space - a constant fake corner cut that rate changes cannot move
+        // (the live rig showed a 14% plateau from exactly this). The largest component is the
+        // square; everything else is noise the metric must ignore.
+        using var labels = new Mat();
+        using var stats = new Mat();
+        using var centroids = new Mat();
+        var componentCount = Cv2.ConnectedComponentsWithStats(lit, labels, stats, centroids);
+        var largestLabel = 0;
+        var largestArea = 0;
+        for (var i = 1; i < componentCount; i++)
+        {
+            var area = stats.At<int>(i, (int)ConnectedComponentsTypes.Area);
+            if (area > largestArea)
+            {
+                largestArea = area;
+                largestLabel = i;
+            }
+        }
+
+        var compLeft = stats.At<int>(largestLabel, (int)ConnectedComponentsTypes.Left);
+        var compTop = stats.At<int>(largestLabel, (int)ConnectedComponentsTypes.Top);
+        var compWidth = stats.At<int>(largestLabel, (int)ConnectedComponentsTypes.Width);
+        var compHeight = stats.At<int>(largestLabel, (int)ConnectedComponentsTypes.Height);
+
         for (var y = 0; y < h; y++)
         {
             Marshal.Copy(IntPtr.Add(litPtr, y * w), litRow, 0, w);
             for (var x = 0; x < w; x++)
             {
-                if (litRow[x] != 0 && (x & 3) == 0 && (y & 3) == 0 && pts.Count < 20000)
+                var inComponent = x >= compLeft && x < compLeft + compWidth
+                                  && y >= compTop && y < compTop + compHeight;
+                if (litRow[x] != 0 && inComponent && (x & 3) == 0 && (y & 3) == 0 && pts.Count < 20000)
                     pts.Add(new OpenCvSharp.Point(x, y));
             }
         }
@@ -1244,6 +1273,7 @@ public sealed class LaserCalibrationSession
 
         if (buildDebug)
         {
+            _debugMat ??= new Mat();
             color.CopyTo(_debugMat);
             for (var k = 0; k < 4; k++)
             {

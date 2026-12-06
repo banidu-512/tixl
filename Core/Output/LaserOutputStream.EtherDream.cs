@@ -59,6 +59,7 @@ public sealed partial class LaserOutputStream : IDisposable
 
         /** Read per chunk by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
+        private volatile int _probePps;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
 
@@ -106,8 +107,15 @@ public sealed partial class LaserOutputStream : IDisposable
         /// overrides the configured rate until the next live-settings pass restores the plug.</summary>
         public void SetProbeRate(int pps)
         {
-            _scanRate = NormalizeScanRate(pps);
+            // A dedicated field the per-frame live-settings pass never touches: the sync loop
+            // re-asserts the plug's own rate into _scanRate every pump, so a probe written
+            // there would flap on and off - the DAC would see a mix averaging the plug rate.
+            _probePps = pps > 0 ? NormalizeScanRate(pps) : 0;
         }
+
+        /// <summary>The rate the transport actually paces at: the calibration probe while one
+        /// is pushed, the plug's configured rate otherwise.</summary>
+        private int ActiveScanRate => _probePps > 0 ? _probePps : _scanRate;
 
         public string? DescribeMismatch(LaserPlug plug)
         {
@@ -696,7 +704,7 @@ public sealed partial class LaserOutputStream : IDisposable
                 _chunk.Clear();
                 var minPoints = Math.Min(MinChunkPoints, room);
                 _scheduler.FillPoints(new LaserPointFillRequest(minPoints, room),
-                                      (uint)_scanRate,
+                                      (uint)ActiveScanRate,
                                       TimeSpan.FromSeconds(WatchdogTimeoutSec),
                                       _chunk);
 
@@ -719,7 +727,7 @@ public sealed partial class LaserOutputStream : IDisposable
                     // timeout the socket is killed (unwinding the abandoned call) and the
                     // connection recycled. Await (not blocking Wait) keeps the send loop off
                     // a thread-pool thread while the library's synchronous call runs.
-                    var sendTask = Task.Run(() => dac.StreamPoints(dacPoints, (uint)_scanRate));
+                    var sendTask = Task.Run(() => dac.StreamPoints(dacPoints, (uint)ActiveScanRate));
                     await sendTask.WaitAsync(TimeSpan.FromMilliseconds(SendStallTimeoutMs), token).ConfigureAwait(false);
                     consecutiveErrors = 0;
                     warmupRetries = 0;

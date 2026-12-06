@@ -55,6 +55,7 @@ public sealed partial class LaserOutputStream : IDisposable
 
         /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
+        private volatile int _probePps;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
 
@@ -99,8 +100,15 @@ public sealed partial class LaserOutputStream : IDisposable
         /// overrides the configured rate until the next live-settings pass restores the plug.</summary>
         public void SetProbeRate(int pps)
         {
-            _scanRate = NormalizeScanRate(pps);
+            // A dedicated field the per-frame live-settings pass never touches: the sync loop
+            // re-asserts the plug's own rate into _scanRate every pump, so a probe written
+            // there would flap on and off - the DAC would see a mix averaging the plug rate.
+            _probePps = pps > 0 ? NormalizeScanRate(pps) : 0;
         }
+
+        /// <summary>The rate the transport actually paces at: the calibration probe while one
+        /// is pushed, the plug's configured rate otherwise.</summary>
+        private int ActiveScanRate => _probePps > 0 ? _probePps : _scanRate;
 
         public string? DescribeMismatch(LaserPlug plug)
         {
@@ -409,7 +417,7 @@ public sealed partial class LaserOutputStream : IDisposable
             if (!dac.WaitReady(ReadyTimeoutMs))
                 throw new InvalidOperationException("Helios DAC did not become ready in time.");
 
-            dac.WriteFrame(convert, _scanRate);
+            dac.WriteFrame(convert, ActiveScanRate);
         }
 
         /// <summary>Final audit pass: blanks zero-intensity points on every projector, scales the

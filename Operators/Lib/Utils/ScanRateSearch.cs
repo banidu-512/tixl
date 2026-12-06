@@ -17,6 +17,11 @@ public static class ScanRateSearch
     /// <summary>Corner cut at or below this fraction of the square's size counts as clean.</summary>
     public const float GoodCut = 0.10f;
 
+    /// <summary>Two consecutive dirty probes within this fraction of each other mean the
+    /// measurement has hit its floor: the rate no longer moves the number, so the search keeps
+    /// the faster rate of the pair and settles.</summary>
+    public const float PlateauTolerance = 0.01f;
+
     /// <summary>The search walks between these bounds: 2 kpps keeps the square readable even on
     /// very slow scanners; 120 kpps is past every consumer DAC.</summary>
     public const int MinRate = 2000;
@@ -49,6 +54,10 @@ public static class ScanRateSearch
 
         public bool Done;
 
+        /// <summary>The previous dirty probe's rate and cut - the plateau detector's pair.</summary>
+        public int LastDirtyRate;
+        public float LastDirtyCut = -1f;
+
         /// <summary>The conclusion: the fastest clean rate, or 0 when none exists in range
         /// (unreadable square, dirty even at the floor).</summary>
         public int MeasuredPps;
@@ -73,6 +82,8 @@ public static class ScanRateSearch
         state.Done = false;
         state.MeasuredPps = 0;
         state.PendingProbe = 0;
+        state.LastDirtyRate = 0;
+        state.LastDirtyCut = -1f;
         state.Note = $"probing the plug's own {state.BaseRate:N0} pps";
     }
 
@@ -152,6 +163,21 @@ public static class ScanRateSearch
                 state.HiRate = rate;
                 state.HiCut = cut;
             }
+
+            // Plateau detection: when a slower probe stops improving on the previous dirty one,
+            // the measurement has hit its floor (camera blur/bloom/exposure dominate; the rate no
+            // longer moves the number). Keep the FASTER rate of the pair - it is equally clean
+            // as far as the camera can tell - and settle there instead of burning the probe
+            // budget walking into a floor that never opens.
+            if (state.LastDirtyCut >= 0f && Math.Abs(cut - state.LastDirtyCut) < PlateauTolerance
+                && rate < state.LastDirtyRate)
+            {
+                Finish(state, state.LastDirtyRate,
+                       $"camera floor: corner cut holds ~{cut * 100:0.#}% from {state.LastDirtyRate:N0} pps down - settled there");
+                return;
+            }
+            state.LastDirtyRate = rate;
+            state.LastDirtyCut = cut;
 
             if (state.LoRate > 0 && state.HiRate > state.LoRate)
             {

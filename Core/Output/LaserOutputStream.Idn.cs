@@ -62,6 +62,7 @@ public sealed partial class LaserOutputStream : IDisposable
 
         /** Read per frame by the send loop, so a settings edit applies without a reconnect. */
         private volatile int _scanRate;
+        private volatile int _probePps;
         private volatile float _maxBrightness;
         private volatile bool _swapColorChannels;
 
@@ -118,8 +119,15 @@ public sealed partial class LaserOutputStream : IDisposable
         /// overrides the configured rate until the next live-settings pass restores the plug.</summary>
         public void SetProbeRate(int pps)
         {
-            _scanRate = NormalizeScanRate(pps);
+            // A dedicated field the per-frame live-settings pass never touches: the sync loop
+            // re-asserts the plug's own rate into _scanRate every pump, so a probe written
+            // there would flap on and off - the DAC would see a mix averaging the plug rate.
+            _probePps = pps > 0 ? NormalizeScanRate(pps) : 0;
         }
+
+        /// <summary>The rate the transport actually paces at: the calibration probe while one
+        /// is pushed, the plug's configured rate otherwise.</summary>
+        private int ActiveScanRate => _probePps > 0 ? _probePps : _scanRate;
 
         public string? DescribeMismatch(LaserPlug plug)
         {
@@ -455,7 +463,7 @@ public sealed partial class LaserOutputStream : IDisposable
                     if (rawFrame != _blankScratch && rawFrame != approachScratch)
                         SetLastFrame(rawFrame);
 
-                    var playSeconds = frame.Length / (float)Math.Max(1, _scanRate);
+                    var playSeconds = frame.Length / (float)Math.Max(1, ActiveScanRate);
                     var playTicks = (long)(playSeconds * System.Diagnostics.Stopwatch.Frequency);
                     _nextFrameSendTicks = System.Diagnostics.Stopwatch.GetTimestamp()
                                           + Math.Max(playTicks, System.Diagnostics.Stopwatch.Frequency / 120);
@@ -505,7 +513,7 @@ public sealed partial class LaserOutputStream : IDisposable
             // The receiver rejects frames under the reference's 20-sample minimum; short frames
             // are duplicated with a proportionally raised rate (same play duration, the SDK's
             // own workaround).
-            var rate = _scanRate;
+            var rate = ActiveScanRate;
             if (convertedCount < IdnProtocol.MinFrameSamples)
             {
                 var padFactor = IdnProtocol.MinFrameSamples / convertedCount + 1;
