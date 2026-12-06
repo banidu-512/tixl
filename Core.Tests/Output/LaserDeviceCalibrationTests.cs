@@ -186,6 +186,32 @@ public class LaserDeviceCalibrationTests
     }
 
     [Fact]
+    public void PatternBuilder_EdgeMidpoints_SitBetweenNodesOnEveryEdge()
+    {
+        const int n = 7;
+        const int extent = 30000;
+        var grid = LaserCalibrationPatternBuilder.BuildGrid(n, extent);
+        var midpoints = LaserCalibrationPatternBuilder.BuildEdgeMidpoints(grid, n);
+        Assert.Equal(4 * (n - 1), midpoints.Length);
+
+        // Every midpoint is the exact average of two adjacent nodes and lies on a field edge
+        foreach (var m in midpoints)
+        {
+            var onEdge = Math.Abs(Math.Abs(m.X) - extent) < 0.5f || Math.Abs(Math.Abs(m.Y) - extent) < 0.5f;
+            Assert.True(onEdge, $"midpoint {m} is not on a field edge");
+        }
+
+        // Bottom-row midpoints: y = -extent, x between adjacent nodes
+        Assert.Equal((grid[0].X + grid[1].X) * 0.5f, midpoints[2 * (n - 1)].X, 1f);
+        Assert.Equal(-extent, midpoints[2 * (n - 1)].Y, 1f);
+
+        // None duplicates a grid node; the verify frame carries grid + midpoints
+        var verify = LaserCalibrationPatternBuilder.BuildGridFrame(grid, n, dwell: 5, intensity: 1000,
+                                                                   extraPoints: midpoints);
+        Assert.Equal((n * n + midpoints.Length) * (2 + 5), verify.Length);
+    }
+
+    [Fact]
     public void PatternBuilder_SinglePoint_HoldsDwell()
     {
         var frame = LaserCalibrationPatternBuilder.BuildSinglePointFrame(new Vector2(15000f, -10000f), dwell: 30, intensity: 12000);

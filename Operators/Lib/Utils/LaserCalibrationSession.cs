@@ -61,6 +61,9 @@ public sealed class LaserCalibrationSession
     private const int MaxBlobs = 512;
 
     private Vector2[] _grid = [];
+
+    /// <summary>Extra fiducials for the verify frame: the edge midpoints, where galvo bow shows most.</summary>
+    private Vector2[] _edgeMidpoints = [];
     private int _gridSize;
     private int _halfExtent;
     private int _dwell;
@@ -72,6 +75,9 @@ public sealed class LaserCalibrationSession
     private byte[]? _backgroundGray;
     private int _backgroundWidth;
     private int _backgroundHeight;
+    private double[]? _sumWeightX;
+    private double[]? _sumWeightY;
+    private double[]? _sumWeight;
 
     private int _stepIndex = -1;
     private double _stepStartSeconds;
@@ -106,6 +112,7 @@ public sealed class LaserCalibrationSession
         _dwell = Math.Clamp(dwell, 1, LaserCalibrationPatternBuilder.MaxDwell);
         _intensity = Math.Clamp(intensity, 0, 65535);
         _grid = LaserCalibrationPatternBuilder.BuildGrid(_gridSize, _halfExtent);
+        _edgeMidpoints = LaserCalibrationPatternBuilder.BuildEdgeMidpoints(_grid, _gridSize);
         _modelName = modelName ?? string.Empty;
         _cameraWidth = cameraWidth;
         _cameraHeight = cameraHeight;
@@ -130,6 +137,19 @@ public sealed class LaserCalibrationSession
 
     /// <summary>Background + anchor + rows, plus the verify frame at the end.</summary>
     public int TotalSteps { get; private set; }
+
+    /// <summary>Every laser position the verify frame grades: the grid nodes plus the edge
+    /// midpoints (the extra fiducials where galvo bow shows most).</summary>
+    public IEnumerable<Vector2> VerifyTargets
+    {
+        get
+        {
+            foreach (var node in _grid)
+                yield return node;
+            foreach (var midpoint in _edgeMidpoints)
+                yield return midpoint;
+        }
+    }
 
     /// <summary>Returns to Idle and forgets the capture in progress (the op's Capture input went off).</summary>
     public void Reset()
@@ -160,7 +180,7 @@ public sealed class LaserCalibrationSession
         }
 
         if (CurrentPhase == Phase.Verify)
-            return LaserCalibrationPatternBuilder.BuildGridFrame(_grid, _gridSize, _dwell, _intensity);
+            return LaserCalibrationPatternBuilder.BuildGridFrame(_grid, _gridSize, _dwell, _intensity, _edgeMidpoints);
 
         // Idle/Done/Failed stream nothing
         return [];
@@ -268,16 +288,16 @@ public sealed class LaserCalibrationSession
         using var stats = new Mat();
         using var centroids = new Mat();
         var blobCount = Cv2.ConnectedComponentsWithStats(binary, labels, stats, centroids);
+        var blobCentroids = IntensityWeightedCentroids(source, labels, centroids, blobCount, width, height);
         for (var label = 1; label < blobCount; label++)
         {
             var area = stats.At<int>(label, 4);
             if (area < areaRange.X || area > areaRange.Y)
                 continue;
 
-            var cx = centroids.At<double>(label, 0);
-            var cy = centroids.At<double>(label, 1);
+            var weighted = blobCentroids[label];
             if (_frameBlobs.Count < MaxBlobs)
-                _frameBlobs.Add(new Vector2((float)cx, (float)cy));
+                _frameBlobs.Add(weighted);
         }
 
         LastDetected = _frameBlobs.Count;
@@ -314,6 +334,70 @@ public sealed class LaserCalibrationSession
         _backgroundGray = data;
         _backgroundWidth = gray.Width;
         _backgroundHeight = gray.Height;
+    }
+
+    /// <summary>
+    /// Intensity-weighted centroids per connected component: one scan over the (post-subtraction)
+    /// gray image accumulates x·weight, y·weight and weight per label, so a blob whose brightness
+    /// falls off toward one side reports the centroid its light distribution implies, not the
+    /// geometric middle of its threshold mask. The plan's centroid rule. Scratch arrays are reused
+    /// across frames. Falls back to the geometric centroids when the mats cannot be read as arrays.
+    /// </summary>
+    private Vector2[] IntensityWeightedCentroids(Mat source, Mat labels, Mat geometric, int blobCount, int width, int height)
+    {
+        var centroids = new Vector2[blobCount];
+        if (!source.GetArray(out byte[] gray) || !labels.GetArray(out int[] labelIds))
+        {
+            for (var label = 1; label < blobCount; label++)
+                centroids[label] = new Vector2((float)geometric.At<double>(label, 0), (float)geometric.At<double>(label, 1));
+
+            return centroids;
+        }
+
+        if (_sumWeightX == null || _sumWeightX.Length < blobCount)
+        {
+            _sumWeightX = new double[blobCount];
+            _sumWeightY = new double[blobCount];
+            _sumWeight = new double[blobCount];
+        }
+        else
+        {
+            Array.Clear(_sumWeightX, 0, blobCount);
+            Array.Clear(_sumWeightY, 0, blobCount);
+            Array.Clear(_sumWeight, 0, blobCount);
+        }
+
+        for (var y = 0; y < height; y++)
+        {
+            var rowBase = y * width;
+            for (var x = 0; x < width; x++)
+            {
+                var weight = gray[rowBase + x];
+                if (weight == 0)
+                    continue;
+
+                var label = labelIds[rowBase + x];
+                _sumWeightX[label] += x * weight;
+                _sumWeightY[label] += y * weight;
+                _sumWeight[label] += weight;
+            }
+        }
+
+        for (var label = 0; label < blobCount; label++)
+        {
+            var w = _sumWeight[label];
+            if (w > 0)
+            {
+                centroids[label] = new Vector2((float)(_sumWeightX[label] / w), (float)(_sumWeightY[label] / w));
+                continue;
+            }
+
+            // No lit pixel in the label's area (shouldn't happen - components exist only where the
+            // binary is set): fall back to the geometric centroid
+            centroids[label] = new Vector2((float)geometric.At<double>(label, 0), (float)geometric.At<double>(label, 1));
+        }
+
+        return centroids;
     }
 
     /// <summary>
@@ -416,7 +500,7 @@ public sealed class LaserCalibrationSession
         if (_verificationDone || Calibration == null)
             return;
 
-        foreach (var node in _grid)
+        foreach (var node in VerifyTargets)
         {
             var predicted = Transform(Calibration.Matrix, node);
             var bestDistance = float.MaxValue;

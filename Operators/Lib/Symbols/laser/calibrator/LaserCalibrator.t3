@@ -24,7 +24,7 @@
     },
     {
       "Id": "b1b2c3d4-6666-4bbb-9111-666666666666"/*DwellSeconds*/,
-      "DefaultValue": 0.3
+      "DefaultValue": 1.0
     },
     {
       "Id": "b1b2c3d4-7777-4bbb-9111-777777777777"/*PatternIntensity*/,
@@ -53,6 +53,10 @@
     {
       "Id": "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4"/*PrintToLog*/,
       "DefaultValue": false
+    },
+    {
+      "Id": "b1b2c3d4-e5e5-4bbb-9111-e5e5e5e5e5e5"/*WatchdogSeconds*/,
+      "DefaultValue": 2.0
     }
   ],
   "Children": [],

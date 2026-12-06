@@ -74,11 +74,18 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Input(Guid = "b1b2c3d4-5555-4bbb-9111-555555555555")]
     public readonly InputSlot<int> GridSize = new(7);
 
+    /// <summary>Step time; at the 30 fps point pacing this is also the dwell points per dot
+    /// (1 s = 30 points, the middle of the plan's 20-50 dwell band).</summary>
     [Input(Guid = "b1b2c3d4-6666-4bbb-9111-666666666666")]
-    public readonly InputSlot<float> DwellSeconds = new(0.3f);
+    public readonly InputSlot<float> DwellSeconds = new(1f);
 
     [Input(Guid = "b1b2c3d4-7777-4bbb-9111-777777777777")]
     public readonly InputSlot<int> PatternIntensity = new(20000);
+
+    /// <summary>The camera-stall watchdog: with no frame for this many seconds the pattern blanks
+    /// immediately - a dwell-heavy pattern must never sit still on the wall unnoticed.</summary>
+    [Input(Guid = "b1b2c3d4-e5e5-4bbb-9111-e5e5e5e5e5e5")]
+    public readonly InputSlot<float> WatchdogSeconds = new(2f);
 
     [Input(Guid = "b1b2c3d4-8888-4bbb-9111-888888888888")]
     public readonly InputSlot<int> PatternExtent = new(30000);
@@ -215,6 +222,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _session.StartCapture(gridSize, extent, dwell, intensity, modelName,
                                   _lastCameraWidth, _lastCameraHeight);
             _lastArmSignature = armSignature;
+            _lastCameraFrameSeconds = now; // the watchdog clock starts at arming, not first frame
             _statusLevel = IStatusProvider.StatusLevel.Notice;
             _statusMessage = "Capturing: aim the camera at the whole pattern.";
         }
@@ -226,6 +234,20 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         {
             if (_textureReadAccess.InitiateReadAndConvert(texture, OnCameraFrame))
                 _readPending = true;
+        }
+
+        // Watchdog: a capture whose camera stops delivering frames must not keep dwelling on the
+        // wall. A stalled loop (device died, USB dropped, exposure frozen) blanks the pattern
+        // immediately and holds until frames flow again - the session keeps its place, so a short
+        // stall resumes the same step, and the fit still works with whatever was matched.
+        var stallSeconds = Math.Clamp(WatchdogSeconds.GetValue(context), 0.5f, 30f);
+        var stallFor = now - _lastCameraFrameSeconds;
+        if (stallFor > stallSeconds && _lastCameraFrameSeconds > 0)
+        {
+            PublishFrame(_blankedFrame ??= LaserCalibrationPatternBuilder.BuildBackgroundFrame());
+            _statusLevel = IStatusProvider.StatusLevel.Warning;
+            _statusMessage = $"Camera stalled {stallFor:0.#} s (limit {stallSeconds:0.#} s) - pattern blanked until frames return.";
+            return;
         }
 
         // Step pacing by wall clock; a step change means a new pattern frame
@@ -270,6 +292,22 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
                 _lastCameraWidth = desc.Width;
                 _lastCameraHeight = desc.Height;
+
+                // Watchdog freshness = NEW frame content, not readback completion: a camera that
+                // died usually leaves its last texture pinned, and the readback would keep
+                // "succeeding" on identical bytes forever. Sample-sum over a prime stride is
+                // noise-sensitive (real cameras never repeat exactly) and costs ~2k adds.
+                var totalBytesL = rowPitch * (long)desc.Height;
+                long sample = 0;
+                for (var offset = 0; offset < totalBytesL; offset += 97)
+                    sample += _stagingBytes[offset];
+
+                if (sample != _lastFrameSample)
+                {
+                    _lastFrameSample = sample;
+                    _lastCameraFrameSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+                }
+
                 _session.TryProcessCameraFrame(_stagingBytes, rowPitch, desc.Width, desc.Height,
                                                Math.Clamp((int)Threshold.Value, 0, 255),
                                                new Vector2(Math.Max(1f, BlobAreaRange.Value.X), Math.Max(2f, BlobAreaRange.Value.Y)),
@@ -380,6 +418,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _readPending;
     private StructuredList? _publishedFrame;
     private LaserPoint[]? _publishedPoints;
+    private LaserPoint[]? _blankedFrame;
+    private double _lastCameraFrameSeconds;
+    private long _lastFrameSample = -1;
     private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmSignature;
     private int _lastCameraWidth;
     private int _lastCameraHeight;

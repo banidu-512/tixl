@@ -96,12 +96,14 @@ public static class LaserCalibrationPatternBuilder
     }
 
     /// <summary>The whole grid at once - the round-trip verification step after the fit, and the
-    /// idle preview. Same blank-approach + dwell shape as the row step.</summary>
-    public static LaserPoint[] BuildGridFrame(Vector2[] grid, int gridSize, int dwell, int intensity)
+    /// idle preview. Same blank-approach + dwell shape as the row step. <paramref name="extraPoints"/>
+    /// (e.g. the edge midpoints) are appended as dots after the grid.</summary>
+    public static LaserPoint[] BuildGridFrame(Vector2[] grid, int gridSize, int dwell, int intensity, Vector2[]? extraPoints = null)
     {
         dwell = Math.Clamp(dwell, 1, MaxDwell);
         intensity = Math.Clamp(intensity, 0, 65535);
-        var points = new List<LaserPoint>(gridSize * gridSize * (dwell + 2));
+        var extra = extraPoints ?? [];
+        var points = new List<LaserPoint>((gridSize * gridSize + extra.Length) * (dwell + 2));
         for (var i = 0; i < gridSize * gridSize; i++)
         {
             var gx = (int)Math.Clamp(MathF.Round(grid[i].X), -MaxExtent, MaxExtent);
@@ -112,6 +114,42 @@ public static class LaserCalibrationPatternBuilder
                 points.Add(new LaserPoint(gx, gy, intensity, intensity, intensity));
         }
 
+        foreach (var extraPoint in extra)
+        {
+            var ex = (int)Math.Clamp(MathF.Round(extraPoint.X), -MaxExtent, MaxExtent);
+            var ey = (int)Math.Clamp(MathF.Round(extraPoint.Y), -MaxExtent, MaxExtent);
+            points.Add(LaserPoint.CreateBlanked(ex, ey));
+            points.Add(LaserPoint.CreateBlanked(ex, ey));
+            for (var d = 0; d < dwell; d++)
+                points.Add(new LaserPoint(ex, ey, intensity, intensity, intensity));
+        }
+
         return points.ToArray();
+    }
+
+    /// <summary>The midpoints between adjacent nodes along each field edge: extra fiducials where
+    /// galvo bow shows most. Walks all four edges of the row-major grid (row 0 = -max on y,
+    /// column n-1 = +max on x). Never duplicates a node.</summary>
+    public static Vector2[] BuildEdgeMidpoints(Vector2[] grid, int gridSize)
+    {
+        gridSize = Math.Clamp(gridSize, 2, 21);
+        var n = gridSize;
+        var midpoints = new Vector2[4 * (n - 1)];
+        var i = 0;
+
+        // Top row (y = +max), left→right
+        for (var x = 0; x < n - 1; x++)
+            midpoints[i++] = (grid[(n - 1) * n + x] + grid[(n - 1) * n + x + 1]) * 0.5f;
+        // Right column (x = +max), top→bottom
+        for (var y = 0; y < n - 1; y++)
+            midpoints[i++] = (grid[y * n + (n - 1)] + grid[(y + 1) * n + (n - 1)]) * 0.5f;
+        // Bottom row (y = -max), left→right
+        for (var x = 0; x < n - 1; x++)
+            midpoints[i++] = (grid[x] + grid[x + 1]) * 0.5f;
+        // Left column (x = -max), bottom→top
+        for (var y = 0; y < n - 1; y++)
+            midpoints[i++] = (grid[(n - 1 - y) * n] + grid[(n - 2 - y) * n]) * 0.5f;
+
+        return midpoints;
     }
 }
