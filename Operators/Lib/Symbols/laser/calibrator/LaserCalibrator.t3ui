@@ -11,7 +11,8 @@
     {
       "InputId": "13f2c216-ea42-4c87-bcb5-5a27d8289d88"/*OutputRef*/,
       "Position": {"X": 0.0, "Y": 45.0},
-      "Description": "The laser output the pattern streams through - the same routing every laser content op uses (drop it on an output in the Output Setup)."
+      "Description": "The laser output the pattern streams through - the same routing every laser content op uses (drop it on an output in the Output Setup).",
+      "Usage": "OutputSetupOutputs"
     },
     {
       "InputId": "05870a65-424d-422c-8ded-794caad8c17c"/*ModelName*/,
