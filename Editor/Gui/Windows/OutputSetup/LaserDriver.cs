@@ -788,7 +788,8 @@ internal static class LaserDriver
         // into the bound plugs' rate knob and the setup saves - the measured speed becomes the
         // plug's setting.
         var probeRate = calibrationSupplier?.RequestedScanRatePps ?? 0;
-        if (calibratingNow != _lastCalibratingTrace[output.Id] || probeRate != _lastProbeTrace.GetValueOrDefault(output.Id))
+        if (calibratingNow != _lastCalibratingTrace.GetValueOrDefault(output.Id)
+            || probeRate != _lastProbeTrace.GetValueOrDefault(output.Id))
         {
             Log.Debug($"laser output '{output.Name}': capture={calibratingNow} probe={probeRate:N0} pps "
                       + $"supplier={(calibrationSupplier != null ? calibrationSupplier.GetType().Name : "none")}");

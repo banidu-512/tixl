@@ -186,11 +186,20 @@ public static class LaserCalibrationPatternBuilder
         intensity = Math.Clamp(intensity, 0, 65535);
         var points = new List<LaserPoint>(samplesPerSide * 4 + 8);
 
+        // Corner dwell, fixed in POINTS not microseconds: the dwell TIME shrinks as the point
+        // rate rises, so corners round off at high rates and settle sharp at low ones - exactly
+        // the rate dependence the scan-rate stage measures. A corner lit for a single point
+        // never fills at any rate (the wall showed a rate-independent ~14% corner void from
+        // precisely this), so the stage graded the pattern instead of the scanner.
+        const int cornerDwellPoints = 24;
+
         void Side(int x0, int y0, int x1, int y1)
         {
             points.Add(LaserPoint.CreateBlanked(x0, y0));
             points.Add(LaserPoint.CreateBlanked(x0, y0));
-            for (var i = 0; i < samplesPerSide; i++)
+            for (var i = 0; i < cornerDwellPoints; i++)
+                points.Add(new LaserPoint(x0, y0, intensity, intensity, intensity));
+            for (var i = 1; i < samplesPerSide; i++)
             {
                 var t = i / (float)samplesPerSide;
                 points.Add(new LaserPoint((int)Math.Clamp(MathF.Round(x0 + (x1 - x0) * t), -MaxExtent, MaxExtent),

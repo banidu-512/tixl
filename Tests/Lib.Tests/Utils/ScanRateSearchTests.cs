@@ -63,11 +63,31 @@ public sealed class ScanRateSearchTests
     }
 
     [Fact]
-    public void DirtyAtFloor_NoCleanRateExists()
+    public void CameraFloor_PlateauSettlesAtTheFasterRate()
     {
-        var state = RunSearch(_ => (0.5f, true));
+        // The live rig's shape: 25k dirty at 28%, then the measurement floor flattens every
+        // slower probe at ~14%. The search must settle at the plateau's faster rate instead of
+        // burning the budget walking into a floor that never opens.
+        float Cut(int r) => r >= 25000 ? 0.28f : 0.14f + (r % 7) * 0.0004f;
+        var state = RunSearch(r => (Cut(r), true), plugRate: 25000);
+
         Assert.True(state.Done);
-        Assert.Equal(0, state.MeasuredPps);
+        Assert.Equal(17500, state.MeasuredPps);
+        Assert.Contains("camera floor", state.Note);
+    }
+
+    [Fact]
+    public void SlowlyImprovingDirty_SettlesAtThePlateau()
+    {
+        // Cut falls as the rate falls but stays above the line everywhere - and the per-step
+        // improvement shrinks, so the walk eventually cannot distinguish neighbours. The search
+        // settles at the plateau's faster rate: as clean as anything slower, as far as the
+        // camera can tell.
+        float Cut(int r) => 0.2f + 0.3f * r / 120000f;
+        var state = RunSearch(r => (Cut(r), true));
+        Assert.True(state.Done);
+        Assert.True(state.MeasuredPps > ScanRateSearch.MinRate);
+        Assert.Contains("camera floor", state.Note);
     }
 
     [Fact]
