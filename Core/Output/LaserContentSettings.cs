@@ -114,7 +114,9 @@ public sealed class LaserContentSettings
     public int VectorizeMaxPaths = 256;
     public int VectorizeDenoise = 2;
     public int VectorizePathLimitMode;
-    public bool VectorizeUseColor;
+    /// <summary>Traced points take their color from the rendered scene. On by default: carrying the
+    /// render's colors is the point of tracing raster content; untick for a white frame.</summary>
+    public bool VectorizeUseColor = true;
     public float VectorizeBrightness = 1f;
 
     public LaserContentSettings Clone()
