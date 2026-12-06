@@ -825,8 +825,21 @@ internal static class LaserDriver
         }
         else if (probeRate <= 0 && _probeRateByPlug.Count > 0)
         {
-            // Probe over: the per-frame live-settings pass restores the plug rates by itself;
-            // this only re-arms the change detection.
+            // Probe over: _probePps holds the last probed rate until explicitly cleared - the
+            // per-frame live-settings pass only rewrites _scanRate, never the probe field - so
+            // the clear must be pushed to every plug that was being paced. The falling edge's
+            // StoreMeasuredScanRate (above) already persisted the conclusion, which now takes
+            // over through ApplyLiveSettings.
+            if (ActiveSetup.Machine is { } clearMachine)
+            {
+                foreach (var binding in clearMachine.FindLaserBindings(output.Id))
+                {
+                    if (clearMachine.FindLaserPlug(binding.PlugId) is { } clearPlug
+                        && _streams.TryGetValue(clearPlug.Id, out var clearStream))
+                        clearStream.SetProbeRate(0);
+                }
+            }
+
             _probeRateByPlug.Clear();
         }
 
