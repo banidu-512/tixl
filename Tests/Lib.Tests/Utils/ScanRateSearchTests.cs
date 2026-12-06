@@ -1,0 +1,86 @@
+using System;
+using Lib.Utils;
+using Xunit;
+
+namespace Lib.Tests.Utils;
+
+/// <summary>
+/// The scan-rate search's probe ladder against scripted wall behaviour: each test plays the part
+/// of the wall (corner cut as a function of rate), feeds Observe() until Done, and grades the
+/// conclusion — the fastest clean rate, the bracket, and the bail-outs.
+/// </summary>
+public sealed class ScanRateSearchTests
+{
+    private static ScanRateSearch.State RunSearch(Func<int, (float cut, bool measured)> wall,
+                                                  int plugRate = 30000)
+    {
+        var state = new ScanRateSearch.State();
+        ScanRateSearch.Begin(state, plugRate);
+        var guard = 0;
+        while (!state.Done && guard++ < 12)
+        {
+            var rate = state.PendingProbe is { } p && p > 0 ? p : state.BaseRate;
+            var (cut, measured) = wall(rate);
+            ScanRateSearch.Observe(state, rate, cut, measured);
+        }
+
+        return state;
+    }
+
+    [Fact]
+    public void CleanBase_ClimbsThenBisects_ToTheBoundary()
+    {
+        // Cut grows with rate; the 10% line sits at ~33 kpps - the search must bracket it.
+        float Cut(int r) => 0.15f * r / 50000f;
+        var state = RunSearch(r => (Cut(r), true));
+
+        Assert.True(state.Done);
+        Assert.InRange(state.MeasuredPps, 30000, 33500);
+        Assert.True(state.HiRate > state.LoRate);
+        Assert.True(state.LoCut <= ScanRateSearch.GoodCut);
+        Assert.True(state.HiCut > ScanRateSearch.GoodCut);
+    }
+
+    [Fact]
+    public void DirtyBase_WalksDown_ThenConverges()
+    {
+        // The plug's rate is already too fast: cut crosses 10% at 15 kpps.
+        float Cut(int r) => 0.20f * r / 30000f;
+        var state = RunSearch(r => (Cut(r), true));
+
+        Assert.True(state.Done);
+        Assert.InRange(state.MeasuredPps, 10000, 15000);
+        Assert.True(state.LoRate > ScanRateSearch.MinRate);
+    }
+
+    [Fact]
+    public void Unreadable_BailsOutAfterTwoProbes()
+    {
+        var state = RunSearch(_ => (0f, false));
+        Assert.True(state.Done);
+        Assert.Equal(0, state.MeasuredPps);
+        Assert.Equal(2, state.Attempt);
+    }
+
+    [Fact]
+    public void DirtyAtFloor_NoCleanRateExists()
+    {
+        var state = RunSearch(_ => (0.5f, true));
+        Assert.True(state.Done);
+        Assert.Equal(0, state.MeasuredPps);
+    }
+
+    [Fact]
+    public void AttemptCap_RetainsBestCleanRate()
+    {
+        // Boundary at 36 kpps: the ladder spends its budget climbing and bisecting; the
+        // conclusion is the clean side of the bracket, never a dirty rate.
+        float Cut(int r) => 0.12f * r / 36000f;
+        var state = RunSearch(r => (Cut(r), true));
+
+        Assert.True(state.Done);
+        Assert.True(state.MeasuredPps > 0);
+        Assert.True(state.LoCut <= ScanRateSearch.GoodCut);
+        Assert.True(state.HiRate == 0 || state.HiCut > ScanRateSearch.GoodCut);
+    }
+}

@@ -133,6 +133,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Output(Guid = "71c8e2a3-4d59-4b16-8c07-9e3a1f62b4d8", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> SuggestedGainB = new();
 
+    /// <summary>The scan-rate search's conclusion: the fastest point rate (pps) whose corners
+    /// still read clean. 0 = nothing measured (stage not run, unreadable square, or no clean
+    /// rate in range). The output setup stores it into the bound plugs' ScanRate when the
+    /// capture ends.</summary>
+    [Output(Guid = "9f2b4c81-6d3e-4a57-b8a4-1c5f2e7d9b30", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<int> SuggestedScanRate = new();
+
     /// <summary>The active stage's own note: why it has not measured yet (visibility, unreadable
     /// corners), or its result summary (the corner cut, the colour shifts, the gains).</summary>
     [Output(Guid = "ee69ec80-035d-4ecf-afd1-4589144fb29f", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
@@ -200,8 +207,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
     /// <summary>One-button calibration: Capture then runs ALL FOUR stages in order (scan rate ->
     /// galvo sweep -> colour timing -> diode balance), auto-advancing and guiding on the debug
-    /// view the whole way. Turn off to run only the stage selected in Mode - the scan-rate stage
-    /// stays a manual loop either way: set the plug's scan rate per step and watch CornerCutRatio.</summary>
+    /// view the whole way. Turn off to run only the stage selected in Mode. The scan-rate stage
+    /// probes rates on its own in both modes and settles on the fastest clean one; the output
+    /// setup stores it into the bound plugs' ScanRate when the capture ends.</summary>
     [Input(Guid = "b5f93c74-3b5b-4f11-8001-ff7c24733d96")]
     public readonly InputSlot<bool> RunAllStages = new(true);
 
@@ -240,6 +248,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         SuggestedGainR.UpdateAction += UpdateCalibrator;
         SuggestedGainG.UpdateAction += UpdateCalibrator;
         SuggestedGainB.UpdateAction += UpdateCalibrator;
+        SuggestedScanRate.UpdateAction += UpdateCalibrator;
         ThresholdUsed.UpdateAction += UpdateCalibrator;
         ColorShiftR.UpdateAction += UpdateCalibrator;
         ColorShiftG.UpdateAction += UpdateCalibrator;
@@ -328,6 +337,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _stageSeenLive = false;
             _stage = _runAllStages ? (int)CalibrationStage.ScanRate : _modeInput;
             _sequenceStageStart = now;
+            ScanRateSearch.Begin(_scanSearchState, ResolvePlugRate());
+            _scanSearchDone = false;
+            _scanProbePps = 0;
+            _scanAttemptForSignature = 0;
+            _scanMeasuredThisAttempt = false;
+            _scanAttemptStart = now;
         }
         else if (!capturing && _wasCapturing)
         {
@@ -393,7 +408,8 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var texture = TextureIn.GetValue(context);
         _textureConnected = texture != null && !texture.IsDisposed;
 
-        var armSignature = (gridSize, extent, dwell, intensity, modelName, _stage);
+        var armSignature = (gridSize, extent, dwell, intensity, modelName, _stage, _scanAttemptForSignature);
+        var signatureChanged = armSignature != _lastArmSignature;
         var stageHoldsResult = _runAllStages && _sequenceIndex >= 0
                                && _session.CurrentPhase is LaserCalibrationSession.Phase.Done
                                && _stage == (int)CalibrationStage.GalvoSweep;
@@ -430,10 +446,59 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
             _lastArmArgs = (gridSize, extent, dwell, intensity, modelName);
             _lastArmSignature = armSignature;
+            if (signatureChanged)
+                _scanAttemptStart = now; // a new probe's soak clock starts when it actually arms
             _lastCameraFrameSeconds = now; // the watchdog clock starts at arming, not first frame
             _savedThisCapture = false;
             _statusLevel = IStatusProvider.StatusLevel.Notice;
             _statusMessage = "Capturing: aim the camera at the whole pattern.";
+        }
+
+        // The scan-rate search: each probe soaks the corner square at its rate, then grades the
+        // corner cut and picks the next probe (climb / walk down / bisect). The attempt counter
+        // rides in the arm signature, so the next eval re-arms the square at the new rate. The
+        // soak clock starts at the first successful measurement - camera catch-up must not eat
+        // it - and an attempt that never measures is graded after a doubled soak, so an unreadable
+        // square bails instead of hanging the stage.
+        if (_stage == (int)CalibrationStage.ScanRate && capturing && !_scanSearchState.Done)
+        {
+            if (_session.ScanRateMeasured && !_scanMeasuredThisAttempt)
+            {
+                _scanMeasuredThisAttempt = true;
+                _scanAttemptStart = now;
+            }
+
+            var phaseReadsSquare = _session.CurrentPhase is LaserCalibrationSession.Phase.ScanSquare
+                or LaserCalibrationSession.Phase.Done
+                or LaserCalibrationSession.Phase.Failed;
+            var soakElapsed = _scanMeasuredThisAttempt
+                                  ? now - _scanAttemptStart > ScanRateSearch.ProbeSeconds
+                                  : now - _scanAttemptStart > ScanRateSearch.ProbeSeconds * 2;
+            if (phaseReadsSquare && soakElapsed)
+            {
+                var probedRate = _scanProbePps > 0 ? _scanProbePps : _scanSearchState.BaseRate;
+                ScanRateSearch.Observe(_scanSearchState, probedRate, _session.CornerCutRatio, _session.ScanRateMeasured);
+                _scanMeasuredThisAttempt = false;
+                if (!_scanSearchState.Done && _scanSearchState.PendingProbe is { } nextProbe)
+                {
+                    _scanProbePps = nextProbe;
+                    _scanAttemptForSignature++;
+                    _scanAttemptStart = now;
+                }
+                else if (_scanSearchState.Done)
+                {
+                    _scanSearchDone = true;
+                    // Hold the conclusion rate on the wall for the stage's remainder; the driver
+                    // writes it into the plugs when the capture ends.
+                    _scanProbePps = _scanSearchState.MeasuredPps;
+                    _statusLevel = _scanSearchState.MeasuredPps > 0
+                                       ? IStatusProvider.StatusLevel.Success
+                                       : IStatusProvider.StatusLevel.Warning;
+                    _statusMessage = _scanSearchState.MeasuredPps > 0
+                                         ? $"Scan-rate search settled on {_scanSearchState.MeasuredPps:N0} pps."
+                                         : "Scan-rate search found no clean rate - see Stage Notes.";
+                }
+            }
         }
 
         // The one-button sequence: advance to the next stage when this one's dwell elapsed. The
@@ -450,8 +515,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 _sequenceStageStart = now; // hold the countdown until the session catches up
         }
 
-        if (_runAllStages && _sequenceIndex >= 0 && _stageSeenLive
-            && now - _sequenceStageStart > StageDwellSeconds[Math.Clamp(_sequenceIndex, 0, 3)])
+        // Stage 1's window is the search itself: it advances when the probe ladder concluded,
+        // not after a fixed dwell like the other stages.
+        var stageWindowElapsed = _stage == (int)CalibrationStage.ScanRate
+                                     ? _scanSearchDone
+                                     : now - _sequenceStageStart > StageDwellSeconds[Math.Clamp(_sequenceIndex, 0, 3)];
+        if (_runAllStages && _sequenceIndex >= 0 && _stageSeenLive && stageWindowElapsed)
         {
             // advance, skipping stages this projector cannot run (fewer than two colours)
             while (_sequenceIndex < SequenceStages.Length - 1)
@@ -538,6 +607,30 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             CalibrationStage.DiodeBalance => LaserCalibrationSession.Phase.Balance,
             _ => LaserCalibrationSession.Phase.Sweep,
         };
+    }
+
+    /// <summary>The base rate the scan-rate search starts from: the slowest rate configured on
+    /// the plugs bound to the routed output (the same value the output's pipeline resolves), or
+    /// the 30 kpps default when nothing is bound or configured.</summary>
+    private int ResolvePlugRate()
+    {
+        var machine = T3.Core.Output.ActiveSetup.Machine;
+        var outputId = OutputRef.Value;
+        if (machine == null || outputId == Guid.Empty)
+            return 30000;
+
+        var slowest = int.MaxValue;
+        foreach (var binding in machine.FindLaserBindings(outputId))
+        {
+            var plug = machine.FindLaserPlug(binding.PlugId);
+            if (plug == null)
+                continue;
+
+            var rate = plug.ConfiguredScanRate;
+            slowest = Math.Min(slowest, rate == 0 ? 30000 : rate);
+        }
+
+        return slowest == int.MaxValue ? 30000 : slowest;
     }
 
     private bool StagePossible(CalibrationStage stage)
@@ -803,6 +896,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         SuggestedGainR.Value = _session.SuggestedGainR;
         SuggestedGainG.Value = _session.SuggestedGainG;
         SuggestedGainB.Value = _session.SuggestedGainB;
+        SuggestedScanRate.Value = _scanSearchState.MeasuredPps;
         var frozen = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
         Guidance.Value = _session.ComputeGuidance(_textureConnected, frozen, true,
                                                   _lastArmSignature.modelName, _savedThisCapture);
@@ -958,14 +1052,32 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _textureConnected;
     private float _watchdogSeconds = 2f;
     private bool _savedThisCapture;
-    private (int gridSize, int extent, int dwell, int intensity, string modelName, int mode) _lastArmSignature;
+    private (int gridSize, int extent, int dwell, int intensity, string modelName, int stage, int scanAttempt) _lastArmSignature;
     private bool _wasCapturing;
+
+    /// <summary>Scan-rate search state: the probe ladder plus what the driver reads from it
+    /// (the probed pps while capturing, the conclusion after the capture ends).</summary>
+    private readonly ScanRateSearch.State _scanSearchState = new();
+    private int _scanProbePps;
+    private int _scanAttemptForSignature;
+    private double _scanAttemptStart;
+    private bool _scanMeasuredThisAttempt;
+    private bool _scanSearchDone;
 
     /// <summary>True while a calibration capture is running - the driver reads this (through the
     /// interface) to bypass the output's path optimizer, which must not reorder a pattern the
     /// camera is measuring dot-for-dot.</summary>
     public bool IsCalibrationCaptureActive => _captureActive;
     private bool _captureActive;
+
+    /// <summary>The scan-rate search's current probe rate while capturing (0 = the plug's own
+    /// rate) - the driver paces the output's pipeline math and live streams at it (through the
+    /// interface).</summary>
+    int ILaserContentSupplier.RequestedScanRatePps => _captureActive ? _scanProbePps : 0;
+
+    /// <summary>The finished search's conclusion (0 = nothing measured) - the driver writes it
+    /// into the bound plugs' rate knob when the capture ends (through the interface).</summary>
+    int ILaserContentSupplier.MeasuredScanRatePps => _scanSearchState.MeasuredPps;
     private bool _sequenceComplete;
     private bool _galvoRefined;
     private bool _stageSeenLive;

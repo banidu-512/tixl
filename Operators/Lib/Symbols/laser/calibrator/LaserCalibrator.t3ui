@@ -195,6 +195,10 @@
     {
       "OutputId": "71c8e2a3-4d59-4b16-8c07-9e3a1f62b4d8"/*SuggestedGainB*/,
       "Description": "Diode-balance stage: the blue gain that equalises the diodes on camera - set Colour Gain B."
+    },
+    {
+      "OutputId": "9f2b4c81-6d3e-4a57-b8a4-1c5f2e7d9b30"/*SuggestedScanRate*/,
+      "Description": "Scan-rate stage: the fastest point rate (pps) whose corners still read clean. 0 = nothing measured. The output setup stores it into the bound plugs' ScanRate when the capture ends."
     }
   ]
 }

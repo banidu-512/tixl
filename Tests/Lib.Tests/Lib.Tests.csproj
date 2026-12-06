@@ -35,6 +35,7 @@
         <Compile Include="..\..\Operators\Lib\Utils\MeshBuffersToGeometry.cs" Link="Utils\MeshBuffersToGeometry.cs" />
         <Compile Include="..\..\Operators\Lib\Utils\LaserVectorize.cs" Link="Utils\LaserVectorize.cs" />
         <Compile Include="..\..\Operators\Lib\Utils\LaserCalibrationSession.cs" Link="Utils\LaserCalibrationSession.cs" />
+        <Compile Include="..\..\Operators\Lib\Utils\ScanRateSearch.cs" Link="Utils\ScanRateSearch.cs" />
     </ItemGroup>
 
     <ItemGroup>

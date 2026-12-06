@@ -41,6 +41,21 @@ public interface ILaserContentSupplier
     /// very dots the camera is measuring. Safety transforms still apply.
     /// </summary>
     bool IsCalibrationCaptureActive => false;
+
+    /// <summary>
+    /// During a calibration capture, the point rate (pps) the supplier wants the output paced at,
+    /// or 0 to leave the bound plugs' own scan rate in charge. The scan-rate stage probes rates
+    /// through this: the driver overrides both the pipeline's rate math and the live DAC pacing,
+    /// so the camera sees the corner cut at each probed speed.
+    /// </summary>
+    int RequestedScanRatePps => 0;
+
+    /// <summary>
+    /// The point rate (pps) a finished scan-rate search settled on, or 0 when none was measured.
+    /// Read by the driver on the capture's falling edge: it persists the value into the bound
+    /// plugs' scan-rate setting and saves the setup, so the outcome survives the capture.
+    /// </summary>
+    int MeasuredScanRatePps => 0;
 }
 
 /// <summary>

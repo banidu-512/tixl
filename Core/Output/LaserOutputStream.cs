@@ -187,6 +187,11 @@ public sealed partial class LaserOutputStream : IDisposable
     /// ceiling, channel order, scan rate, keepalive). Call it each pump, before <see cref="MatchesPlug"/>.</summary>
     public void ApplyLiveSettings(LaserPlug plug) => _inner.ApplyLiveSettings(plug);
 
+    /// <summary>Paces the stream at a calibration probe rate for the running capture (see
+    /// IStream.SetProbeRate). No lasting effect: the per-frame live-settings pass restores
+    /// the plug's own rate as soon as the probe stops being pushed.</summary>
+    public void SetProbeRate(int pps) => _inner.SetProbeRate(pps);
+
     /// <summary>The plug setting that no longer matches this stream, or null when it still does.
     /// A persistent mismatch makes the driver rebuild the stream repeatedly - the reason a plug
     /// card can read "connected, then instantly disconnected" over and over.</summary>
@@ -233,6 +238,16 @@ public sealed partial class LaserOutputStream : IDisposable
 
         /// <summary>Applies the plug settings the running stream reads per chunk; transports without any do nothing.</summary>
         void ApplyLiveSettings(LaserPlug plug)
+        {
+        }
+
+        /// <summary>Lets the calibration scan-rate search pace the transport directly for one capture,
+        /// overriding the plug's configured rate without touching stored settings. The driver pushes
+        /// this after the sync loop's per-frame live-settings pass, so the probe wins for that frame's
+        /// submissions; when the probe stops, the live-settings pass restores the plug's own rate by
+        /// itself. Default no-op: the transports without their own pacing (PONK/CITP/LaserCube) pace
+        /// through the pipeline's rate math instead.</summary>
+        void SetProbeRate(int pps)
         {
         }
     }

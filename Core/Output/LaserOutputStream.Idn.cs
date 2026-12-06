@@ -114,6 +114,13 @@ public sealed partial class LaserOutputStream : IDisposable
             _swapColorChannels = device.SwapColorChannels;
         }
 
+        /// <summary>The calibration scan-rate search's probe pacing (see IStream.SetProbeRate):
+        /// overrides the configured rate until the next live-settings pass restores the plug.</summary>
+        public void SetProbeRate(int pps)
+        {
+            _scanRate = NormalizeScanRate(pps);
+        }
+
         public string? DescribeMismatch(LaserPlug plug)
         {
             var address = plug.Address ?? string.Empty;

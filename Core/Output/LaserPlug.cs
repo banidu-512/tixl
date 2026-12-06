@@ -67,6 +67,43 @@ public sealed class LaserPlug
     public IdnDeviceSettings IdnSettings => Idn ??= new IdnDeviceSettings();
     public LaserCubeDeviceSettings LaserCubeSettings => LaserCube ??= new LaserCubeDeviceSettings();
 
+    /// <summary>The plug's configured point rate (pps); 0 = no rate configured, so the shared
+    /// 30 kpps default applies. The scan-rate calibrator reads this as its search's base rate
+    /// and writes its conclusion back (applied at the next stream start or live-settings pass).</summary>
+    public int ConfiguredScanRate => Kind switch
+                                         {
+                                             Kinds.EtherDream => EtherDream?.ScanRate ?? 0,
+                                             Kinds.ShowNet => ShowNet?.ScanRate ?? 0,
+                                             Kinds.Helios => Helios?.ScanRate ?? 0,
+                                             Kinds.Idn => Idn?.ScanRate ?? 0,
+                                             Kinds.LaserCube => LaserCube?.ScanRate ?? 0,
+                                             _ => 0,
+                                         };
+
+    /// <summary>Writes the rate knob of the kind-matched device settings, auto-creating that
+    /// settings object. The transports without a rate knob (PONK/CITP) ignore the write.</summary>
+    public void SetConfiguredScanRate(int pps)
+    {
+        switch (Kind)
+        {
+            case Kinds.EtherDream:
+                EtherDreamSettings.ScanRate = pps;
+                break;
+            case Kinds.ShowNet:
+                ShowNetSettings.ScanRate = pps;
+                break;
+            case Kinds.Helios:
+                HeliosSettings.ScanRate = pps;
+                break;
+            case Kinds.Idn:
+                IdnSettings.ScanRate = pps;
+                break;
+            case Kinds.LaserCube:
+                LaserCubeSettings.ScanRate = pps;
+                break;
+        }
+    }
+
     public void WriteToJson(JsonTextWriter writer)
     {
         writer.WriteStartObject();

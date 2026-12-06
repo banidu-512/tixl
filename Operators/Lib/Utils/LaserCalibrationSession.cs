@@ -130,10 +130,10 @@ public sealed class LaserCalibrationSession
                   + "  B " + ColorShiftB.ToString("+0.#;-0.#") + " points (see Colour Shift outputs)"
                 : prefix + "COLOUR TIMING: streaming the colour square - keep the camera still until all four corners read",
             Phase.ScanSquare => !ScanRateMeasured
-                ? prefix + "SCAN RATE: streaming the corner square - watch the corner cut readout"
-                : CornerCutRatio <= 0.02f
-                    ? prefix + "SCAN RATE: corner cut is good at this rate - raise the plug's scan rate and capture again"
-                    : prefix + "SCAN RATE: corners cut too much at this rate - lower the plug's scan rate and capture again",
+                ? prefix + "SCAN RATE: streaming the corner square - the calibrator probes rates on its own, grading each corner cut"
+                : CornerCutRatio <= ScanRateSearch.GoodCut
+                    ? prefix + $"SCAN RATE: {CornerCutRatio * 100:0.#}% corner cut at this rate - clean; probing faster"
+                    : prefix + $"SCAN RATE: {CornerCutRatio * 100:0.#}% corner cut at this rate - too much; probing slower",
             Phase.Balance => BalanceMeasured
                 ? prefix + "DIODE BALANCE measured - set Colour Gain R/G/B on the output card to these gains"
                 : prefix + "DIODE BALANCE: streaming R/G/B patches - keep the camera still until all three read",

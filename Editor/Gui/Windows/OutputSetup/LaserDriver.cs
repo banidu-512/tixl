@@ -631,13 +631,21 @@ internal static class LaserDriver
 
         StructuredList? list = null;
         var calibratingNow = false;
+        ILaserContentSupplier? calibrationSupplier = null;
         foreach (var camera in LaserContent.Cameras)
         {
             if (camera is not Instance instance || LaserContent.OutputRefOf(instance) != output.Id)
                 continue;
 
-            if (camera is ILaserContentSupplier supplier && supplier.IsCalibrationCaptureActive)
-                calibratingNow = true;
+            // The routed supplier is kept even when idle: the capture's FALLING edge reads the
+            // search's conclusion from it in the same pass where IsCalibrationCaptureActive
+            // already reads false.
+            if (camera is ILaserContentSupplier supplier)
+            {
+                calibrationSupplier = supplier;
+                if (supplier.IsCalibrationCaptureActive)
+                    calibratingNow = true;
+            }
 
             // Keyed per live instance, not per symbol child: the same op child can be instantiated
             // several times (a composition placed twice), and those are separate cameras - one must
@@ -737,12 +745,41 @@ internal static class LaserDriver
 
         var pipelineStart = Stopwatch.GetTimestamp();
 
-        var scanRatePps = ResolveOutputScanRate(output);
-        if (calibratingNow && settings.Optimizer.EnableOptimization)
+        // Scan-rate search plumbing: a capturing calibrator names the pps it is probing via
+        // RequestedScanRatePps. The probe overrides the pipeline's rate math and is pushed to the
+        // bound plugs' live streams after the sync loop's per-frame live-settings pass, so the
+        // probe wins for this frame's submissions; when the probe stops, that pass restores the
+        // plugs' own rates by itself. When the capture ends, the search's conclusion is written
+        // into the bound plugs' rate knob and the setup saves - the measured speed becomes the
+        // plug's setting.
+        var probeRate = calibrationSupplier?.RequestedScanRatePps ?? 0;
+        var scanRatePps = probeRate > 0 ? probeRate : ResolveOutputScanRate(output);
+        _wasCalibratingByOutput.TryGetValue(output.Id, out var wasCalibrating);
+        if (calibratingNow)
+            _wasCalibratingByOutput[output.Id] = true;
+        else if (wasCalibrating)
         {
+            _wasCalibratingByOutput.Remove(output.Id);
+            var measured = calibrationSupplier?.MeasuredScanRatePps ?? 0;
+            if (measured > 0)
+                StoreMeasuredScanRate(output, measured);
+        }
+
+        if (calibratingNow && probeRate > 0 && ActiveSetup.Machine is { } probeMachine)
+        {
+            foreach (var binding in probeMachine.FindLaserBindings(output.Id))
+            {
+                if (probeMachine.FindLaserPlug(binding.PlugId) is { } plug && _streams.TryGetValue(plug.Id, out var probeStream))
+                    probeStream.SetProbeRate(probeRate);
+            }
+        }
+
+        if (calibratingNow)
+        {
+            var optimizerWasEnabled = settings.Optimizer.EnableOptimization;
             settings.Optimizer.EnableOptimization = false;
             var rawResult = session.Apply(settings, input, count, out var rawCount, scanRatePps, output.LaserContent);
-            settings.Optimizer.EnableOptimization = true;
+            settings.Optimizer.EnableOptimization = optimizerWasEnabled;
             if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
                 rawResult = session.AppendSafetyShapes(settings.Safety, rawResult, rawCount, out rawCount);
             _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
@@ -825,6 +862,37 @@ internal static class LaserDriver
 
         return slowest == int.MaxValue ? 30000 : slowest;
     }
+
+    /// <summary>The scan-rate search's conclusion, persisted: writes the measured point rate into
+    /// every plug bound to the capturing output and saves the setup, so the answer becomes the
+    /// plugs' scan-rate setting. Runs on the capture's falling edge, from the render thread.</summary>
+    private static void StoreMeasuredScanRate(OutputDefinition output, int pps)
+    {
+        var machine = ActiveSetup.Machine;
+        if (machine == null)
+            return;
+
+        var stored = false;
+        foreach (var binding in machine.FindLaserBindings(output.Id))
+        {
+            var plug = machine.FindLaserPlug(binding.PlugId);
+            if (plug == null)
+                continue;
+
+            plug.SetConfiguredScanRate(pps);
+            stored = true;
+        }
+
+        if (!stored)
+            return;
+
+        OutputSetupHandling.SaveActive();
+        LogLifecycle($"laser output '{output.Name}': scan-rate calibrator stored {pps:N0} pps into the bound plug(s)");
+    }
+
+    /// <summary>Outputs whose routed supplier was mid-capture last frame - the falling edge
+    /// persists the scan-rate search's measured rate. Render-thread only, like the sessions.</summary>
+    private static readonly Dictionary<Guid, bool> _wasCalibratingByOutput = new();
 
     /// <summary>A pump costlier than the capture budget skips the next editor frame, keeping the
     /// remaining pumps evenly spaced instead of stretching the interval. Below it the pump runs
