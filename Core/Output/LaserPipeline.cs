@@ -67,6 +67,7 @@ public static class LaserPipeline
         private readonly List<LaserPoint> _safetyWorkList = new(4096);
         private readonly List<LaserPoint> _safetySpareList = new(4096);
         private LaserPoint[] _mapped = [];
+        private LaserPoint[] _deviceMapped = [];
         private LaserPoint[] _result = [];
         private int _resultWritten;
         private LaserPoint[]? _setupRectangle;
@@ -129,6 +130,16 @@ public static class LaserPipeline
             if (_mapped.Length < minimumSize)
                 _mapped = new LaserPoint[minimumSize];
             return _mapped;
+        }
+
+        /// <summary>A buffer of at least <paramref name="minimumSize"/> points for the device
+        /// calibration stage to write into, reused across frames - separate from
+        /// <see cref="GetMappedBuffer"/> so the two mapping stages can chain.</summary>
+        public LaserPoint[] GetDeviceMappedBuffer(int minimumSize)
+        {
+            if (_deviceMapped.Length < minimumSize)
+                _deviceMapped = new LaserPoint[minimumSize];
+            return _deviceMapped;
         }
 
         /// <summary>Corner-dwelling and blanking conditioning only - no path reordering, no
@@ -399,6 +410,48 @@ public static class LaserPipeline
         cy = (int)(Math.Clamp(safety.SetupCenterY, -1f, 1f) * field);
         halfWidth = (int)(Math.Clamp(safety.SetupWidth, 0.005f, 1f) * field);
         halfHeight = (int)(Math.Clamp(safety.SetupHeight, 0.005f, 1f) * field);
+    }
+
+    /// <summary>
+    /// Maps the camera frame onto the output's aimed zone (the setup rect). A [LaserCamera] is a
+    /// camera: its frame IS the scanner field (-32767..32767), so this is a fixed transform of that
+    /// field - never a fit of whatever happens to be lit this frame. Fitting the lit bounding box
+    /// would rescale the picture as it animates (a rotating object would pulse in size) and would
+    /// make the frame's framing depend on the content. With
+    /// <see cref="LaserFrameMappingMode.Stretch"/> both axes fill independently (aspect may distort),
+    /// with <see cref="LaserFrameMappingMode.Fit"/> the aspect is preserved (letterboxed in the zone),
+    /// with <see cref="LaserFrameMappingMode.Crop"/> the aspect is preserved, the zone is filled and
+    /// what falls outside it is blanked. Returns a new array - the input is the camera's live backing
+    /// list and must not be mutated.
+    /// </summary>
+    /// <summary>
+    /// Re-aims every point through a device calibration measured by [LaserCalibrator]: the
+    /// commanded position is warped so the beam - which the projector's galvos and lens bend -
+    /// lands where the scene aims it. Runs in the projector's own coordinate space, before the
+    /// zone mapping and the safety stage, so the corrected aim is what they see. Returns a new
+    /// array - the input is the camera's live backing list and must not be mutated - or the input
+    /// when there is nothing to correct (no points, or an invalid calibration).
+    /// </summary>
+    public static LaserPoint[]? ApplyDeviceCalibration(LaserPoint[]? input, int count, LaserDeviceCalibration? calibration, LaserPoint[]? destination = null)
+    {
+        if (input == null || count <= 0 || calibration is not { IsValid: true })
+            return input;
+
+        count = Math.Min(count, input.Length);
+        if (count <= 0)
+            return input;
+
+        var mapped = destination != null && destination.Length >= count ? destination : new LaserPoint[count];
+        for (var i = 0; i < count; i++)
+        {
+            var p = input[i];
+            var corrected = calibration.CorrectPoint(new Vector2(p.X, p.Y));
+            p.X = Math.Clamp((int)MathF.Round(corrected.X), -32767, 32767);
+            p.Y = Math.Clamp((int)MathF.Round(corrected.Y), -32767, 32767);
+            mapped[i] = p;
+        }
+
+        return mapped;
     }
 
     /// <summary>

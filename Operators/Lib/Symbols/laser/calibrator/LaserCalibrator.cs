@@ -1,0 +1,389 @@
+#nullable enable
+using System;
+using System.Diagnostics;
+using System.Numerics;
+using System.Threading;
+using Lib.Utils;
+using OpenCvSharp;
+using T3.Core.Animation;
+using T3.Core.DataTypes;
+using T3.Core.Operator;
+using T3.Core.Operator.Attributes;
+using T3.Core.Operator.Interfaces;
+using T3.Core.Output;
+using T3.Core.Resource;
+using T3.Graphics.Compat;
+
+namespace Lib.laser.calibrator;
+
+/// <summary>
+/// Measures a laser projector's true beam placement with a camera and stores the result in the
+/// laser device database: while Capture runs, this op IS the output's content — an ILDA dot-grid
+/// row sweep (ambient-background frame, corner anchor, one row per frame, verify frame) streams to
+/// the routed laser output while the connected camera watches the wall. OpenCV detects each dot's
+/// centroid, the sweep order assigns it to a grid node, and a RANSAC homography + residual grid
+/// becomes the device's calibration, saved under the model name when the verify frame confirms it.
+/// Detection quality lives in the status line: every row must show exactly its dot count, so aim
+/// the camera at the whole field and adjust Threshold until rows lock.
+/// Safety: the pattern's coordinates, dwell and intensity are hard-capped by the builder; the op
+/// streams nothing outside a capture; a disconnected camera or a failed fit ends the stream.
+/// </summary>
+[Guid("8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44")]
+[ExportDependencies("OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib")]
+internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContentSupplier, IStatusProvider
+{
+    [Output(Guid = "a1b2c3d4-1111-4aaa-9111-111111111111", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<StructuredList> Frame = new();
+
+    [Output(Guid = "a1b2c3d4-2222-4aaa-9111-222222222222")]
+    public readonly Slot<LaserDeviceCalibration?> Calibration = new();
+
+    [Output(Guid = "a1b2c3d4-3333-4aaa-9111-333333333333", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<string> Status = new();
+
+    [Output(Guid = "a1b2c3d4-4444-4aaa-9111-444444444444", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> Progress = new();
+
+    [Output(Guid = "a1b2c3d4-5555-4aaa-9111-555555555555", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> Detected = new();
+
+    [Output(Guid = "a1b2c3d4-6666-4aaa-9111-666666666666", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> Matched = new();
+
+    [Output(Guid = "a1b2c3d4-7777-4aaa-9111-777777777777", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> MeanErrorPx = new();
+
+    [Output(Guid = "a1b2c3d4-8888-4aaa-9111-888888888888", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> MaxErrorPx = new();
+
+    [Output(Guid = "a1b2c3d4-9999-4aaa-9111-999999999999", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> VerifyErrorPx = new();
+
+    [Input(Guid = "b1b2c3d4-1111-4bbb-9111-111111111111")]
+    public readonly InputSlot<Texture2D> TextureIn = new();
+
+    [Input(Guid = "b1b2c3d4-2222-4bbb-9111-222222222222")]
+    public readonly InputSlot<Guid> OutputRef = new();
+
+    [Input(Guid = "b1b2c3d4-3333-4bbb-9111-333333333333")]
+    public readonly InputSlot<string> ModelName = new(string.Empty);
+
+    [Input(Guid = "b1b2c3d4-4444-4bbb-9111-444444444444")]
+    public readonly InputSlot<bool> Capture = new();
+
+    [Input(Guid = "b1b2c3d4-5555-4bbb-9111-555555555555")]
+    public readonly InputSlot<int> GridSize = new(7);
+
+    [Input(Guid = "b1b2c3d4-6666-4bbb-9111-666666666666")]
+    public readonly InputSlot<float> DwellSeconds = new(0.3f);
+
+    [Input(Guid = "b1b2c3d4-7777-4bbb-9111-777777777777")]
+    public readonly InputSlot<int> PatternIntensity = new(20000);
+
+    [Input(Guid = "b1b2c3d4-8888-4bbb-9111-888888888888")]
+    public readonly InputSlot<int> PatternExtent = new(30000);
+
+    [Input(Guid = "b1b2c3d4-9999-4bbb-9111-999999999999")]
+    public readonly InputSlot<int> Threshold = new(40);
+
+    [Input(Guid = "b1b2c3d4-a1a1-4bbb-9111-a1a1a1a1a1a1")]
+    public readonly InputSlot<Vector2> BlobAreaRange = new(new Vector2(4f, 4000f));
+
+    [Input(Guid = "b1b2c3d4-b2b2-4bbb-9111-b2b2b2b2b2b2")]
+    public readonly InputSlot<bool> SaveOnSuccess = new(true);
+
+    [Input(Guid = "b1b2c3d4-c3c3-4bbb-9111-c3c3c3c3c3c3")]
+    public readonly InputSlot<bool> Update = new(true);
+
+    [Input(Guid = "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4")]
+    public readonly InputSlot<bool> PrintToLog = new();
+
+    public LaserCalibrator()
+    {
+        Frame.UpdateAction += UpdateCalibrator;
+        Calibration.UpdateAction += UpdateCalibrator;
+        Status.UpdateAction += UpdateCalibrator;
+        Progress.UpdateAction += UpdateCalibrator;
+        Detected.UpdateAction += UpdateCalibrator;
+        Matched.UpdateAction += UpdateCalibrator;
+        MeanErrorPx.UpdateAction += UpdateCalibrator;
+        MaxErrorPx.UpdateAction += UpdateCalibrator;
+        VerifyErrorPx.UpdateAction += UpdateCalibrator;
+        LaserContentRegistry.Register(this);
+    }
+
+    StructuredList? ILaserContentSupplier.GetLaserPoints(EvaluationContext context)
+    {
+        return Frame.GetValue(context)!;
+    }
+
+    bool ILaserContentSupplier.GetUpdateEnabled(EvaluationContext context) => Update.GetValue(context);
+
+    IInputSlot ILaserContentSupplier.UpdateInput => Update;
+
+    bool ILaserContentSupplier.TryGetRoutingInput(out Symbol.Child.Input input)
+    {
+        input = null!;
+        var parent = Parent;
+        if (parent == null || !parent.Symbol.Children.TryGetValue(SymbolChildId, out var child))
+            return false;
+
+        return child.Inputs.TryGetValue(RoutingInputId, out input!);
+    }
+
+    /// <summary>The OutputRef input's id as declared in this symbol's definition (.t3).</summary>
+    private static readonly Guid RoutingInputId = new("B1B2C3D4-2222-4BBB-9111-222222222222");
+
+    IStatusProvider.StatusLevel IStatusProvider.GetStatusLevel()
+    {
+        return _statusLevel;
+    }
+
+    string? IStatusProvider.GetStatusMessage()
+    {
+        return _statusMessage;
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Update: capture arming, camera readback, session advance, publish
+    // --------------------------------------------------------------------------------------------
+
+    private void UpdateCalibrator(EvaluationContext context)
+    {
+        // Multi-output evaluation funnels through one frame guard, like every multi-output op
+        if (_lastUpdateFrame == Playback.FrameCount)
+            return;
+
+        _lastUpdateFrame = Playback.FrameCount;
+
+        try
+        {
+            UpdateCapture(context);
+        }
+        catch (Exception e)
+        {
+            // An exception escaping into evaluation kills the editor - degrade to an empty frame
+            _statusLevel = IStatusProvider.StatusLevel.Error;
+            _statusMessage = $"Update failed: {e.Message}";
+            PublishFrame([]);
+            Log.Warning($"{nameof(LaserCalibrator)}: update failed: {e}", this);
+        }
+    }
+
+    private void UpdateCapture(EvaluationContext context)
+    {
+        var capturing = Capture.GetValue(context);
+        var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+        if (!capturing)
+        {
+            if (_session.CurrentPhase != LaserCalibrationSession.Phase.Idle)
+            {
+                _session.Reset();
+                PublishFrame([]);
+                _statusLevel = IStatusProvider.StatusLevel.Notice;
+                _statusMessage = "Capture off - nothing streams.";
+            }
+
+            _readPending = false;
+            _textureReadAccess?.ClearQueue();
+            return;
+        }
+
+        // Arming: a rising edge or a parameter change mid-capture restarts the sequence
+        var gridSize = Math.Clamp((int)GridSize.GetValue(context), 2, 21);
+        var extent = (int)PatternExtent.GetValue(context);
+        var dwell = Math.Clamp((int)(DwellSeconds.GetValue(context) * 30f), 1, LaserCalibrationPatternBuilder.MaxDwell);
+        var intensity = Math.Clamp((int)PatternIntensity.GetValue(context), 0, 65535);
+        var modelName = (ModelName.GetValue(context) ?? string.Empty).Trim();
+        var texture = TextureIn.GetValue(context);
+
+        var armSignature = (gridSize, extent, dwell, intensity, modelName);
+        if (_session.CurrentPhase == LaserCalibrationSession.Phase.Idle
+            || _session.CurrentPhase == LaserCalibrationSession.Phase.Done
+            || _session.CurrentPhase == LaserCalibrationSession.Phase.Failed
+            || armSignature != _lastArmSignature)
+        {
+            if (texture == null)
+            {
+                _statusLevel = IStatusProvider.StatusLevel.Warning;
+                _statusMessage = "Capture on, but no camera stream connected to TextureIn.";
+                PublishFrame([]);
+                return;
+            }
+
+            _session.StartCapture(gridSize, extent, dwell, intensity, modelName,
+                                  _lastCameraWidth, _lastCameraHeight);
+            _lastArmSignature = armSignature;
+            _statusLevel = IStatusProvider.StatusLevel.Notice;
+            _statusMessage = "Capturing: aim the camera at the whole pattern.";
+        }
+
+        // Camera readback: one request in flight, processed in the TextureReadAccess callback
+        _textureReadAccess ??= new TextureReadAccess();
+        _textureReadAccess.Update();
+        if (!_readPending && texture != null && !texture.IsDisposed)
+        {
+            if (_textureReadAccess.InitiateReadAndConvert(texture, OnCameraFrame))
+                _readPending = true;
+        }
+
+        // Step pacing by wall clock; a step change means a new pattern frame
+        if (_session.AdvanceTime(now, DwellSeconds.GetValue(context)))
+            PublishFrame(_session.BuildCurrentFrame());
+
+        PublishTelemetry();
+    }
+
+    private void OnCameraFrame(TextureReadAccess.ReadRequestItem request)
+    {
+        _readPending = false;
+        var texture = request.CpuAccessTexture;
+        if (texture.IsDisposed)
+            return;
+
+        // Runs inside TextureReadAccess.Update: an exception here would consume the request with
+        // _readPending still true - the op would never read again. Degrade instead, like the
+        // readback-failure convention in ImageToLaserPoints.
+        try
+        {
+            ResourceManager.Device.ImmediateContext.MapSubresource(texture, 0, 0, MapMode.Read, MapFlags.None, out var sourceStream);
+            try
+            {
+                var desc = texture.Description;
+                var bytesPerPixel = 4;
+                var rowPitch = desc.Width * bytesPerPixel;
+                var totalBytes = rowPitch * desc.Height;
+                if (_stagingBytes.Length < totalBytes)
+                    _stagingBytes = new byte[Math.Max(totalBytes, _stagingBytes.Length * 2)];
+
+                sourceStream.Position = 0;
+                var readTotal = 0;
+                while (readTotal < totalBytes)
+                {
+                    var readNow = sourceStream.Read(_stagingBytes, readTotal, totalBytes - readTotal);
+                    if (readNow <= 0)
+                        break;
+
+                    readTotal += readNow;
+                }
+
+                _lastCameraWidth = desc.Width;
+                _lastCameraHeight = desc.Height;
+                _session.TryProcessCameraFrame(_stagingBytes, rowPitch, desc.Width, desc.Height,
+                                               Math.Clamp((int)Threshold.Value, 0, 255),
+                                               new Vector2(Math.Max(1f, BlobAreaRange.Value.X), Math.Max(2f, BlobAreaRange.Value.Y)),
+                                               true);
+            }
+            finally
+            {
+                sourceStream.Dispose();
+            }
+        }
+        catch (Exception e)
+        {
+            Log.Debug($"{nameof(LaserCalibrator)}: camera readback failed, keeping the last state: {e.Message}");
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Publish
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Pattern frames republish as the same StructuredList until the step changes - the
+    /// frame loops at pump rate, so a fresh list per pull would churn the heap.</summary>
+    private void PublishFrame(LaserPoint[] points)
+    {
+        if (_publishedFrame != null && _publishedPoints == points)
+        {
+            Frame.Value = _publishedFrame;
+            return;
+        }
+
+        var list = new StructuredList<LaserPoint>(points);
+        _publishedFrame = list;
+        _publishedPoints = points;
+        Frame.Value = list;
+    }
+
+    private void PublishTelemetry()
+    {
+        var phase = _session.CurrentPhase;
+        Progress.Value = phase is LaserCalibrationSession.Phase.Done or LaserCalibrationSession.Phase.Failed ? 1f : _session.Progress;
+        Detected.Value = _session.LastDetected;
+        Matched.Value = _session.MatchedCount;
+
+        var calibration = _session.Calibration;
+        if (calibration != null)
+        {
+            MeanErrorPx.Value = calibration.MeanErrorPx;
+            MaxErrorPx.Value = calibration.MaxErrorPx;
+            VerifyErrorPx.Value = _session.VerifiedCount > 0 ? _session.VerifyMeanErrorPx : 0f;
+        }
+
+        var calibrated = _session.CurrentPhase == LaserCalibrationSession.Phase.Done && calibration != null;
+        if (calibrated && Calibration.Value != calibration)
+        {
+            Calibration.Value = calibration;
+            SaveCalibration(calibration);
+        }
+
+        // The live status line: phase + the session's issue, or the success summary
+        if (_session.CurrentPhase == LaserCalibrationSession.Phase.Done && calibration != null)
+        {
+            _statusLevel = IStatusProvider.StatusLevel.Success;
+            _statusMessage = $"Calibrated '{(calibration.ModelName.Length > 0 ? calibration.ModelName : "unnamed device")}'"
+                             + $" - {calibration.SampleCount} dots, mean {calibration.MeanErrorPx:0.#} px, verify {_session.VerifyMeanErrorPx:0.#} px"
+                             + (SaveOnSuccess.Value && calibration.ModelName.Length > 0 ? " - saved to the device database." : string.Empty);
+        }
+        else if (_session.CurrentPhase == LaserCalibrationSession.Phase.Failed)
+        {
+            _statusLevel = IStatusProvider.StatusLevel.Error;
+            _statusMessage = _session.LastIssue ?? "Capture failed.";
+        }
+        else if (_session.CurrentPhase != LaserCalibrationSession.Phase.Idle)
+        {
+            _statusLevel = _session.LastIssue != null
+                               ? IStatusProvider.StatusLevel.Warning
+                               : IStatusProvider.StatusLevel.Notice;
+            _statusMessage = $"[{_session.CurrentPhase}] {_session.MatchedCount} dots matched"
+                             + (_session.LastIssue != null ? $" - {_session.LastIssue}" : string.Empty);
+        }
+    }
+
+    /// <summary>Persists a successful fit under the model name - the "add to the device database"
+    /// moment of the plan. Without a model name the calibration stays op-local and the status says so.</summary>
+    private void SaveCalibration(LaserDeviceCalibration calibration)
+    {
+        if (!SaveOnSuccess.Value || string.IsNullOrWhiteSpace(calibration.ModelName))
+        {
+            if (string.IsNullOrWhiteSpace(calibration.ModelName))
+                Log.Debug($"{nameof(LaserCalibrator)}: calibration succeeded but no ModelName - set one to store it in the device database.", this);
+            return;
+        }
+
+        if (LaserDeviceCalibrations.Save(calibration))
+        {
+            if (PrintToLog.Value)
+                Log.Debug($"{nameof(LaserCalibrator)}: stored calibration for '{calibration.ModelName}'"
+                          + $" (mean {calibration.MeanErrorPx:0.#} px, max {calibration.MaxErrorPx:0.#} px, {calibration.SampleCount} dots)", this);
+        }
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // State
+    // --------------------------------------------------------------------------------------------
+
+    private readonly LaserCalibrationSession _session = new();
+    private TextureReadAccess? _textureReadAccess;
+    private byte[] _stagingBytes = [];
+    private bool _readPending;
+    private StructuredList? _publishedFrame;
+    private LaserPoint[]? _publishedPoints;
+    private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmSignature;
+    private int _lastCameraWidth;
+    private int _lastCameraHeight;
+    private IStatusProvider.StatusLevel _statusLevel = IStatusProvider.StatusLevel.Notice;
+    private string? _statusMessage = "Capture off - nothing streams.";
+    private int _lastUpdateFrame = -1;
+}

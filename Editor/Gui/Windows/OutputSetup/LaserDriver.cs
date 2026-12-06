@@ -712,6 +712,16 @@ internal static class LaserDriver
         // so the safety transforms clamp the mapped result. The input is the camera's live backing
         // array; mapping writes into the session's reused buffer (a per-pump allocation here lands
         // in the large-object heap at pump rate and turns into GC stalls across the rig).
+        // Device calibration comes first: the warp [LaserCalibrator] measured for this output's
+        // laser model re-aims the frame in the projector's own coordinate space, so the safe zone
+        // and the rest of the pipeline see the corrected aim. Needs the model named on the output
+        // and a stored calibration for it; either missing = points leave uncorrected.
+        if (settings.Safety.ApplyDeviceCalibration && !string.IsNullOrWhiteSpace(output.LaserModelName)
+            && LaserDeviceCalibrations.TryGet(output.LaserModelName, out var deviceCalibration))
+        {
+            input = LaserPipeline.ApplyDeviceCalibration(input, count, deviceCalibration, session.GetDeviceMappedBuffer(count));
+        }
+
         if (settings.Safety.FrameWarp)
             input = session.WarpFrameIntoQuad(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
         else if (settings.Safety.Calibrated)

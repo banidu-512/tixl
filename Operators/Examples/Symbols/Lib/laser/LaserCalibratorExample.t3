@@ -1,0 +1,33 @@
+{
+  "FormatVersion": 3,
+  "Id": "6d5c8f2a-1e47-4c63-9a2b-5d84e3f0b7c1"/*LaserCalibratorExample*/,
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "3f8a1c2d-5e6b-4a7c-8d90-e1f2a3b4c5d6"/*WebcamInput*/,
+      "Name": "WebcamInput",
+      "SymbolId": "cd5a182e-254b-4e65-820b-ff754122614c",
+      "SymbolName": "Lib.io.video.WebcamInput",
+      "InputValues": [
+      ],
+      "Outputs": []
+    },
+    {
+      "Id": "5a7b9c0d-1e2f-4a3b-8c5d-6e7f8a9b0c1d"/*LaserCalibrator*/,
+      "Name": "LaserCalibrator",
+      "SymbolId": "8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44",
+      "SymbolName": "Lib.laser.calibrator.LaserCalibrator",
+      "InputValues": [
+      ],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "3f8a1c2d-5e6b-4a7c-8d90-e1f2a3b4c5d6",
+      "SourceSlotId": "1d0159cc-33d2-46b1-9c0c-7054aa560df5",
+      "TargetParentOrChildId": "5a7b9c0d-1e2f-4a3b-8c5d-6e7f8a9b0c1d",
+      "TargetSlotId": "b1b2c3d4-1111-4bbb-9111-111111111111"
+    }
+  ]
+}

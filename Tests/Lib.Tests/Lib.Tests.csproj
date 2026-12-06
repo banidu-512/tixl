@@ -22,6 +22,10 @@
           <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="BepuPhysics" Version="2.5.0-beta.33" />
+        <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
+        <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" Condition="$([MSBuild]::IsOSPlatform('Windows'))" />
+        <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64.slim" Version="4.13.0.20260627" Condition="$([MSBuild]::IsOSPlatform('Linux'))" />
+        <PackageReference Include="OpenCvSharp4.runtime.osx.arm64" Version="4.13.0.20260627" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
     </ItemGroup>
 
     <ItemGroup>
@@ -30,6 +34,7 @@
              BackgroundJob in the Volume extension package (its only users are the volume operators). -->
         <Compile Include="..\..\Operators\Lib\Utils\MeshBuffersToGeometry.cs" Link="Utils\MeshBuffersToGeometry.cs" />
         <Compile Include="..\..\Operators\Lib\Utils\LaserVectorize.cs" Link="Utils\LaserVectorize.cs" />
+        <Compile Include="..\..\Operators\Lib\Utils\LaserCalibrationSession.cs" Link="Utils\LaserCalibrationSession.cs" />
     </ItemGroup>
 
     <ItemGroup>

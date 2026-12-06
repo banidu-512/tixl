@@ -85,6 +85,7 @@ public sealed class LaserProcessingSettings
         writer.WriteValue("SetupWidth", Safety.SetupWidth);
         writer.WriteValue("SetupHeight", Safety.SetupHeight);
         writer.WriteValue("FrameWarp", Safety.FrameWarp);
+        writer.WriteValue("ApplyDeviceCalibration", Safety.ApplyDeviceCalibration);
         writer.WriteValue("WarpCorner1X", Safety.WarpCorner1X);
         writer.WriteValue("WarpCorner1Y", Safety.WarpCorner1Y);
         writer.WriteValue("WarpCorner2X", Safety.WarpCorner2X);
@@ -200,6 +201,7 @@ public sealed class LaserProcessingSettings
                                       SetupWidth = safety.ReadValueSafe("SetupWidth", 0.04f),
                                       SetupHeight = safety.ReadValueSafe("SetupHeight", 0.04f),
                                       FrameWarp = safety.ReadValueSafe("FrameWarp", false),
+                                      ApplyDeviceCalibration = safety.ReadValueSafe("ApplyDeviceCalibration", false),
                                       WarpCorner1X = safety.ReadValueSafe("WarpCorner1X", -0.02f),
                                       WarpCorner1Y = safety.ReadValueSafe("WarpCorner1Y", 0.02f),
                                       WarpCorner2X = safety.ReadValueSafe("WarpCorner2X", 0.02f),
@@ -418,6 +420,12 @@ public sealed class LaserProcessingSettings
         /// <summary>Output geometry flip (mirrors the frame on the projector).</summary>
         public bool FlipX;
         public bool FlipY;
+
+        /// <summary>Apply the device calibration stored for the output's laser model
+        /// (<see cref="LaserDeviceCalibrations"/>): every outgoing point is re-aimed through the
+        /// measured homography + residual warp so the beam lands where the scene aims it. Off
+        /// (or no calibration stored for the model) = points leave uncorrected.</summary>
+        public bool ApplyDeviceCalibration;
 
         /// <summary>Per-channel time shift in points (negative = the color leads the beam),
         /// for diodes that react at different speeds. Calibration, like the gains.</summary>

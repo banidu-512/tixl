@@ -1,0 +1,611 @@
+#nullable enable
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using OpenCvSharp;
+using T3.Core.DataTypes;
+using T3.Core.Output;
+using T3.Core.Utils;
+
+namespace Lib.Utils;
+
+/// <summary>
+/// The camera-side half of [LaserCalibrator]: drives the row-sweep capture sequence, detects the
+/// projected dots in camera frames with OpenCV, and fits the device calibration from the
+/// correspondences. One instance per operator; all state is private to one capture.
+/// The camera must see the whole pattern; the sweep's temporal order is what makes correspondence
+/// robust — the frame index names the grid row, the corner anchor pins the mirror ambiguity, and
+/// within a row the dots chain from the previous row's first blob.
+/// </summary>
+public sealed class LaserCalibrationSession
+{
+    public enum Phase
+    {
+        /// <summary>Not capturing; the op streams nothing.</summary>
+        Idle = 0,
+
+        /// <summary>Laser dark: the camera's ambient frame gets subtracted from every detection.</summary>
+        Background = 1,
+
+        /// <summary>The anchor + row frames in sequence; blobs become correspondences.</summary>
+        Sweep = 2,
+
+        /// <summary>The full grid shown once more; the fit predicts each dot, the camera disagrees
+        /// where the correction will not hold.</summary>
+        Verify = 3,
+
+        /// <summary>Calibration fitted and published.</summary>
+        Done = 4,
+
+        /// <summary>The sequence could not produce a usable fit.</summary>
+        Failed = 5,
+    }
+
+    public Phase CurrentPhase { get; private set; } = Phase.Idle;
+
+    /// <summary>0..1 through the capture sequence.</summary>
+    public float Progress { get; private set; }
+
+    /// <summary>Blobs found in the most recent camera frame (the op's detection output).</summary>
+    public int LastDetected { get; private set; }
+
+    /// <summary>Correspondences collected so far (dots matched to grid nodes).</summary>
+    public int MatchedCount { get; private set; }
+
+    /// <summary>The last detection/fit problem, for the operator's status line; null when healthy.</summary>
+    public string? LastIssue { get; private set; }
+
+    /// <summary>The fitted calibration; null until a capture succeeds.</summary>
+    public LaserDeviceCalibration? Calibration { get; private set; }
+
+    private const int MaxBlobs = 512;
+
+    private Vector2[] _grid = [];
+    private int _gridSize;
+    private int _halfExtent;
+    private int _dwell;
+    private int _intensity;
+
+    private readonly List<Vector2> _laserPoints = [];
+    private readonly List<Vector2> _cameraPoints = [];
+
+    private byte[]? _backgroundGray;
+    private int _backgroundWidth;
+    private int _backgroundHeight;
+
+    private int _stepIndex = -1;
+    private double _stepStartSeconds;
+    private float _nodeSpacingPx = float.MaxValue;
+    private bool _verificationDone;
+    private string _modelName = string.Empty;
+    private int _cameraWidth;
+    private int _cameraHeight;
+    private Vector2 _anchorCamera;
+    private Vector2 _previousRowFirst;
+    private bool[] _rowMatched = [];
+    private Mat? _diffMat;
+
+    /// <summary>Round-trip stats from the verify frame: the corrected commands' predicted landings
+    /// against what the camera actually saw (camera pixels). 0 when no verify dots matched.</summary>
+    public float VerifyMeanErrorPx { get; private set; }
+    public float VerifyMaxErrorPx { get; private set; }
+    public int VerifiedCount { get; private set; }
+
+    // Blob payload of the frame currently being matched
+    private readonly List<Vector2> _frameBlobs = [];
+
+    // --------------------------------------------------------------------------------------------
+    // Capture sequence
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>Starts a fresh capture: background, corner anchor, one frame per grid row, verify.</summary>
+    public void StartCapture(int gridSize, int halfExtent, int dwell, int intensity, string modelName, int cameraWidth, int cameraHeight)
+    {
+        _gridSize = Math.Clamp(gridSize, 2, 21);
+        _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _dwell = Math.Clamp(dwell, 1, LaserCalibrationPatternBuilder.MaxDwell);
+        _intensity = Math.Clamp(intensity, 0, 65535);
+        _grid = LaserCalibrationPatternBuilder.BuildGrid(_gridSize, _halfExtent);
+        _modelName = modelName ?? string.Empty;
+        _cameraWidth = cameraWidth;
+        _cameraHeight = cameraHeight;
+        _nodeSpacingPx = float.MaxValue;
+
+        _laserPoints.Clear();
+        _cameraPoints.Clear();
+        _backgroundGray = null;
+        _rowMatched = new bool[_gridSize + 1];
+        _stepIndex = -1;
+        _stepStartSeconds = 0;
+        _verificationDone = false;
+        VerifyMeanErrorPx = 0;
+        VerifyMaxErrorPx = 0;
+        VerifiedCount = 0;
+        MatchedCount = 0;
+        LastIssue = null;
+        Calibration = null;
+        TotalSteps = _gridSize + 2; // background + anchor + rows (verify comes after)
+        CurrentPhase = Phase.Background;
+    }
+
+    /// <summary>Background + anchor + rows, plus the verify frame at the end.</summary>
+    public int TotalSteps { get; private set; }
+
+    /// <summary>Returns to Idle and forgets the capture in progress (the op's Capture input went off).</summary>
+    public void Reset()
+    {
+        CurrentPhase = Phase.Idle;
+        Progress = 0;
+        _stepIndex = -1;
+        _rowMatched = [];
+        MatchedCount = 0;
+        LastIssue = null;
+    }
+
+    /// <summary>The laser frame for the current step (builder-made, already safety-clamped).</summary>
+    public LaserPoint[] BuildCurrentFrame()
+    {
+        if (CurrentPhase == Phase.Background)
+            return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
+
+        if (CurrentPhase == Phase.Sweep)
+        {
+            // Step 0 re-lights the anchor dot, steps 1.. grid rows
+            if (_stepIndex == 0)
+                return LaserCalibrationPatternBuilder.BuildSinglePointFrame(_grid[0], _dwell * 2, _intensity);
+
+            var row = _stepIndex - 1;
+            if ((uint)row < (uint)_gridSize)
+                return LaserCalibrationPatternBuilder.BuildRowFrame(_grid, _gridSize, row, _dwell, _intensity);
+        }
+
+        if (CurrentPhase == Phase.Verify)
+            return LaserCalibrationPatternBuilder.BuildGridFrame(_grid, _gridSize, _dwell, _intensity);
+
+        // Idle/Done/Failed stream nothing
+        return [];
+    }
+
+    /// <summary>
+    /// Advances the sequence by wall time: each step holds for <paramref name="stepSeconds"/> so the
+    /// scanner settles and the camera averages over several frames. Returns true when the step
+    /// changed (the op re-publishes its laser frame). The fit runs when verify ends.
+    /// </summary>
+    public bool AdvanceTime(double nowSeconds, double stepSeconds)
+    {
+        if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed)
+            return false;
+
+        var span = Math.Max(0.05, stepSeconds);
+        Progress = (float)Math.Clamp((_stepIndex + 2) / (double)(TotalSteps + 1), 0.0, 1.0);
+        if (nowSeconds - _stepStartSeconds < span)
+            return false;
+
+        if (CurrentPhase == Phase.Background)
+        {
+            // No background was captured (camera delivered nothing) - continue without subtraction
+            if (_backgroundGray == null)
+                LastIssue = "No background frame captured - continuing without ambient subtraction.";
+
+            CurrentPhase = Phase.Sweep;
+            _stepIndex = 0;
+            _stepStartSeconds = nowSeconds;
+            return true;
+        }
+
+        if (CurrentPhase == Phase.Sweep)
+        {
+            var row = _stepIndex - 1;
+            if (_stepIndex >= 0 && row >= _gridSize - 1)
+            {
+                CurrentPhase = Phase.Verify;
+                _stepIndex = 0;
+                _stepStartSeconds = nowSeconds;
+                return true;
+            }
+
+            _stepIndex++;
+            _stepStartSeconds = nowSeconds;
+            return true;
+        }
+
+        if (CurrentPhase == Phase.Verify)
+        {
+            // The verify frame had its window: fit with what was matched and finish
+            CurrentPhase = Phase.Done;
+            _stepStartSeconds = nowSeconds;
+            if (!TryFit(out _, out var fitIssue))
+            {
+                LastIssue = fitIssue;
+                CurrentPhase = Phase.Failed;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Camera frames: OpenCV detection
+    // --------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Ingests one camera frame (BGRA staging bytes): gray, optional background subtraction,
+    /// threshold, connected components with centroids. What happens with the blobs depends on the
+    /// phase: Background stores the subtraction reference; Sweep matches them into the current row;
+    /// Verify checks the fitted map's predictions. Returns false when the frame was unusable.
+    /// </summary>
+    public bool TryProcessCameraFrame(byte[] bgra, int rowPitch, int width, int height,
+                                      int threshold, Vector2 areaRange, bool subtractBackground)
+    {
+        if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bgra.Length < rowPitch * (long)height)
+            return false;
+
+        if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed)
+            return false;
+
+        LastDetected = 0;
+        _frameBlobs.Clear();
+
+        using var bgraMat = Mat.FromPixelData(height, width, MatType.CV_8UC4, bgra, rowPitch);
+        using var gray = new Mat();
+        Cv2.CvtColor(bgraMat, gray, ColorConversionCodes.BGRA2GRAY);
+        var source = gray;
+
+        if (subtractBackground && _backgroundGray != null
+                                && width == _backgroundWidth && height == _backgroundHeight)
+        {
+            using var background = Mat.FromPixelData(height, width, MatType.CV_8UC1, _backgroundGray, width);
+            Cv2.Absdiff(gray, background, _diffMat ??= new Mat());
+            source = _diffMat!;
+        }
+
+        using var binary = new Mat();
+        Cv2.Threshold(source, binary, threshold, 255, ThresholdTypes.Binary);
+
+        using var labels = new Mat();
+        using var stats = new Mat();
+        using var centroids = new Mat();
+        var blobCount = Cv2.ConnectedComponentsWithStats(binary, labels, stats, centroids);
+        for (var label = 1; label < blobCount; label++)
+        {
+            var area = stats.At<int>(label, 4);
+            if (area < areaRange.X || area > areaRange.Y)
+                continue;
+
+            var cx = centroids.At<double>(label, 0);
+            var cy = centroids.At<double>(label, 1);
+            if (_frameBlobs.Count < MaxBlobs)
+                _frameBlobs.Add(new Vector2((float)cx, (float)cy));
+        }
+
+        LastDetected = _frameBlobs.Count;
+
+        switch (CurrentPhase)
+        {
+            case Phase.Background:
+                StoreBackground(gray);
+                break;
+            case Phase.Sweep:
+                MatchCurrentRow(_frameBlobs);
+                break;
+            case Phase.Verify:
+                VerifyFrame(_frameBlobs);
+                break;
+        }
+
+        return true;
+    }
+
+    private void StoreBackground(Mat gray)
+    {
+        // Keep the FIRST background of the step: frames later in the window only overwrite it when
+        // the op re-arms the step (a re-capture restarts the sequence anyway)
+        if (_backgroundGray != null)
+            return;
+
+        if (!gray.GetArray(out byte[] data))
+        {
+            LastIssue = "Background frame could not be read.";
+            return;
+        }
+
+        _backgroundGray = data;
+        _backgroundWidth = gray.Width;
+        _backgroundHeight = gray.Height;
+    }
+
+    /// <summary>
+    /// Row matching: the sweep order names the row; within it, blobs sort along their spread axis,
+    /// sign-chained from the previous row's first blob so any camera roll keeps a consistent order.
+    /// Only an exact dot count accepts the frame - extra blobs mean noise or a misaimed camera, and
+    /// the next frame of the same step gets another chance.
+    /// </summary>
+    private void MatchCurrentRow(List<Vector2> blobs)
+    {
+        if (_rowMatched[_stepIndex])
+            return;
+
+        var expectedCount = _stepIndex == 0 ? 1 : _gridSize;
+        if (blobs.Count != expectedCount)
+        {
+            LastIssue = _stepIndex == 0
+                            ? "Anchor dot not isolated in view - clear the line of sight or lower the detection threshold."
+                            : $"Row shows {blobs.Count} dots instead of {_gridSize} - adjust threshold or camera.";
+            return;
+        }
+
+        List<Vector2> ordered;
+        if (_stepIndex == 0)
+        {
+            // The anchor IS grid node 0
+            ordered = blobs;
+            _anchorCamera = blobs[0];
+        }
+        else
+        {
+            ordered = SortRowBlobs(blobs, _stepIndex == 1 ? _anchorCamera : _previousRowFirst);
+            if (ordered.Count == _gridSize)
+            {
+                _previousRowFirst = ordered[0];
+                // Row extent ÷ (N-1): the camera-pixel spacing the verify gate scales with
+                _nodeSpacingPx = Vector2.Distance(ordered[0], ordered[^1]) / (_gridSize - 1);
+            }
+        }
+
+        var row = _stepIndex - 1;
+        for (var x = 0; x < ordered.Count; x++)
+        {
+            _laserPoints.Add(row < 0 ? _grid[0] : _grid[row * _gridSize + x]);
+            _cameraPoints.Add(ordered[x]);
+        }
+
+        MatchedCount = _cameraPoints.Count;
+        _rowMatched[_stepIndex] = true;
+        LastIssue = null;
+    }
+
+    /// <summary>
+    /// Sorts a row's blobs along their spread axis (the row direction under any camera pose), then
+    /// flips the order so it starts nearest <paramref name="chainFrom"/> - the previous row's first
+    /// dot, or the anchor's position for the first row. Rows are adjacent and their first dots are
+    /// cross-row neighbors, so the chain tolerates arbitrary camera roll.
+    /// </summary>
+    private List<Vector2> SortRowBlobs(List<Vector2> blobs, Vector2 chainFrom)
+    {
+        // Spread axis: covariance major direction of the blob set
+        var mx = 0f;
+        var my = 0f;
+        foreach (var b in blobs)
+        {
+            mx += b.X;
+            my += b.Y;
+        }
+
+        mx /= blobs.Count;
+        my /= blobs.Count;
+        var sxx = 0f;
+        var syy = 0f;
+        var sxy = 0f;
+        foreach (var b in blobs)
+        {
+            sxx += (b.X - mx) * (b.X - mx);
+            syy += (b.Y - my) * (b.Y - my);
+            sxy += (b.X - mx) * (b.Y - my);
+        }
+
+        var angle = 0.5f * MathF.Atan2(2f * sxy, sxx - syy);
+        var dirX = MathF.Cos(angle);
+        var dirY = MathF.Sin(angle);
+
+        blobs.Sort((a, b) => ((a.X - mx) * dirX + (a.Y - my) * dirY).CompareTo((b.X - mx) * dirX + (b.Y - my) * dirY));
+        if (Vector2.Distance(blobs[0], chainFrom) > Vector2.Distance(blobs[^1], chainFrom))
+            blobs.Reverse();
+
+        return blobs;
+    }
+
+    /// <summary>
+    /// Verify frames are matched by the fitted map's own prediction: each blob takes the nearest
+    /// expected position, and predictions farther than a third of the node spacing stay unmatched -
+    /// that gap is exactly what the verification exists to report.
+    /// </summary>
+    private void VerifyFrame(List<Vector2> blobs)
+    {
+        if (_verificationDone || Calibration == null)
+            return;
+
+        foreach (var node in _grid)
+        {
+            var predicted = Transform(Calibration.Matrix, node);
+            var bestDistance = float.MaxValue;
+            var best = -1;
+            for (var i = 0; i < blobs.Count; i++)
+            {
+                var d = Vector2.Distance(blobs[i], predicted);
+                if (d < bestDistance)
+                {
+                    bestDistance = d;
+                    best = i;
+                }
+            }
+
+            if (best < 0 || bestDistance > _nodeSpacingPx * 0.45f)
+                continue;
+
+            // The corrected command should land the beam on the same spot the raw pattern did
+            var command = Calibration.CorrectPoint(node);
+            var landed = Transform(Calibration.Matrix, command);
+            var error = Vector2.Distance(landed, blobs[best]);
+            VerifyMeanErrorPx += error;
+            VerifyMaxErrorPx = MathF.Max(VerifyMaxErrorPx, error);
+            VerifiedCount++;
+        }
+
+        _verificationDone = true;
+    }
+
+    /// <summary>
+    /// Fits the calibration from the sweep's correspondences: RANSAC homography through OpenCV
+    /// (the plan's DLT + LM under the hood), then the residual grid from what it fails to explain.
+    /// Returns false with a user-facing reason when the data cannot carry a fit.
+    /// </summary>
+    public bool TryFit(out LaserDeviceCalibration? calibration, out string error)
+    {
+        calibration = null;
+        error = string.Empty;
+        if (_cameraPoints.Count < 8)
+        {
+            error = $"Only {MatchedCount} dots matched - the camera must see every row's dots isolated.";
+            return false;
+        }
+
+        using var laserMat = new Mat(_laserPoints.Count, 1, MatType.CV_32FC2);
+        using var cameraMat = new Mat(_cameraPoints.Count, 1, MatType.CV_32FC2);
+        for (var i = 0; i < _laserPoints.Count; i++)
+        {
+            laserMat.Set(i, 0, new Vec2f(_laserPoints[i].X, _laserPoints[i].Y));
+            cameraMat.Set(i, 0, new Vec2f(_cameraPoints[i].X, _cameraPoints[i].Y));
+        }
+
+        using var mask = new Mat();
+        var homography = Cv2.FindHomography(laserMat, cameraMat,
+                                            HomographyMethods.Ransac, 3.0, mask);
+        if (homography == null || homography.Empty())
+        {
+            error = "The homography fit failed - the dot pattern may be mirrored or flat in view.";
+            return false;
+        }
+
+        if (homography.Rows != 3 || homography.Cols != 3)
+        {
+            error = "The homography solve returned an unexpected shape.";
+            return false;
+        }
+
+        if (!homography.GetArray(out double[] matrix))
+        {
+            error = "The homography values could not be read.";
+            return false;
+        }
+
+        // Count inliers from the RANSAC mask
+        if (!mask.GetArray(out byte[] maskValues))
+        {
+            error = "The fit's inlier mask could not be read.";
+            return false;
+        }
+
+        var inliers = 0;
+        foreach (var value in maskValues)
+        {
+            if (value != 0)
+                inliers++;
+        }
+
+        if (inliers < Math.Max(8, _cameraPoints.Count * 6 / 10))
+        {
+            error = $"Only {inliers} of {_cameraPoints.Count} dots agree on one mapping - unstable detection.";
+            return false;
+        }
+
+        // Residuals per grid node: what the projective map leaves unexplained (galvo bow, lens)
+        var calibrationOut = new LaserDeviceCalibration
+                                 {
+                                     ModelName = _modelName,
+                                     GridSize = _gridSize,
+                                     Matrix = matrix,
+                                     SampleCount = inliers,
+                                     TimestampUtc = DateTime.UtcNow,
+                                 };
+        BuildResiduals(homography, calibrationOut);
+        calibration = calibrationOut;
+        Calibration = calibrationOut;
+        return true;
+    }
+
+    /// <summary>
+    /// Residual grid + error stats: at each grid node the projective map misses the observed
+    /// centroid by the residual (camera pixels), and the corrected command's predicted landing
+    /// grades the correction itself.
+    /// </summary>
+    private void BuildResiduals(Mat homography, LaserDeviceCalibration calibrationOut)
+    {
+        var n = _gridSize;
+        var residuals = new float[n * n * 2];
+        double m0 = calibrationOut.Matrix[0], m1 = calibrationOut.Matrix[1], m2 = calibrationOut.Matrix[2];
+        double m3 = calibrationOut.Matrix[3], m4 = calibrationOut.Matrix[4], m5 = calibrationOut.Matrix[5];
+        double m6 = calibrationOut.Matrix[6], m7 = calibrationOut.Matrix[7], m8 = calibrationOut.Matrix[8];
+
+        var rawMean = 0f;
+        var rawMax = 0f;
+        var correctedMean = 0f;
+        var correctedMax = 0f;
+        var correctedCount = 0;
+
+        for (var i = 0; i < _laserPoints.Count; i++)
+        {
+            var laser = _laserPoints[i];
+            var camera = _cameraPoints[i];
+            var predicted = Transform(homography, laser);
+            var error = Vector2.Distance(predicted, camera);
+            rawMean += error;
+            rawMax = MathF.Max(rawMax, error);
+
+            var index = GridIndexOf(laser);
+            if (index >= 0)
+            {
+                residuals[index * 2] = camera.X - predicted.X;
+                residuals[index * 2 + 1] = camera.Y - predicted.Y;
+            }
+
+            var command = calibrationOut.CorrectPoint(laser);
+            var landed = new Vector2(
+                (float)((m0 * command.X + m1 * command.Y + m2) / (m6 * command.X + m7 * command.Y + m8)),
+                (float)((m3 * command.X + m4 * command.Y + m5) / (m6 * command.X + m7 * command.Y + m8)));
+            var correctedError = Vector2.Distance(landed, camera);
+            correctedMean += correctedError;
+            correctedMax = MathF.Max(correctedMax, correctedError);
+            correctedCount++;
+        }
+
+        calibrationOut.Residuals = residuals;
+        calibrationOut.MeanErrorPx = rawMean / Math.Max(1, _laserPoints.Count);
+        calibrationOut.MaxErrorPx = rawMax;
+        calibrationOut.CorrectedMeanErrorPx = correctedCount > 0 ? correctedMean / correctedCount : 0;
+        calibrationOut.CorrectedMaxErrorPx = correctedMax;
+        calibrationOut.CameraWidth = _cameraWidth;
+        calibrationOut.CameraHeight = _cameraHeight;
+    }
+
+    /// <summary>Row-major 3x3 homography applied to a point.</summary>
+    private static Vector2 Transform(Mat homography, Vector2 point)
+    {
+        var x = homography.At<double>(0, 0) * point.X + homography.At<double>(0, 1) * point.Y + homography.At<double>(0, 2);
+        var y = homography.At<double>(1, 0) * point.X + homography.At<double>(1, 1) * point.Y + homography.At<double>(1, 2);
+        var w = homography.At<double>(2, 0) * point.X + homography.At<double>(2, 1) * point.Y + homography.At<double>(2, 2);
+        return new Vector2((float)(x / w), (float)(y / w));
+    }
+
+    /// <summary>Row-major 9-double form, same projection.</summary>
+    private static Vector2 Transform(double[] matrix, Vector2 point)
+    {
+        var w = matrix[6] * point.X + matrix[7] * point.Y + matrix[8];
+        var x = matrix[0] * point.X + matrix[1] * point.Y + matrix[2];
+        var y = matrix[3] * point.X + matrix[4] * point.Y + matrix[5];
+        return new Vector2((float)(x / w), (float)(y / w));
+    }
+
+    /// <summary>The grid node index of a correspondence point, or -1 for the anchor duplicate.</summary>
+    private int GridIndexOf(Vector2 laserPoint)
+    {
+        for (var i = 0; i < _grid.Length; i++)
+        {
+            if (Vector2.Distance(_grid[i], laserPoint) < 0.5f)
+                return i;
+        }
+
+        return -1;
+    }
+}

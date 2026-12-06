@@ -1,0 +1,106 @@
+{
+  "FormatVersion": 3,
+  "Id": "8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44"/*LaserCalibrator*/,
+  "Description": "Measures a laser projector's true beam placement with a camera and stores a calibration in the laser device database. While Capture runs, this op is the routed output's content: an ILDA dot-grid row sweep (ambient background, corner anchor, one row per frame, a verify frame) streams to the laser while the camera connected to TextureIn watches the wall. OpenCV finds each dot's centroid, the sweep order assigns it to a grid node, and a RANSAC homography + residual grid becomes the device's calibration - saved under the ModelName when it verifies. Set ModelName to the projector's model (the same name the Output Setup's laser card uses) so the stored calibration binds to that device.\n\nThe stored calibration corrects the routed output's frames: galvo bow, lens distortion and a tilted wall fold into a per-point warp applied before the safety pipeline. Delete it with the Remove Calibration action in the Output Setup (or by recalibrating).\n\nAKA: laser calibration, projector calibration, camera-based laser alignment, homography fit\n\nTips\n- Fix the camera before you start: exposure, gain, white balance and focus to manual - auto settings shift blob positions between frames and bend the fit.\n- The camera must see the whole pattern with every row's dots isolated. Watch the Detected output: a row shows its dot count only when Threshold and BlobAreaRange suit the scene.\n- DwellSeconds sets how long each row shows; keep it above ~0.2 s so the scanner settles and the camera averages several frames.\n- PatternIntensity defaults to 20000 - dwell-heavy patterns do not need full power; keep the beam off people and reflective surfaces.",
+  "InputUis": [
+    {
+      "InputId": "b1b2c3d4-1111-4bbb-9111-111111111111"/*TextureIn*/,
+      "Position": {"X": 0.0, "Y": 0.0},
+      "Description": "The camera stream watching the laser: [WebcamInput] or any texture source. The whole dot grid must be in view; lock the camera's exposure, gain and focus before capturing."
+    },
+    {
+      "InputId": "b1b2c3d4-2222-4bbb-9111-222222222222"/*OutputRef*/,
+      "Position": {"X": 0.0, "Y": 45.0},
+      "Description": "The laser output the pattern streams through - the same routing every laser content op uses (drop it on an output in the Output Setup)."
+    },
+    {
+      "InputId": "b1b2c3d4-3333-4bbb-9111-333333333333"/*ModelName*/,
+      "Position": {"X": 0.0, "Y": 90.0},
+      "Description": "The device database key: the projector model the calibration belongs to, e.g. 'Kvant ATOM XR 30 2.0'. Should match the Output Setup's laser model choice so the stored calibration binds to that output."
+    },
+    {
+      "InputId": "b1b2c3d4-4444-4bbb-9111-444444444444"/*Capture*/,
+      "Position": {"X": 0.0, "Y": 135.0},
+      "Description": "Pulse to run one calibration sequence: background, anchor, rows, verify. When it completes, the fit is graded by the verify frame and stored if it verifies."
+    },
+    {
+      "InputId": "b1b2c3d4-5555-4bbb-9111-555555555555"/*GridSize*/,
+      "Position": {"X": 0.0, "Y": 180.0},
+      "Description": "The dot grid's N (rows = columns). 7 covers most rooms; 9 or more buys sub-pixel correction at the cost of a longer sweep and tighter blob spacing on camera."
+    },
+    {
+      "InputId": "b1b2c3d4-6666-4bbb-9111-666666666666"/*DwellSeconds*/,
+      "Position": {"X": 0.0, "Y": 225.0},
+      "Description": "How long each pattern step shows: one background frame, the anchor, each grid row, the verify grid. Keep at or above ~0.2 s so the scanner settles and the camera averages several frames."
+    },
+    {
+      "InputId": "b1b2c3d4-7777-4bbb-9111-777777777777"/*PatternIntensity*/,
+      "Position": {"X": 0.0, "Y": 270.0},
+      "Description": "ILDA intensity of the pattern dots (0..65535). 20000 is plenty for a camera in a dim room; raise only when the camera can barely see the beam, and never put dwell-heavy patterns near eyes or reflective surfaces."
+    },
+    {
+      "InputId": "b1b2c3d4-8888-4bbb-9111-888888888888"/*PatternExtent*/,
+      "Position": {"X": 0.0, "Y": 315.0},
+      "Description": "Half-extent of the pattern in ILDA units (30000 of the 32767 field). Shrink it when the projector's safe zone is smaller or the camera cannot cover the full field."
+    },
+    {
+      "InputId": "b1b2c3d4-9999-4bbb-9111-999999999999"/*Threshold*/,
+      "Position": {"X": 0.0, "Y": 360.0},
+      "Description": "Detection brightness cut (0..255) applied after background subtraction. Lower until each row shows exactly its dot count in Detected; raise when stray light sneaks in as blobs."
+    },
+    {
+      "InputId": "b1b2c3d4-a1a1-4bbb-9111-a1a1a1a1a1a1"/*BlobAreaRange*/,
+      "Position": {"X": 0.0, "Y": 405.0},
+      "Description": "Accepted blob areas in camera pixels (min, max) - rejects noise specks below and glare patches above. Widen the max for longer throws: the dots shrink with distance squared."
+    },
+    {
+      "InputId": "b1b2c3d4-b2b2-4bbb-9111-b2b2b2b2b2b2"/*SaveOnSuccess*/,
+      "Position": {"X": 0.0, "Y": 450.0},
+      "Description": "When on, a verified fit is stored in the laser device database under ModelName (laser-device-calibrations.json in the settings directory), where the Output Setup picks it up for that model."
+    },
+    {
+      "InputId": "b1b2c3d4-c3c3-4bbb-9111-c3c3c3c3c3c3"/*Update*/,
+      "Position": {"X": 0.0, "Y": 495.0},
+      "Description": "Freezes the op when off: the last frame keeps streaming and no new capture starts. The output setup uses this to freeze its content."
+    },
+    {
+      "InputId": "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4"/*PrintToLog*/,
+      "Position": {"X": 0.0, "Y": 540.0},
+      "Description": "Logs each step transition, the fit result and the stored calibration - the offscreen way to follow a capture on a headless rig."
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "a1b2c3d4-2222-4aaa-9111-222222222222"/*Calibration*/,
+      "Description": "The fitted calibration (null until a capture verifies): homography, residual grid and the error statistics. Feed it into custom tooling or read the stored copy through the device database."
+    },
+    {
+      "OutputId": "a1b2c3d4-4444-4aaa-9111-444444444444"/*Progress*/,
+      "Description": "0..1 through the capture sequence."
+    },
+    {
+      "OutputId": "a1b2c3d4-5555-4aaa-9111-555555555555"/*Detected*/,
+      "Description": "Blobs found in the latest camera frame. A clean setup shows the expected dot count during rows (N, or 1 on the anchor)."
+    },
+    {
+      "OutputId": "a1b2c3d4-6666-4aaa-9111-666666666666"/*Matched*/,
+      "Description": "Correspondences collected so far: dots uniquely matched to grid nodes. The fit needs at least 8."
+    },
+    {
+      "OutputId": "a1b2c3d4-7777-4aaa-9111-777777777777"/*MeanErrorPx*/,
+      "Description": "Mean reprojection error of the raw homography, in camera pixels - how far a projective map alone misses the dots."
+    },
+    {
+      "OutputId": "a1b2c3d4-8888-4aaa-9111-888888888888"/*MaxErrorPx*/,
+      "Description": "Worst reprojection error of the raw homography, in camera pixels - usually at the field's edges, where galvo bow shows."
+    },
+    {
+      "OutputId": "a1b2c3d4-9999-4aaa-9111-999999999999"/*VerifyErrorPx*/,
+      "Description": "Mean error of the corrected commands against the verify frame's dots - the round-trip number that says whether the calibration is good. A fraction of a dot width is excellent."
+    },
+    {
+      "OutputId": "a1b2c3d4-3333-4aaa-9111-333333333333"/*Status*/,
+      "Description": "The status line: phase, matched counts, fit result or the problem to fix (aim, threshold, isolation)."
+    }
+  ]
+}

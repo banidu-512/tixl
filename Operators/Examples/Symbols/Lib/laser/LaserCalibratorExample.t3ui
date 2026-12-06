@@ -1,0 +1,13 @@
+{
+  "FormatVersion": 3,
+  "Id": "6d5c8f2a-1e47-4c63-9a2b-5d84e3f0b7c1"/*LaserCalibratorExample*/,
+  "Description": "Wires a camera into the [LaserCalibrator]: connect the example's LaserFrame output into a laser output's content (or set the calibrator's OutputRef in the Output Setup), name the projector in ModelName, point the camera at the wall and pulse Capture. The sweep, detection, fit and database entry happen without any further wiring.",
+  "InputUis": [],
+  "SymbolChildUis": [],
+  "OutputUis": [
+    {
+      "OutputId": "7c8d9e0f-2a3b-4c5d-8e6f-9a0b1c2d3e4f"/*LaserFrame*/,
+      "Description": "The calibrator's pattern frame while a capture runs; empty otherwise."
+    }
+  ]
+}

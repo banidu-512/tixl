@@ -1,0 +1,60 @@
+{
+  "FormatVersion": 3,
+  "Id": "8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44"/*LaserCalibrator*/,
+  "Inputs": [
+    {
+      "Id": "b1b2c3d4-1111-4bbb-9111-111111111111"/*TextureIn*/,
+      "DefaultValue": null
+    },
+    {
+      "Id": "b1b2c3d4-2222-4bbb-9111-222222222222"/*OutputRef*/,
+      "DefaultValue": "00000000-0000-0000-0000-000000000000"
+    },
+    {
+      "Id": "b1b2c3d4-3333-4bbb-9111-333333333333"/*ModelName*/,
+      "DefaultValue": ""
+    },
+    {
+      "Id": "b1b2c3d4-4444-4bbb-9111-444444444444"/*Capture*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "b1b2c3d4-5555-4bbb-9111-555555555555"/*GridSize*/,
+      "DefaultValue": 7
+    },
+    {
+      "Id": "b1b2c3d4-6666-4bbb-9111-666666666666"/*DwellSeconds*/,
+      "DefaultValue": 0.3
+    },
+    {
+      "Id": "b1b2c3d4-7777-4bbb-9111-777777777777"/*PatternIntensity*/,
+      "DefaultValue": 20000
+    },
+    {
+      "Id": "b1b2c3d4-8888-4bbb-9111-888888888888"/*PatternExtent*/,
+      "DefaultValue": 30000
+    },
+    {
+      "Id": "b1b2c3d4-9999-4bbb-9111-999999999999"/*Threshold*/,
+      "DefaultValue": 40
+    },
+    {
+      "Id": "b1b2c3d4-a1a1-4bbb-9111-a1a1a1a1a1a1"/*BlobAreaRange*/,
+      "DefaultValue": {"X": 4.0, "Y": 4000.0}
+    },
+    {
+      "Id": "b1b2c3d4-b2b2-4bbb-9111-b2b2b2b2b2b2"/*SaveOnSuccess*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "b1b2c3d4-c3c3-4bbb-9111-c3c3c3c3c3c3"/*Update*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4"/*PrintToLog*/,
+      "DefaultValue": false
+    }
+  ],
+  "Children": [],
+  "Connections": []
+}
