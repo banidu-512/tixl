@@ -769,12 +769,12 @@ public sealed class LaserCalibrationSession
             Cv2.Circle(_debugMat, (int)blob.X, (int)blob.Y, 5, color, 1, LineTypes.AntiAlias);
         }
 
-        DrawGuidanceOverlay(threshold, width, height);
+        DrawGuidanceOverlay(_debugMat, threshold, width, height);
     }
 
     /// <summary>The guided-setup overlay: the checklist (every precondition with its state), the
     /// per-step lock strip, the progress bar and the one-thing-to-do-next guidance bar.</summary>
-    private void DrawGuidanceOverlay(int threshold, int width, int height)
+    private void DrawGuidanceOverlay(Mat mat, int threshold, int width, int height)
     {
         var white = new Scalar(255, 255, 255, 255);
         var dim = new Scalar(190, 190, 190, 255);
@@ -786,8 +786,8 @@ public sealed class LaserCalibrationSession
 
         // Guidance bar, top - the one thing to do next
         var barHeight = 46;
-        _debugMat.Rectangle(new OpenCvSharp.Rect(0, 0, width, barHeight), panel, -1);
-        Cv2.PutText(_debugMat, guidance, new OpenCvSharp.Point(10, 31), HersheyFonts.HersheySimplex, 0.62,
+        mat.Rectangle(new OpenCvSharp.Rect(0, 0, width, barHeight), panel, -1);
+        Cv2.PutText(mat, guidance, new OpenCvSharp.Point(10, 31), HersheyFonts.HersheySimplex, 0.62,
                     CurrentPhase is Phase.Done ? green : white, 1, LineTypes.AntiAlias);
 
         // Checklist, top-left under the bar: every precondition and its state
@@ -806,7 +806,7 @@ public sealed class LaserCalibrationSession
         var y = barHeight + 26;
         foreach (var check in checks)
         {
-            Cv2.PutText(_debugMat, (check.Ok ? "[ok]   " : "[    ] ") + check.Label, new OpenCvSharp.Point(10, y),
+            Cv2.PutText(mat, (check.Ok ? "[ok]   " : "[    ] ") + check.Label, new OpenCvSharp.Point(10, y),
                         HersheyFonts.HersheySimplex, 0.48, check.Ok ? green : dim, 1, LineTypes.AntiAlias);
             y += 22;
         }
@@ -819,18 +819,18 @@ public sealed class LaserCalibrationSession
             for (var i = 0; i < _rowMatched.Length; i++)
             {
                 var boxColor = _rowMatched[i] ? green : dim;
-                Cv2.Rectangle(_debugMat, new OpenCvSharp.Rect(10 + i * (boxSize + 5), stripY, boxSize, boxSize), boxColor, _rowMatched[i] ? -1 : 1);
+                Cv2.Rectangle(mat, new OpenCvSharp.Rect(10 + i * (boxSize + 5), stripY, boxSize, boxSize), boxColor, _rowMatched[i] ? -1 : 1);
             }
 
             var current = Math.Clamp(_stepIndex, 0, _rowMatched.Length - 1);
-            Cv2.Rectangle(_debugMat, new OpenCvSharp.Rect(10 + current * (boxSize + 5) - 2, stripY - 2, boxSize + 4, boxSize + 4),
+            Cv2.Rectangle(mat, new OpenCvSharp.Rect(10 + current * (boxSize + 5) - 2, stripY - 2, boxSize + 4, boxSize + 4),
                           white, 1);
         }
 
         // Progress + threshold readout, bottom-right
         var progressText = $"progress {(int)(Progress * 100)}%   threshold {threshold}   grid {_gridSize}x{_gridSize}";
         var size = Cv2.GetTextSize(progressText, HersheyFonts.HersheySimplex, 0.48, 1, out _);
-        Cv2.PutText(_debugMat, progressText, new OpenCvSharp.Point(width - size.Width - 12, height - 14),
+        Cv2.PutText(mat, progressText, new OpenCvSharp.Point(width - size.Width - 12, height - 14),
                     HersheyFonts.HersheySimplex, 0.48, dim, 1, LineTypes.AntiAlias);
     }
 
@@ -1301,7 +1301,7 @@ public sealed class LaserCalibrationSession
                       + "   lower the rate until this reads good";
             Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(10, color.Height - 14),
                         HersheyFonts.HersheySimplex, 0.5, cut <= 0.02f ? greenDebug : orangeDebug, 1, LineTypes.AntiAlias);
-            DrawGuidanceOverlay(0, color.Width, color.Height);
+            DrawGuidanceOverlay(_debugMat, 0, color.Width, color.Height);
         }
     }
 
@@ -1387,7 +1387,7 @@ public sealed class LaserCalibrationSession
                       + "   set Colour Gain R/G/B to these values";
             Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(10, color.Height - 14),
                         HersheyFonts.HersheySimplex, 0.5, dimDebug, 1, LineTypes.AntiAlias);
-            DrawGuidanceOverlay(0, color.Width, color.Height);
+            DrawGuidanceOverlay(_debugMat, 0, color.Width, color.Height);
         }
     }
 
@@ -1395,6 +1395,9 @@ public sealed class LaserCalibrationSession
 
     private void BuildColorDebugView(Mat color, (float R, float G, float B, string Note) measured)
     {
+        if (_debugMat == null)
+            return;
+
         color.CopyTo(_debugMat);
 
         var white = new Scalar(255, 255, 255, 255);
@@ -1473,17 +1476,22 @@ public sealed class LaserCalibrationSession
             return centroids;
         }
 
-        if (_sumWeightX == null || _sumWeightX.Length < blobCount)
+        var sumWeightX = _sumWeightX;
+        var sumWeightY = _sumWeightY;
+        var sumWeight = _sumWeight;
+        if (sumWeightX == null || sumWeightX.Length < blobCount
+                                 || sumWeightY == null || sumWeightY.Length < blobCount
+                                 || sumWeight == null || sumWeight.Length < blobCount)
         {
-            _sumWeightX = new double[blobCount];
-            _sumWeightY = new double[blobCount];
-            _sumWeight = new double[blobCount];
+            sumWeightX = _sumWeightX = new double[blobCount];
+            sumWeightY = _sumWeightY = new double[blobCount];
+            sumWeight = _sumWeight = new double[blobCount];
         }
         else
         {
-            Array.Clear(_sumWeightX, 0, blobCount);
-            Array.Clear(_sumWeightY, 0, blobCount);
-            Array.Clear(_sumWeight, 0, blobCount);
+            Array.Clear(sumWeightX, 0, blobCount);
+            Array.Clear(sumWeightY, 0, blobCount);
+            Array.Clear(sumWeight, 0, blobCount);
         }
 
         // Row-wise Marshal copies into reused buffers: GetArray would allocate a fresh gray[]
@@ -1505,18 +1513,18 @@ public sealed class LaserCalibrationSession
                     continue;
 
                 var label = _labelRow[x];
-                _sumWeightX[label] += x * weight;
-                _sumWeightY[label] += y * weight;
-                _sumWeight[label] += weight;
+                sumWeightX[label] += x * weight;
+                sumWeightY[label] += y * weight;
+                sumWeight[label] += weight;
             }
         }
 
         for (var label = 0; label < blobCount; label++)
         {
-            var w = _sumWeight[label];
+            var w = sumWeight[label];
             if (w > 0)
             {
-                centroids[label] = new Vector2((float)(_sumWeightX[label] / w), (float)(_sumWeightY[label] / w));
+                centroids[label] = new Vector2((float)(sumWeightX[label] / w), (float)(sumWeightY[label] / w));
                 continue;
             }
 

@@ -115,6 +115,10 @@ public static class SetupFiles
     /// <summary>Writes through a temporary file, so a crash during a save leaves the previous file whole. Throws what the file system throws.</summary>
     public static void WriteFileAtomically(string filePath, string content)
     {
+        var directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
         var temporaryPath = filePath + ".tmp";
         File.WriteAllText(temporaryPath, content);
         File.Move(temporaryPath, filePath, overwrite: true);

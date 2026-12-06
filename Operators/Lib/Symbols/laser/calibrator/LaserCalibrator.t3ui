@@ -145,10 +145,6 @@
       "Description": "Mean error of the corrected commands against the verify frame's dots - the round-trip number that says whether the calibration is good. A fraction of a dot width is excellent."
     },
     {
-      "OutputId": "3cefe1ea-e1a6-486a-b860-bb599af2fe68"/*Status*/,
-      "Description": "The status line: phase, matched counts, fit result or the problem to fix (aim, threshold, isolation)."
-    },
-    {
       "OutputId": "3b7ce41d-92fa-4c55-8ea1-7d24b06fa3e1"/*DebugTexture*/,
       "Description": "The guided setup view (when ShowDebug is on): background-subtracted camera image, the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, a checklist of every precondition, the per-row lock strip and a guidance bar telling you the one thing to do next."
     },

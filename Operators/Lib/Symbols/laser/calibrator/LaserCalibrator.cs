@@ -59,16 +59,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// <summary>The annotated setup view - FIRST output so the Output window's pinned preview
     /// shows the guidance view instead of the point list. Built when ShowDebug is on.</summary>
     [Output(Guid = "3b7ce41d-92fa-4c55-8ea1-7d24b06fa3e1", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
-    public readonly Slot<Texture2D> DebugTexture = new();
+    public readonly Slot<Texture2D?> DebugTexture = new();
 
     [Output(Guid = "6b48fafa-44d7-4abb-980e-4cc67c5bffdc", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<StructuredList> Frame = new();
 
     [Output(Guid = "9715eb45-69be-4702-bfe8-5f450b64151a")]
     public readonly Slot<LaserDeviceCalibration?> Calibration = new();
-
-    [Output(Guid = "3cefe1ea-e1a6-486a-b860-bb599af2fe68", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
-    public readonly Slot<string> Status = new();
 
     /// <summary>The one-thing-to-do-next guidance line - the same text the debug view draws.</summary>
     [Output(Guid = "c2a7323f-fd61-4f76-82cd-6f11eb02b216", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
@@ -234,7 +231,6 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     {
         Frame.UpdateAction += UpdateCalibrator;
         Calibration.UpdateAction += UpdateCalibrator;
-        Status.UpdateAction += UpdateCalibrator;
         Guidance.UpdateAction += UpdateCalibrator;
         Progress.UpdateAction += UpdateCalibrator;
         RowsLocked.UpdateAction += UpdateCalibrator;
@@ -831,7 +827,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                                                           },
                                                       [new DataRectangle(dataPtr, rowPitch)]);
         }
-        else
+        else if (_debugTexture != null)
         {
             ResourceManager.Device.ImmediateContext.UpdateSubresource(
                 new DataBox(dataPtr, rowPitch, 0), _debugTexture);
@@ -993,7 +989,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         }
 
         var calibrated = _session.CurrentPhase == LaserCalibrationSession.Phase.Done && calibration != null;
-        if (calibrated && Calibration.Value != calibration)
+        if (calibration != null && calibrated && Calibration.Value != calibration)
         {
             Calibration.Value = calibration;
             SaveCalibration(calibration);
