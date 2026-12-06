@@ -102,6 +102,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AbletonLink", "Operators\Ab
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommunityExamples", "Operators\CommunityExamples\CommunityExamples.csproj", "{0E63DE80-6653-4510-9180-C00BEA67DB34}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SdfMesh", "Operators\SdfMesh\SdfMesh.csproj", "{814A0D4B-762C-4255-8FD9-5C5571ED6576}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -598,6 +600,18 @@ Global
 		{0E63DE80-6653-4510-9180-C00BEA67DB34}.Release|x64.Build.0 = Release|Any CPU
 		{0E63DE80-6653-4510-9180-C00BEA67DB34}.Release|x86.ActiveCfg = Release|Any CPU
 		{0E63DE80-6653-4510-9180-C00BEA67DB34}.Release|x86.Build.0 = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|x64.Build.0 = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Debug|x86.Build.0 = Debug|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|Any CPU.Build.0 = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|x64.ActiveCfg = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|x64.Build.0 = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|x86.ActiveCfg = Release|Any CPU
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -614,6 +628,7 @@ Global
 		{BF326CE5-0E6C-47E9-8924-91BB8870ECA3} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{5FAEE298-0831-4718-AB69-257DD82DE63C} = {04A5C107-B2C6-66F1-BA02-7BBFC40411F4}
 		{0E63DE80-6653-4510-9180-C00BEA67DB34} = {04A5C107-B2C6-66F1-BA02-7BBFC40411F4}
+		{814A0D4B-762C-4255-8FD9-5C5571ED6576} = {04A5C107-B2C6-66F1-BA02-7BBFC40411F4}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {A4762274-0254-404B-AFAC-B99D8CCD7D31}
