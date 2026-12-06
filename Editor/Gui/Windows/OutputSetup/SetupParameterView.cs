@@ -3982,7 +3982,7 @@ internal static partial class SetupParameterView
         }
 
         var maxPaths = settings.VectorizeMaxPaths;
-        if (FormInputs.AddInt("Max paths", ref maxPaths, 1, 4096,
+        if (FormInputs.AddInt("Max paths##vectorize", ref maxPaths, 1, 4096,
                               tooltip: "Most traced shapes per frame - the vectorize stage's share of the "
                                        + "budget. Vectorized shapes yield to captured content when the shared "
                                        + "transport budget runs out."))
@@ -3992,7 +3992,7 @@ internal static partial class SetupParameterView
 
         var limitNames = new[] { "First come", "Keep longest", "Keep shortest" };
         var limitName = limitNames[Math.Clamp(settings.VectorizePathLimitMode, 0, 2)];
-        if (FormInputs.AddDropdown(ref limitName, limitNames, "Path limit",
+        if (FormInputs.AddDropdown(ref limitName, limitNames, "Path limit##vectorize",
                                    "Which traced shapes survive the max-paths cap: the first traced, the "
                                    + "longest, or the shortest."))
         {
