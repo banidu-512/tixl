@@ -28,10 +28,28 @@ namespace Lib.laser.calibrator;
 /// Safety: the pattern's coordinates, dwell and intensity are hard-capped by the builder; the op
 /// streams nothing outside a capture; a disconnected camera or a failed fit ends the stream.
 /// </summary>
+/// <summary>The processing resolution the detection and the debug view run at: the camera frame
+/// is downscaled to this long-axis size before threshold and blobs. Auto caps at 1024 - the
+/// sweet spot of detail against per-frame cost; larger values buy sub-pixel accuracy at setup
+/// time, Full keeps every camera pixel.</summary>
+public enum ProcessResolution
+{
+    Auto = 0,
+    Small512 = 1,
+    Medium1024 = 2,
+    Large1536 = 3,
+    Full = 4,
+}
+
 [Guid("8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44")]
 [ExportDependencies("OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib")]
 internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContentSupplier, IStatusProvider
 {
+    /// <summary>The annotated setup view - FIRST output so the Output window's pinned preview
+    /// shows the guidance view instead of the point list. Built when ShowDebug is on.</summary>
+    [Output(Guid = "3b7ce41d-92fa-4c55-8ea1-7d24b06fa3e1", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<Texture2D> DebugTexture = new();
+
     [Output(Guid = "6b48fafa-44d7-4abb-980e-4cc67c5bffdc", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<StructuredList> Frame = new();
 
@@ -41,8 +59,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Output(Guid = "3cefe1ea-e1a6-486a-b860-bb599af2fe68", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<string> Status = new();
 
+    /// <summary>The one-thing-to-do-next guidance line - the same text the debug view draws.</summary>
+    [Output(Guid = "c2a7323f-fd61-4f76-82cd-6f11eb02b216", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<string> Guidance = new();
+
     [Output(Guid = "ba3eb4d9-d82f-497f-82da-a16901ab5cb0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> Progress = new();
+
+    /// <summary>Sweep steps locked (anchor + rows), of GridSize + 1.</summary>
+    [Output(Guid = "507e78e7-56a1-4540-8bec-bc9676781213", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> RowsLocked = new();
 
     [Output(Guid = "af26f62a-ac26-485e-8019-0f91c95b669a", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> Detected = new();
@@ -59,11 +85,14 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Output(Guid = "ee40de10-98b6-40c5-a7d2-69017a6ee6d0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> VerifyErrorPx = new();
 
-    /// <summary>The annotated camera view for setup: background-subtracted image, the threshold
-    /// cut as a green glow, detected blobs (cyan accepted / orange rejected), the fitted map's
-    /// node predictions in magenta, and a HUD with phase and counters. Built when ShowDebug is on.</summary>
-    [Output(Guid = "3b7ce41d-92fa-4c55-8ea1-7d24b06fa3e1", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
-    public readonly Slot<Texture2D> DebugTexture = new();
+    /// <summary>The capture stage: Idle, Background, Sweep, Verify, Done or Failed.</summary>
+    [Output(Guid = "95a63b7c-f4c6-4907-bb01-982be31e7d16", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<string> Stage = new();
+
+    /// <summary>The detection cut the last processed frame used - the live value Auto Threshold chose,
+    /// or the manual Threshold. Seed the manual value from it when fine-tuning.</summary>
+    [Output(Guid = "1bc3b700-eb17-41c4-a8e2-ba5cff5ed82a", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> ThresholdUsed = new();
 
     [Input(Guid = "fa5ec06f-725e-4609-a1fa-5f089d8c9491")]
     public readonly InputSlot<Texture2D> TextureIn = new();
@@ -116,17 +145,31 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Input(Guid = "c25a93e8-6f41-4b0e-8d27-a4519c8be6d2")]
     public readonly InputSlot<bool> ShowDebug = new(false);
 
+    /// <summary>The processing resolution for detection and the debug view: the camera frame is
+    /// downscaled to this long-axis size before anything runs. Auto caps at 1024.</summary>
+    [Input(Guid = "ab6224f2-49d0-42ef-89a0-ef61a73942ad", MappedType = typeof(ProcessResolution))]
+    public readonly InputSlot<int> Resolution = new((int)ProcessResolution.Auto);
+
+    /// <summary>The detection cut picks itself per frame (Otsu on the background-subtracted view).
+    /// When off, the manual Threshold value applies. The used cut lands in Threshold Used either way.</summary>
+    [Input(Guid = "44c198c4-88c0-408c-9402-0201d7b55f69")]
+    public readonly InputSlot<bool> AutoThreshold = new(true);
+
     public LaserCalibrator()
     {
         Frame.UpdateAction += UpdateCalibrator;
         Calibration.UpdateAction += UpdateCalibrator;
         Status.UpdateAction += UpdateCalibrator;
+        Guidance.UpdateAction += UpdateCalibrator;
         Progress.UpdateAction += UpdateCalibrator;
+        RowsLocked.UpdateAction += UpdateCalibrator;
         Detected.UpdateAction += UpdateCalibrator;
         Matched.UpdateAction += UpdateCalibrator;
         MeanErrorPx.UpdateAction += UpdateCalibrator;
         MaxErrorPx.UpdateAction += UpdateCalibrator;
         VerifyErrorPx.UpdateAction += UpdateCalibrator;
+        Stage.UpdateAction += UpdateCalibrator;
+        ThresholdUsed.UpdateAction += UpdateCalibrator;
         DebugTexture.UpdateAction += UpdateCalibrator;
         LaserContentRegistry.Register(this);
     }
@@ -203,6 +246,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         _showDebug = ShowDebug.GetValue(context);
         _printToLog = PrintToLog.GetValue(context);
         _saveOnSuccess = SaveOnSuccess.GetValue(context);
+        _autoThreshold = AutoThreshold.GetValue(context);
+        _maxDimension = (int)Resolution.GetValue(context) switch
+                            {
+                                (int)ProcessResolution.Small512 => 512,
+                                (int)ProcessResolution.Medium1024 => 1024,
+                                (int)ProcessResolution.Large1536 => 1536,
+                                (int)ProcessResolution.Full => int.MaxValue,
+                                _ => LaserCalibrationSession.MaxProcessDimension, // Auto
+                            };
+        _watchdogSeconds = Math.Clamp(WatchdogSeconds.GetValue(context), 0.5f, 30f);
 
         if (!capturing)
         {
@@ -226,6 +279,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var intensity = Math.Clamp((int)PatternIntensity.GetValue(context), 0, 65535);
         var modelName = (ModelName.GetValue(context) ?? string.Empty).Trim();
         var texture = TextureIn.GetValue(context);
+        _textureConnected = texture != null && !texture.IsDisposed;
 
         var armSignature = (gridSize, extent, dwell, intensity, modelName);
         if (_session.CurrentPhase == LaserCalibrationSession.Phase.Idle
@@ -245,6 +299,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                                   _lastCameraWidth, _lastCameraHeight);
             _lastArmSignature = armSignature;
             _lastCameraFrameSeconds = now; // the watchdog clock starts at arming, not first frame
+            _savedThisCapture = false;
             _statusLevel = IStatusProvider.StatusLevel.Notice;
             _statusMessage = "Capturing: aim the camera at the whole pattern.";
         }
@@ -330,6 +385,11 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 for (var offset = 0; offset < totalBytesL; offset += 97)
                     sample += _stagingBytes[offset];
 
+                var nowSeconds = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+                var frozen = nowSeconds - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
+                _session.SetGuidanceState(cameraConnected: true, cameraFrozen: frozen,
+                                          captureOn: true, savedToDatabase: _savedThisCapture);
+
                 var showDebug = _showDebug;
                 if (_framesLogged < 3)
                 {
@@ -347,7 +407,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                                                _thresholdValue,
                                                new Vector2(_blobAreaMin, _blobAreaMax),
                                                true,
-                                               buildDebug: showDebug);
+                                               buildDebug: showDebug,
+                                               maxDimension: _maxDimension,
+                                               autoThreshold: _autoThreshold);
                 if (showDebug)
                     UploadDebugTexture();
             }
@@ -460,6 +522,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         Progress.Value = phase is LaserCalibrationSession.Phase.Done or LaserCalibrationSession.Phase.Failed ? 1f : _session.Progress;
         Detected.Value = _session.LastDetected;
         Matched.Value = _session.MatchedCount;
+        Stage.Value = phase.ToString();
+        RowsLocked.Value = _session.RowsLocked;
+        ThresholdUsed.Value = _session.LastAutoThreshold;
+        var frozen = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
+        Guidance.Value = _session.ComputeGuidance(_textureConnected, frozen, true,
+                                                  _lastArmSignature.modelName, _savedThisCapture);
 
         var calibration = _session.Calibration;
         if (calibration != null)
@@ -510,7 +578,8 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             return;
         }
 
-        if (LaserDeviceCalibrations.Save(calibration))
+        _savedThisCapture = LaserDeviceCalibrations.Save(calibration);
+        if (_savedThisCapture)
         {
             if (_printToLog)
                 Log.Debug($"{nameof(LaserCalibrator)}: stored calibration for '{calibration.ModelName}'"
@@ -544,6 +613,11 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _showDebug;
     private bool _printToLog;
     private bool _saveOnSuccess = true;
+    private bool _autoThreshold = true;
+    private int _maxDimension;
+    private bool _textureConnected;
+    private float _watchdogSeconds = 2f;
+    private bool _savedThisCapture;
     private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmSignature;
     private int _lastCameraWidth;
     private int _lastCameraHeight;

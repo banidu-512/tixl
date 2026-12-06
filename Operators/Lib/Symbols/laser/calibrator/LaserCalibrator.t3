@@ -61,7 +61,17 @@
     {
       "Id": "5f98a774-5500-4de9-9849-5514cb46ecba"/*ShowDebug*/,
       "DefaultValue": false
+    },
+    {
+      "Id": "44c198c4-88c0-408c-9402-0201d7b55f69"/*AutoThreshold*/,
+      "DefaultValue": true
+    },
+    {
+      "Id": "ab6224f2-49d0-42ef-89a0-ef61a73942ad"/*Resolution*/,
+      "DefaultValue": 0
     }
+
+
 
   ],
   "Children": [],

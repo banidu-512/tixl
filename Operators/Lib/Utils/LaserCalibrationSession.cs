@@ -59,10 +59,49 @@ public sealed class LaserCalibrationSession
     /// <summary>The fitted calibration; null until a capture succeeds.</summary>
     public LaserDeviceCalibration? Calibration { get; private set; }
 
+    /// <summary>How many sweep steps have locked (the anchor + each grid row), of {gridSize + 1}.</summary>
+    public int RowsLocked => _rowMatched.Count(matched => matched);
+
+    /// <summary>Grid rows + anchor the sweep wants to lock.</summary>
+    public int StepsExpected => _gridSize + 1;
+
+    /// <summary>
+    /// The one thing to do next, for the debug view's guidance bar and the op's Guidance output.
+    /// Camera-connected and camera-frozen come from the op (they are not session state); everything
+    /// else reads the capture sequence.
+    /// </summary>
+    public string ComputeGuidance(bool cameraConnected, bool cameraFrozen, bool captureOn, string modelName, bool saved)
+    {
+        if (!cameraConnected)
+            return "CONNECT A CAMERA: wire a video source (Video Stream Input, Webcam) into Texture In";
+
+        if (cameraFrozen)
+            return "CAMERA FROZEN: the view is not changing - reconnect the video stream";
+
+        if (!captureOn)
+            return "READY: turn Capture on to start the sweep (the pattern will go to the laser)";
+
+        return CurrentPhase switch
+        {
+            Phase.Background => "AMBIENT: measuring the room light - keep the scene still",
+            Phase.Sweep when MatchedCount == 0 => "ANCHOR: the first dot must appear alone - green glow = detected, cyan = locked",
+            Phase.Sweep => $"SWEEP: rows lock automatically - {RowsLocked}/{StepsExpected} locked"
+                           + (string.IsNullOrEmpty(LastIssue) ? "" : $"  ({LastIssue})"),
+            Phase.Verify => "VERIFY: grading the corrected aim against the wall",
+            Phase.Done => saved
+                              ? $"CALIBRATED - stored for '{modelName}'. Turn Capture off to resume shows"
+                              : string.IsNullOrWhiteSpace(modelName)
+                                  ? "CALIBRATED - set Model Name to store it in the device database"
+                                  : "CALIBRATED",
+            Phase.Failed => $"FAILED: {LastIssue ?? "the fit did not converge"} - fix and turn Capture off/on to retry",
+            _ => "Turn Capture on to start",
+        };
+    }
+
     private const int MaxBlobs = 512;
 
-    /// <summary>Detection runs at most this many pixels on the larger axis - a 1080p camera is
-    /// downscaled first (see <see cref="TryProcessCameraFrame"/>).</summary>
+    /// <summary>Detection's default cap: frames larger than this on the long axis are downscaled
+    /// first (see <see cref="TryProcessCameraFrame"/>). The op's Resolution input overrides it.</summary>
     public const int MaxProcessDimension = 1024;
 
     private Vector2[] _grid = [];
@@ -92,6 +131,10 @@ public sealed class LaserCalibrationSession
     /// <summary>The annotated setup view for the op's Debug texture output; null until a frame was
     /// processed with the debug build requested.</summary>
     public Mat? DebugView => _debugMat;
+
+    /// <summary>The detection cut the last processed frame actually used (Otsu's pick in auto mode,
+    /// the manual Threshold otherwise) - the HUD shows it and the op exposes it.</summary>
+    public int LastAutoThreshold { get; private set; }
 
     /// <summary>Blob positions of the most recent ACCEPTED row frame - the cyan markers on the debug view.</summary>
     private List<Vector2>? _matchedBlobPositions;
@@ -275,7 +318,8 @@ public sealed class LaserCalibrationSession
     /// </summary>
     public bool TryProcessCameraFrame(byte[] bgra, int rowPitch, int width, int height,
                                       int threshold, Vector2 areaRange, bool subtractBackground,
-                                      bool buildDebug = false)
+                                      bool buildDebug = false, int maxDimension = MaxProcessDimension,
+                                      bool autoThreshold = false)
     {
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bgra.Length < rowPitch * (long)height)
             return false;
@@ -289,9 +333,13 @@ public sealed class LaserCalibrationSession
         // Process at a capped resolution: a 1080p camera would make every scan walk 2M pixels and
         // the per-frame scratch land in the large-object heap at camera rate. The calibration's
         // pixel units are internal to the fit (homography + residuals + errors all live in the
-        // processed space), so a cap costs sub-pixel accuracy only.
+        // processed space), so a cap costs sub-pixel accuracy only. The op's Resolution input
+        // sets the cap; 0 = the default.
+        if (maxDimension <= 0)
+            maxDimension = MaxProcessDimension;
+
         var maxDim = Math.Max(width, height);
-        var scale = maxDim > MaxProcessDimension ? MaxProcessDimension / (float)maxDim : 1f;
+        var scale = maxDim > maxDimension ? maxDimension / (float)maxDim : 1f;
         var workW = Math.Max(1, (int)MathF.Round(width * scale));
         var workH = Math.Max(1, (int)MathF.Round(height * scale));
 
@@ -320,7 +368,23 @@ public sealed class LaserCalibrationSession
         }
 
         using var binary = new Mat();
-        Cv2.Threshold(source, binary, threshold, 255, ThresholdTypes.Binary);
+        if (autoThreshold)
+        {
+            // The cut picks itself per frame: Otsu maximizes the separation between the
+            // background-subtracted noise floor and the dots. The computed value lands in the
+            // debug HUD and the ThresholdUsed output, so manual mode can start from it.
+            using var otsuScratch = new Mat();
+            var otsu = (int)Cv2.Threshold(source, otsuScratch, 0, 255,
+                                          ThresholdTypes.Binary | ThresholdTypes.Otsu);
+            threshold = Math.Clamp(otsu, 10, 240);
+            Cv2.Threshold(source, binary, threshold, 255, ThresholdTypes.Binary);
+            LastAutoThreshold = threshold;
+        }
+        else
+        {
+            Cv2.Threshold(source, binary, threshold, 255, ThresholdTypes.Binary);
+            LastAutoThreshold = threshold;
+        }
 
         using var labels = new Mat();
         using var stats = new Mat();
@@ -366,6 +430,21 @@ public sealed class LaserCalibrationSession
     /// exists, and a HUD line with the phase and counters. Reuses one Mat; the op uploads it to
     /// its Debug texture output.
     /// </summary>
+    // Op-fed state for the guided view (set via SetGuidanceState from UpdateCapture)
+    private bool _cameraConnected;
+    private bool _cameraFrozen;
+    private bool _captureOn;
+    private bool _savedToDatabase;
+
+    /// <summary>Feeds the op-side state the guidance needs (the session cannot see the op's inputs).</summary>
+    public void SetGuidanceState(bool cameraConnected, bool cameraFrozen, bool captureOn, bool savedToDatabase)
+    {
+        _cameraConnected = cameraConnected;
+        _cameraFrozen = cameraFrozen;
+        _captureOn = captureOn;
+        _savedToDatabase = savedToDatabase;
+    }
+
     private void BuildDebugView(Mat source, Mat binary, int threshold, int width, int height)
     {
         _debugMat ??= new Mat();
@@ -400,13 +479,69 @@ public sealed class LaserCalibrationSession
             Cv2.Circle(_debugMat, (int)blob.X, (int)blob.Y, 5, color, 1, LineTypes.AntiAlias);
         }
 
-        var rowText = CurrentPhase == Phase.Sweep
-                          ? _stepIndex == 0 ? "anchor" : $"row {_stepIndex - 1 + 1}/{_gridSize}"
-                          : CurrentPhase.ToString().ToLowerInvariant();
-        var hud = $"{rowText}  detected {LastDetected}  matched {MatchedCount}  thr {threshold}"
-                  + (Calibration is { IsValid: true } ? $"  err {MeanErrorLabel()}" : string.Empty);
-        Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(8, 20), HersheyFonts.HersheySimplex, 0.5,
-                    new Scalar(255, 255, 255, 255), 1, LineTypes.AntiAlias);
+        DrawGuidanceOverlay(threshold, width, height);
+    }
+
+    /// <summary>The guided-setup overlay: the checklist (every precondition with its state), the
+    /// per-step lock strip, the progress bar and the one-thing-to-do-next guidance bar.</summary>
+    private void DrawGuidanceOverlay(int threshold, int width, int height)
+    {
+        var white = new Scalar(255, 255, 255, 255);
+        var dim = new Scalar(190, 190, 190, 255);
+        var green = new Scalar(120, 255, 120, 255);
+        var red = new Scalar(90, 90, 255, 255);
+        var panel = new Scalar(0, 0, 0, 170);
+
+        var guidance = ComputeGuidance(_cameraConnected, _cameraFrozen, _captureOn, _modelName, _savedToDatabase);
+
+        // Guidance bar, top - the one thing to do next
+        var barHeight = 46;
+        _debugMat.Rectangle(new OpenCvSharp.Rect(0, 0, width, barHeight), panel, -1);
+        Cv2.PutText(_debugMat, guidance, new OpenCvSharp.Point(10, 31), HersheyFonts.HersheySimplex, 0.62,
+                    CurrentPhase is Phase.Done ? green : white, 1, LineTypes.AntiAlias);
+
+        // Checklist, top-left under the bar: every precondition and its state
+        var fitLabel = Calibration is { IsValid: true } c
+                           ? (c.CorrectedMeanErrorPx <= 5f ? $"good ({c.CorrectedMeanErrorPx:0.#} px)" : $"{c.CorrectedMeanErrorPx:0.#} px - consider a retry")
+                           : "pending";
+        var savedLabel = _savedToDatabase ? _modelName : (string.IsNullOrWhiteSpace(_modelName) ? "no model name" : "not yet");
+        (string Label, bool Ok)[] checks =
+        [
+            ($"camera connected", _cameraConnected),
+            ($"stream delivering", !_cameraFrozen && _cameraConnected),
+            ($"dots locked {RowsLocked}/{StepsExpected}", RowsLocked >= StepsExpected),
+            ($"fit quality {fitLabel}", Calibration is { IsValid: true }),
+            ($"saved: {savedLabel}", _savedToDatabase),
+        ];
+        var y = barHeight + 26;
+        foreach (var check in checks)
+        {
+            Cv2.PutText(_debugMat, (check.Ok ? "[ok]   " : "[    ] ") + check.Label, new OpenCvSharp.Point(10, y),
+                        HersheyFonts.HersheySimplex, 0.48, check.Ok ? green : dim, 1, LineTypes.AntiAlias);
+            y += 22;
+        }
+
+        // Per-step lock strip, bottom-left: one box per sweep step (anchor + rows)
+        if (_rowMatched.Length > 0 && CurrentPhase is Phase.Sweep or Phase.Verify)
+        {
+            const int boxSize = 16;
+            var stripY = height - boxSize - 10;
+            for (var i = 0; i < _rowMatched.Length; i++)
+            {
+                var boxColor = _rowMatched[i] ? green : dim;
+                Cv2.Rectangle(_debugMat, new OpenCvSharp.Rect(10 + i * (boxSize + 5), stripY, boxSize, boxSize), boxColor, _rowMatched[i] ? -1 : 1);
+            }
+
+            var current = Math.Clamp(_stepIndex, 0, _rowMatched.Length - 1);
+            Cv2.Rectangle(_debugMat, new OpenCvSharp.Rect(10 + current * (boxSize + 5) - 2, stripY - 2, boxSize + 4, boxSize + 4),
+                          white, 1);
+        }
+
+        // Progress + threshold readout, bottom-right
+        var progressText = $"progress {(int)(Progress * 100)}%   threshold {threshold}   grid {_gridSize}x{_gridSize}";
+        var size = Cv2.GetTextSize(progressText, HersheyFonts.HersheySimplex, 0.48, 1, out _);
+        Cv2.PutText(_debugMat, progressText, new OpenCvSharp.Point(width - size.Width - 12, height - 14),
+                    HersheyFonts.HersheySimplex, 0.48, dim, 1, LineTypes.AntiAlias);
     }
 
     private string MeanErrorLabel()

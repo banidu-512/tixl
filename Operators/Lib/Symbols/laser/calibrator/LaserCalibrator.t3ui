@@ -78,6 +78,16 @@
       "InputId": "5f98a774-5500-4de9-9849-5514cb46ecba"/*ShowDebug*/,
       "Position": {"X": 0.0, "Y": 630.0},
       "Description": "Builds the Debug texture output each processed camera frame: the background-subtracted view with the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, and a HUD with phase and counters. The visual way to aim the camera and tune Threshold and Blob Area Range. Costs one image build per frame while on."
+    },
+    {
+      "InputId": "ab6224f2-49d0-42ef-89a0-ef61a73942ad"/*Resolution*/,
+      "Position": {"X": 0.0, "Y": 675.0},
+      "Description": "The processing resolution for detection and the debug view - the camera frame is downscaled to this long-axis size before anything runs. Auto caps at 1024 (the detail/cost sweet spot); larger values buy sub-pixel accuracy at setup cost, Full keeps every camera pixel."
+    },
+    {
+      "InputId": "44c198c4-88c0-408c-9402-0201d7b55f69"/*AutoThreshold*/,
+      "Position": {"X": 0.0, "Y": 720.0},
+      "Description": "The detection cut picks itself per frame: Otsu's method separates the dots from the subtracted background automatically - usually the right answer indoors. Turn off to use the manual Threshold value; the used cut is always on Threshold Used."
     }
   ],
   "OutputUis": [
@@ -115,7 +125,23 @@
     },
     {
       "OutputId": "079823a3-e585-43c3-9070-94716dfc86af"/*DebugTexture*/,
-      "Description": "The annotated setup view (when ShowDebug is on): background-subtracted camera image, the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, and a HUD with phase and counters. Connect it to an image viewer or the output preview to aim the camera and tune Threshold."
+      "Description": "The guided setup view (when ShowDebug is on): background-subtracted camera image, the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, a checklist of every precondition, the per-row lock strip and a guidance bar telling you the one thing to do next."
+    },
+    {
+      "OutputId": "c2a7323f-fd61-4f76-82cd-6f11eb02b216"/*Guidance*/,
+      "Description": "The one-thing-to-do-next line - the same text the debug view draws. Read it from a script or a remote session to walk someone through the calibration."
+    },
+    {
+      "OutputId": "95a63b7c-f4c6-4907-bb01-982be31e7d16"/*Stage*/,
+      "Description": "The capture stage: Idle, Background, Sweep, Verify, Done or Failed."
+    },
+    {
+      "OutputId": "507e78e7-56a1-4540-8bec-bc9676781213"/*RowsLocked*/,
+      "Description": "Sweep steps locked so far (the anchor + each grid row), of GridSize + 1."
+    },
+    {
+      "OutputId": "1bc3b700-eb17-41c4-a8e2-ba5cff5ed82a"/*ThresholdUsed*/,
+      "Description": "The detection cut the last processed frame used - the live value Auto Threshold chose, or the manual Threshold. Seed the manual value from it when fine-tuning."
     }
   ]
 }
