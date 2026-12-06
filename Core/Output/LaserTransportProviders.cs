@@ -46,8 +46,11 @@ public interface ILaserTransport : IDisposable
     }
 
     /// <summary>Paces the transport at a calibration probe rate for one capture, overriding the
-    /// plug's configured rate without touching stored settings. Transports without their own
-    /// pacing (the stream is paced by the pipeline's rate math instead) do nothing.</summary>
+    /// plug's configured rate without touching stored settings. The driver pushes this after the
+    /// sync loop's per-frame live-settings pass, so the probe wins for that frame's submissions;
+    /// when the probe stops, the live-settings pass restores the plug's own rate by itself.
+    /// Transports without their own pacing (the stream is paced by the pipeline's rate math
+    /// instead) do nothing.</summary>
     void SetProbeRate(int pps)
     {
     }

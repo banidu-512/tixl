@@ -955,8 +955,8 @@ internal static partial class DebugServer
                                             // would persist the reverted values.
                                             lock (T3.Editor.Gui.Windows.OutputSetup.LaserDriver.LaserSettingsMutationLock)
                                             {
-                                                if (request["modelName"] is { } mn)
-                                                    output.LaserModelName = mn.Value<string>().Trim();
+                                                if (request["modelName"] is { } mn && mn.Value<string>() is { } modelName)
+                                                    output.LaserModelName = modelName.Trim();
                                                 var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
                                                 if (request["apply"] is { } ap)
                                                     safety.ApplyDeviceCalibration = ap.Value<bool>();

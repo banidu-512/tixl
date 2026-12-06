@@ -2395,32 +2395,28 @@ internal static partial class SetupParameterView
         // apply it to re-aim every outgoing point through the measured warp. Exists only when the
         // model is named and a verified calibration is on file for it.
         LaserDeviceCalibration? deviceCalibration = null;
-        var hasDeviceCalibration = !string.IsNullOrWhiteSpace(output.LaserModelName)
-                                   && LaserDeviceCalibrations.TryGet(output.LaserModelName, out deviceCalibration);
-        if (!string.IsNullOrWhiteSpace(output.LaserModelName))
+        if (!string.IsNullOrWhiteSpace(output.LaserModelName)
+            && LaserDeviceCalibrations.TryGet(output.LaserModelName, out deviceCalibration))
         {
-            if (hasDeviceCalibration)
+            var applyCalibration = safety.ApplyDeviceCalibration;
+            if (FormInputs.AddCheckBox("Device calibration (camera)", ref applyCalibration,
+                                       "Applies the camera-measured warp stored for this model: every outgoing point is re-aimed through the homography + residual grid so galvo bow, lens distortion and a tilted wall stop displacing the picture. Measured by the [LaserCalibrator] operator.",
+                                       isFlushLeft: true))
             {
-                var applyCalibration = safety.ApplyDeviceCalibration;
-                if (FormInputs.AddCheckBox("Device calibration (camera)", ref applyCalibration,
-                                           "Applies the camera-measured warp stored for this model: every outgoing point is re-aimed through the homography + residual grid so galvo bow, lens distortion and a tilted wall stop displacing the picture. Measured by the [LaserCalibrator] operator.",
-                                           isFlushLeft: true))
-                {
-                    EditSafety(setup, "Toggle device calibration", output, s => s.ApplyDeviceCalibration = applyCalibration);
-                }
-
-                FormInputs.AddHintSingleLine(
-                    $"{deviceCalibration.SampleCount} dots · raw {deviceCalibration.MeanErrorPx:0.#}/{deviceCalibration.MaxErrorPx:0.#} px"
-                    + (deviceCalibration.CorrectedMeanErrorPx > 0 ? $" · corrected {deviceCalibration.CorrectedMeanErrorPx:0.#} px" : string.Empty)
-                    + (deviceCalibration.TimestampUtc > DateTime.MinValue ? $" · {deviceCalibration.TimestampUtc:yyyy-MM-dd}" : string.Empty));
-
-                DrawRowReset("RemoveDeviceCalibration", "device calibration",
-                             () => LaserDeviceCalibrations.Remove(output.LaserModelName), null);
+                EditSafety(setup, "Toggle device calibration", output, s => s.ApplyDeviceCalibration = applyCalibration);
             }
-            else
-            {
-                FormInputs.AddHintSingleLine("No camera calibration stored for this model yet - run the [LaserCalibrator] operator with ModelName set to it.");
-            }
+
+            FormInputs.AddHintSingleLine(
+                $"{deviceCalibration.SampleCount} dots · raw {deviceCalibration.MeanErrorPx:0.#}/{deviceCalibration.MaxErrorPx:0.#} px"
+                + (deviceCalibration.CorrectedMeanErrorPx > 0 ? $" · corrected {deviceCalibration.CorrectedMeanErrorPx:0.#} px" : string.Empty)
+                + (deviceCalibration.TimestampUtc > DateTime.MinValue ? $" · {deviceCalibration.TimestampUtc:yyyy-MM-dd}" : string.Empty));
+
+            DrawRowReset("RemoveDeviceCalibration", "device calibration",
+                         () => LaserDeviceCalibrations.Remove(output.LaserModelName), null);
+        }
+        else if (!string.IsNullOrWhiteSpace(output.LaserModelName))
+        {
+            FormInputs.AddHintSingleLine("No camera calibration stored for this model yet - run the [LaserCalibrator] operator with ModelName set to it.");
         }
 
         if (!calibrated && !safety.FrameWarp)

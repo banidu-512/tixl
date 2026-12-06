@@ -229,37 +229,6 @@ public sealed partial class LaserOutputStream : IDisposable
     /// package's transport and Core's own run through the identical stream path.</summary>
     private interface IStream : ILaserTransport
     {
-        void SubmitFrame(in LaserFrame frame);
-
-        /// <summary>Takes the beam dark now, e.g. for a muted output or a frame that went
-        /// empty. The default queues one dark frame; a transport that owns a frame queue drops
-        /// the queued content instead, so a blank can never be replayed ahead of later content.</summary>
-        void SubmitBlank()
-        {
-            SubmitFrame(new LaserFrame(DarkFrame, DarkFrame.Length, true));
-        }
-
-        bool IsConnected { get; }
-        IStatusProvider.StatusLevel StatusLevel { get; }
-        string StatusMessage { get; }
-
-        /// <summary>The plug setting that needs a new connection, or null when the live stream still serves the plug.</summary>
-        string? DescribeMismatch(LaserPlug plug);
-
-        /// <summary>Applies the plug settings the running stream reads per chunk; transports without any do nothing.</summary>
-        void ApplyLiveSettings(LaserPlug plug)
-        {
-        }
-
-        /// <summary>Lets the calibration scan-rate search pace the transport directly for one capture,
-        /// overriding the plug's configured rate without touching stored settings. The driver pushes
-        /// this after the sync loop's per-frame live-settings pass, so the probe wins for that frame's
-        /// submissions; when the probe stops, the live-settings pass restores the plug's own rate by
-        /// itself. Default no-op: the transports without their own pacing (PONK/CITP/LaserCube) pace
-        /// through the pipeline's rate math instead.</summary>
-        void SetProbeRate(int pps)
-        {
-        }
     }
 
     #region Shared helpers (blanking, watchdog, dark approach)
