@@ -1043,6 +1043,8 @@ internal static partial class DebugServer
                         content.CreaseAngle = Math.Clamp(ca.Value<float>(), 0f, 180f);
                     if (request["occludeWithDepth"] is { } oc)
                         content.OccludeWithDepth = oc.Value<bool>();
+                    if (request["depthLiftCapture"] is { } dl)
+                        content.DepthLiftCapture = dl.Value<bool>();
                     if (request["occlusionResolution"] is { } or)
                         content.OcclusionResolution = Math.Clamp(or.Value<int>(), 64, 1024);
                     if (request["occlusionBias"] is { } ob)
