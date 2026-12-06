@@ -57,7 +57,12 @@
     {
       "Id": "64ce0c0d-7dc3-4976-9e16-dac58ca1b4c0"/*WatchdogSeconds*/,
       "DefaultValue": 2.0
+    },
+    {
+      "Id": "5f98a774-5500-4de9-9849-5514cb46ecba"/*ShowDebug*/,
+      "DefaultValue": false
     }
+
   ],
   "Children": [],
   "Connections": []

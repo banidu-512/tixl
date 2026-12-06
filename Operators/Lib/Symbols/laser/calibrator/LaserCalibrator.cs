@@ -59,6 +59,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Output(Guid = "ee40de10-98b6-40c5-a7d2-69017a6ee6d0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> VerifyErrorPx = new();
 
+    /// <summary>The annotated camera view for setup: background-subtracted image, the threshold
+    /// cut as a green glow, detected blobs (cyan accepted / orange rejected), the fitted map's
+    /// node predictions in magenta, and a HUD with phase and counters. Built when ShowDebug is on.</summary>
+    [Output(Guid = "3b7ce41d-92fa-4c55-8ea1-7d24b06fa3e1", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<Texture2D> DebugTexture = new();
+
     [Input(Guid = "fa5ec06f-725e-4609-a1fa-5f089d8c9491")]
     public readonly InputSlot<Texture2D> TextureIn = new();
 
@@ -105,6 +111,11 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Input(Guid = "9f38dcfd-ded9-4c8b-a1d6-abfd3ce3187f")]
     public readonly InputSlot<bool> PrintToLog = new();
 
+    /// <summary>Builds and publishes the Debug texture each processed camera frame - the visual
+    /// way to aim the camera and tune Threshold/BlobAreaRange during setup.</summary>
+    [Input(Guid = "c25a93e8-6f41-4b0e-8d27-a4519c8be6d2")]
+    public readonly InputSlot<bool> ShowDebug = new(false);
+
     public LaserCalibrator()
     {
         Frame.UpdateAction += UpdateCalibrator;
@@ -116,6 +127,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         MeanErrorPx.UpdateAction += UpdateCalibrator;
         MaxErrorPx.UpdateAction += UpdateCalibrator;
         VerifyErrorPx.UpdateAction += UpdateCalibrator;
+        DebugTexture.UpdateAction += UpdateCalibrator;
         LaserContentRegistry.Register(this);
     }
 
@@ -182,6 +194,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var capturing = Capture.GetValue(context);
         var now = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
 
+        // Cache the knob values on the eval thread: the readback callback has no EvaluationContext,
+        // and its .Value reads return the slots' initial values, never the live ones.
+        _thresholdValue = Math.Clamp((int)Threshold.GetValue(context), 0, 255);
+        var blobArea = BlobAreaRange.GetValue(context);
+        _blobAreaMin = Math.Max(1f, blobArea.X);
+        _blobAreaMax = Math.Max(_blobAreaMin + 1f, blobArea.Y);
+        _showDebug = ShowDebug.GetValue(context);
+        _printToLog = PrintToLog.GetValue(context);
+        _saveOnSuccess = SaveOnSuccess.GetValue(context);
+
         if (!capturing)
         {
             if (_session.CurrentPhase != LaserCalibrationSession.Phase.Idle)
@@ -232,6 +254,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         _textureReadAccess.Update();
         if (!_readPending && texture != null && !texture.IsDisposed)
         {
+            if (_readbacksInitiated < 3)
+            {
+                _readbacksInitiated++;
+                Log.Debug($"{nameof(LaserCalibrator)}: initiating readback #{_readbacksInitiated} ({texture.Description.Width}x{texture.Description.Height} {texture.Description.Format}, disposed={texture.IsDisposed})", this);
+            }
+
             if (_textureReadAccess.InitiateReadAndConvert(texture, OnCameraFrame))
                 _readPending = true;
         }
@@ -302,6 +330,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 for (var offset = 0; offset < totalBytesL; offset += 97)
                     sample += _stagingBytes[offset];
 
+                var showDebug = _showDebug;
+                if (_framesLogged < 3)
+                {
+                    _framesLogged++;
+                    Log.Debug($"{nameof(LaserCalibrator)}: frame readback #{_framesLogged} {desc.Width}x{desc.Height} fmt {desc.Format} showDebug={showDebug} threshold={_thresholdValue}", this);
+                }
+
                 if (sample != _lastFrameSample)
                 {
                     _lastFrameSample = sample;
@@ -309,9 +344,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 }
 
                 _session.TryProcessCameraFrame(_stagingBytes, rowPitch, desc.Width, desc.Height,
-                                               Math.Clamp((int)Threshold.Value, 0, 255),
-                                               new Vector2(Math.Max(1f, BlobAreaRange.Value.X), Math.Max(2f, BlobAreaRange.Value.Y)),
-                                               true);
+                                               _thresholdValue,
+                                               new Vector2(_blobAreaMin, _blobAreaMax),
+                                               true,
+                                               buildDebug: showDebug);
+                if (showDebug)
+                    UploadDebugTexture();
             }
             finally
             {
@@ -322,6 +360,78 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         {
             Log.Debug($"{nameof(LaserCalibrator)}: camera readback failed, keeping the last state: {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Uploads the session's annotated view to the Debug texture output. The texture is recreated
+    /// when the processed resolution changes and updated in place otherwise - the same lifecycle
+    /// as the frame uploads in CameraCalibrator. Called on the eval thread inside the readback
+    /// callback, which is where every other texture-upload op runs its immediate-context work.
+    /// </summary>
+    private void UploadDebugTexture()
+    {
+        try
+        {
+            UploadDebugTextureInner();
+        }
+        catch (Exception e)
+        {
+            // A failed upload must not kill the readback callback - the frame processing above it
+            // already succeeded. Loud once per session, quiet afterwards.
+            if (_debugUploadErrors++ == 0)
+                Log.Warning($"{nameof(LaserCalibrator)}: debug texture upload failed - {e.Message}", this);
+        }
+    }
+
+    private void UploadDebugTextureInner()
+    {
+        var mat = _session.DebugView;
+        if (mat == null || mat.Empty())
+        {
+            if (_uploadsLogged < 3)
+            {
+                _uploadsLogged++;
+                Log.Debug($"{nameof(LaserCalibrator)}: debug upload skipped - DebugView null/empty (showDebug was on)", this);
+            }
+
+            DebugTexture.Value = null;
+            return;
+        }
+
+        if (_uploadsLogged < 3)
+        {
+            _uploadsLogged++;
+            Log.Debug($"{nameof(LaserCalibrator)}: debug upload #{_uploadsLogged} {mat.Width}x{mat.Height} -> texture", this);
+        }
+
+        var needsNew = _debugTexture == null
+                       || _debugTexture.Description.Width != mat.Width
+                       || _debugTexture.Description.Height != mat.Height;
+        var dataPtr = mat.Ptr(0);
+        var rowPitch = (int)mat.Step();
+        if (needsNew)
+        {
+            _debugTexture?.Dispose();
+            _debugTexture = Texture2D.CreateTexture2D(new Texture2DDescription
+                                                          {
+                                                              Width = mat.Width,
+                                                              Height = mat.Height,
+                                                              MipLevels = 1,
+                                                              ArraySize = 1,
+                                                              Format = Format.B8G8R8A8_UNorm,
+                                                              SampleDescription = new SampleDescription(1, 0),
+                                                              Usage = ResourceUsage.Default,
+                                                              BindFlags = BindFlags.ShaderResource,
+                                                          },
+                                                      [new DataRectangle(dataPtr, rowPitch)]);
+        }
+        else
+        {
+            ResourceManager.Device.ImmediateContext.UpdateSubresource(
+                new DataBox(dataPtr, rowPitch, 0), _debugTexture);
+        }
+
+        DebugTexture.Value = _debugTexture;
     }
 
     // --------------------------------------------------------------------------------------------
@@ -372,7 +482,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _statusLevel = IStatusProvider.StatusLevel.Success;
             _statusMessage = $"Calibrated '{(calibration.ModelName.Length > 0 ? calibration.ModelName : "unnamed device")}'"
                              + $" - {calibration.SampleCount} dots, mean {calibration.MeanErrorPx:0.#} px, verify {_session.VerifyMeanErrorPx:0.#} px"
-                             + (SaveOnSuccess.Value && calibration.ModelName.Length > 0 ? " - saved to the device database." : string.Empty);
+                             + (_saveOnSuccess && calibration.ModelName.Length > 0 ? " - saved to the device database." : string.Empty);
         }
         else if (_session.CurrentPhase == LaserCalibrationSession.Phase.Failed)
         {
@@ -393,7 +503,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// moment of the plan. Without a model name the calibration stays op-local and the status says so.</summary>
     private void SaveCalibration(LaserDeviceCalibration calibration)
     {
-        if (!SaveOnSuccess.Value || string.IsNullOrWhiteSpace(calibration.ModelName))
+        if (!_saveOnSuccess || string.IsNullOrWhiteSpace(calibration.ModelName))
         {
             if (string.IsNullOrWhiteSpace(calibration.ModelName))
                 Log.Debug($"{nameof(LaserCalibrator)}: calibration succeeded but no ModelName - set one to store it in the device database.", this);
@@ -402,7 +512,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
         if (LaserDeviceCalibrations.Save(calibration))
         {
-            if (PrintToLog.Value)
+            if (_printToLog)
                 Log.Debug($"{nameof(LaserCalibrator)}: stored calibration for '{calibration.ModelName}'"
                           + $" (mean {calibration.MeanErrorPx:0.#} px, max {calibration.MaxErrorPx:0.#} px, {calibration.SampleCount} dots)", this);
         }
@@ -421,6 +531,19 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private LaserPoint[]? _blankedFrame;
     private double _lastCameraFrameSeconds;
     private long _lastFrameSample = -1;
+    private Texture2D? _debugTexture;
+    private int _debugUploadErrors;
+    private int _framesLogged;
+    private int _readbacksInitiated;
+    private int _uploadsLogged;
+    // Knob values cached on the eval thread each frame (see UpdateCapture) - the readback
+    // callback has no context and its .Value reads are stale
+    private int _thresholdValue;
+    private float _blobAreaMin = 1f;
+    private float _blobAreaMax = 4000f;
+    private bool _showDebug;
+    private bool _printToLog;
+    private bool _saveOnSuccess = true;
     private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmSignature;
     private int _lastCameraWidth;
     private int _lastCameraHeight;

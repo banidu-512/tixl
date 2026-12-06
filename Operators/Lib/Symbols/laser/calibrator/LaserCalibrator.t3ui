@@ -73,6 +73,11 @@
       "InputId": "64ce0c0d-7dc3-4976-9e16-dac58ca1b4c0"/*WatchdogSeconds*/,
       "Position": {"X": 0.0, "Y": 585.0},
       "Description": "Camera-stall watchdog: when no frame arrives for this long during a capture, the pattern blanks immediately (a dwell-heavy pattern must never sit still on the wall unnoticed) and the status says so. A short stall resumes the same step once frames return."
+    },
+    {
+      "InputId": "5f98a774-5500-4de9-9849-5514cb46ecba"/*ShowDebug*/,
+      "Position": {"X": 0.0, "Y": 630.0},
+      "Description": "Builds the Debug texture output each processed camera frame: the background-subtracted view with the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, and a HUD with phase and counters. The visual way to aim the camera and tune Threshold and Blob Area Range. Costs one image build per frame while on."
     }
   ],
   "OutputUis": [
@@ -107,6 +112,10 @@
     {
       "OutputId": "3cefe1ea-e1a6-486a-b860-bb599af2fe68"/*Status*/,
       "Description": "The status line: phase, matched counts, fit result or the problem to fix (aim, threshold, isolation)."
+    },
+    {
+      "OutputId": "079823a3-e585-43c3-9070-94716dfc86af"/*DebugTexture*/,
+      "Description": "The annotated setup view (when ShowDebug is on): background-subtracted camera image, the threshold cut as a green glow, blobs in cyan (accepted) or orange (rejected), the fitted map's node predictions in magenta, and a HUD with phase and counters. Connect it to an image viewer or the output preview to aim the camera and tune Threshold."
     }
   ]
 }

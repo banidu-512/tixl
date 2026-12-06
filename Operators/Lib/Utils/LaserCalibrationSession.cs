@@ -86,6 +86,16 @@ public sealed class LaserCalibrationSession
     private byte[]? _grayRow;
     private int[]? _labelRow;
 
+    /// <summary>The annotated setup view, rebuilt on demand per processed frame (see BuildDebugView).</summary>
+    private Mat? _debugMat;
+
+    /// <summary>The annotated setup view for the op's Debug texture output; null until a frame was
+    /// processed with the debug build requested.</summary>
+    public Mat? DebugView => _debugMat;
+
+    /// <summary>Blob positions of the most recent ACCEPTED row frame - the cyan markers on the debug view.</summary>
+    private List<Vector2>? _matchedBlobPositions;
+
     private int _stepIndex = -1;
     private double _stepStartSeconds;
     private float _nodeSpacingPx = float.MaxValue;
@@ -264,7 +274,8 @@ public sealed class LaserCalibrationSession
     /// Verify checks the fitted map's predictions. Returns false when the frame was unusable.
     /// </summary>
     public bool TryProcessCameraFrame(byte[] bgra, int rowPitch, int width, int height,
-                                      int threshold, Vector2 areaRange, bool subtractBackground)
+                                      int threshold, Vector2 areaRange, bool subtractBackground,
+                                      bool buildDebug = false)
     {
         if (width <= 0 || height <= 0 || width > 8192 || height > 8192 || bgra.Length < rowPitch * (long)height)
             return false;
@@ -342,7 +353,65 @@ public sealed class LaserCalibrationSession
                 break;
         }
 
+        if (buildDebug)
+            BuildDebugView(source, binary, threshold, width, height);
+
         return true;
+    }
+
+    /// <summary>
+    /// Builds the annotated setup view: the (background-subtracted) camera image, the detection
+    /// threshold as a green glow - so the cut is tunable by eye - the accepted blobs in cyan and
+    /// the rejected ones in orange, the fitted map's predictions in magenta once a calibration
+    /// exists, and a HUD line with the phase and counters. Reuses one Mat; the op uploads it to
+    /// its Debug texture output.
+    /// </summary>
+    private void BuildDebugView(Mat source, Mat binary, int threshold, int width, int height)
+    {
+        _debugMat ??= new Mat();
+        using var grayBgra = new Mat();
+        Cv2.CvtColor(source, grayBgra, ColorConversionCodes.GRAY2BGRA);
+        grayBgra.CopyTo(_debugMat);
+
+        // Green glow where the detection threshold bites: pixels above the cut read as green.
+        // Merge takes single-channel mats (B, G, B, A) into a fresh destination - a 4-channel
+        // input among them, or a destination aliasing an input, throws OpenCV's size/type error.
+        using var zeros = Mat.Zeros(height, width, MatType.CV_8UC1);
+        using var greenMask = new Mat();
+        Cv2.Merge([zeros, binary, zeros, binary], greenMask);
+        Cv2.Max(_debugMat, greenMask, _debugMat);
+
+        // The fitted map's node predictions - the correction quality made visible
+        if (Calibration is { IsValid: true })
+        {
+            foreach (var node in VerifyTargets)
+            {
+                var predicted = Transform(Calibration.Matrix, node);
+                Cv2.Circle(_debugMat, (int)predicted.X, (int)predicted.Y, 9, new Scalar(255, 0, 255, 255), 1, LineTypes.AntiAlias);
+            }
+        }
+
+        // The blobs this frame's detection accepted: cyan when their row matched, orange when not
+        foreach (var blob in _frameBlobs)
+        {
+            var matched = _matchedBlobPositions != null && _matchedBlobPositions.Count > 0
+                              && _matchedBlobPositions.Any(m => Vector2.Distance(m, blob) < 4f);
+            var color = matched ? new Scalar(255, 255, 0, 255) : new Scalar(0, 165, 255, 255);
+            Cv2.Circle(_debugMat, (int)blob.X, (int)blob.Y, 5, color, 1, LineTypes.AntiAlias);
+        }
+
+        var rowText = CurrentPhase == Phase.Sweep
+                          ? _stepIndex == 0 ? "anchor" : $"row {_stepIndex - 1 + 1}/{_gridSize}"
+                          : CurrentPhase.ToString().ToLowerInvariant();
+        var hud = $"{rowText}  detected {LastDetected}  matched {MatchedCount}  thr {threshold}"
+                  + (Calibration is { IsValid: true } ? $"  err {MeanErrorLabel()}" : string.Empty);
+        Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(8, 20), HersheyFonts.HersheySimplex, 0.5,
+                    new Scalar(255, 255, 255, 255), 1, LineTypes.AntiAlias);
+    }
+
+    private string MeanErrorLabel()
+    {
+        return Calibration is { IsValid: true } c ? $"{c.MeanErrorPx:0.#}px" : string.Empty;
     }
 
     private void StoreBackground(Mat gray)
@@ -478,6 +547,7 @@ public sealed class LaserCalibrationSession
             LastIssue = _stepIndex == 0
                             ? "Anchor dot not isolated in view - clear the line of sight or lower the detection threshold."
                             : $"Row shows {blobs.Count} dots instead of {_gridSize} - adjust threshold or camera.";
+            _matchedBlobPositions = null;
             return;
         }
 
@@ -508,6 +578,7 @@ public sealed class LaserCalibrationSession
 
         MatchedCount = _cameraPoints.Count;
         _rowMatched[_stepIndex] = true;
+        _matchedBlobPositions = blobs.ToList();
         LastIssue = null;
     }
 
