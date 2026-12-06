@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using OpenCvSharp;
 using T3.Core.DataTypes;
 using T3.Core.Output;
@@ -60,6 +61,10 @@ public sealed class LaserCalibrationSession
 
     private const int MaxBlobs = 512;
 
+    /// <summary>Detection runs at most this many pixels on the larger axis - a 1080p camera is
+    /// downscaled first (see <see cref="TryProcessCameraFrame"/>).</summary>
+    public const int MaxProcessDimension = 1024;
+
     private Vector2[] _grid = [];
 
     /// <summary>Extra fiducials for the verify frame: the edge midpoints, where galvo bow shows most.</summary>
@@ -78,6 +83,8 @@ public sealed class LaserCalibrationSession
     private double[]? _sumWeightX;
     private double[]? _sumWeightY;
     private double[]? _sumWeight;
+    private byte[]? _grayRow;
+    private int[]? _labelRow;
 
     private int _stepIndex = -1;
     private double _stepStartSeconds;
@@ -268,9 +275,29 @@ public sealed class LaserCalibrationSession
         LastDetected = 0;
         _frameBlobs.Clear();
 
+        // Process at a capped resolution: a 1080p camera would make every scan walk 2M pixels and
+        // the per-frame scratch land in the large-object heap at camera rate. The calibration's
+        // pixel units are internal to the fit (homography + residuals + errors all live in the
+        // processed space), so a cap costs sub-pixel accuracy only.
+        var maxDim = Math.Max(width, height);
+        var scale = maxDim > MaxProcessDimension ? MaxProcessDimension / (float)maxDim : 1f;
+        var workW = Math.Max(1, (int)MathF.Round(width * scale));
+        var workH = Math.Max(1, (int)MathF.Round(height * scale));
+
         using var bgraMat = Mat.FromPixelData(height, width, MatType.CV_8UC4, bgra, rowPitch);
         using var gray = new Mat();
-        Cv2.CvtColor(bgraMat, gray, ColorConversionCodes.BGRA2GRAY);
+        if (scale < 1f)
+        {
+            Cv2.Resize(bgraMat, gray, new OpenCvSharp.Size(workW, workH), 0, 0, InterpolationFlags.Area);
+            Cv2.CvtColor(gray, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+        else
+        {
+            Cv2.CvtColor(bgraMat, gray, ColorConversionCodes.BGRA2GRAY);
+        }
+
+        width = workW;
+        height = workH;
         var source = gray;
 
         if (subtractBackground && _backgroundGray != null
@@ -325,15 +352,38 @@ public sealed class LaserCalibrationSession
         if (_backgroundGray != null)
             return;
 
-        if (!gray.GetArray(out byte[] data))
+        var w = gray.Width;
+        var h = gray.Height;
+        if (_backgroundGray == null || _backgroundGray.Length < w * h)
+            _backgroundGray = new byte[w * h];
+
+        // Row-wise copy into the reused buffer - Mat.GetArray would allocate a fresh array
+        // (large-object-heap churn at camera rate) for every background frame
+        if (!CopyGrayRows(gray, _backgroundGray, w, h))
         {
             LastIssue = "Background frame could not be read.";
             return;
         }
 
-        _backgroundGray = data;
-        _backgroundWidth = gray.Width;
-        _backgroundHeight = gray.Height;
+        _backgroundWidth = w;
+        _backgroundHeight = h;
+    }
+
+    /// <summary>Copies a CV_8UC1 mat into <paramref name="destination"/> row by row (reused
+    /// buffers, no per-frame allocation). False when the mat's shape is unusable.</summary>
+    private static bool CopyGrayRows(Mat gray, byte[] destination, int width, int height)
+    {
+        if (gray.Width != width || gray.Height != height || destination.Length < width * (long)height)
+            return false;
+
+        var basePtr = gray.Ptr(0);
+        if (basePtr == IntPtr.Zero)
+            return false;
+
+        for (var y = 0; y < height; y++)
+            Marshal.Copy(IntPtr.Add(basePtr, y * width), destination, y * width, width);
+
+        return true;
     }
 
     /// <summary>
@@ -346,7 +396,9 @@ public sealed class LaserCalibrationSession
     private Vector2[] IntensityWeightedCentroids(Mat source, Mat labels, Mat geometric, int blobCount, int width, int height)
     {
         var centroids = new Vector2[blobCount];
-        if (!source.GetArray(out byte[] gray) || !labels.GetArray(out int[] labelIds))
+        var basePtr = source.Ptr(0);
+        var labelPtr = labels.Ptr(0);
+        if (basePtr == IntPtr.Zero || labelPtr == IntPtr.Zero || labels.Width != width || labels.Height != height)
         {
             for (var label = 1; label < blobCount; label++)
                 centroids[label] = new Vector2((float)geometric.At<double>(label, 0), (float)geometric.At<double>(label, 1));
@@ -367,16 +419,25 @@ public sealed class LaserCalibrationSession
             Array.Clear(_sumWeight, 0, blobCount);
         }
 
+        // Row-wise Marshal copies into reused buffers: GetArray would allocate a fresh gray[]
+        // and an int[] of width*height (a large-object-heap hit) on every camera frame
+        if (_grayRow == null || _grayRow.Length < width)
+            _grayRow = new byte[width];
+        if (_labelRow == null || _labelRow.Length < width)
+            _labelRow = new int[width];
+
         for (var y = 0; y < height; y++)
         {
+            Marshal.Copy(IntPtr.Add(basePtr, y * width), _grayRow, 0, width);
+            Marshal.Copy(IntPtr.Add(labelPtr, y * 4 * width), _labelRow, 0, width);
             var rowBase = y * width;
             for (var x = 0; x < width; x++)
             {
-                var weight = gray[rowBase + x];
+                var weight = _grayRow[x];
                 if (weight == 0)
                     continue;
 
-                var label = labelIds[rowBase + x];
+                var label = _labelRow[x];
                 _sumWeightX[label] += x * weight;
                 _sumWeightY[label] += y * weight;
                 _sumWeight[label] += weight;
