@@ -50,7 +50,7 @@ All three outputs draw the **same frame content** - what [LaserCamera](LaserCame
 | Field mapping | ILDA 16-bit pass-through | ÷32767 → [-1,1] | ÷32767 → [-1,1] → 0..4095 |
 | Full ILDA field maps to | full DAC field | full PONK range | full CITP range |
 | Blanked points | `I = 0` (beam off) | black points | black points |
-| Colors | 16-bit | 8-bit | RGB565 |
+| Colors | 16-bit | 8-bit | BGR565 (CITP CAEX) |
 | Point filtering | none | none | none |
 
-So shapes land at the same relative positions and dots/strokes keep their identity everywhere. The remaining differences are protocol-inherent, not content differences: color depth (16-bit vs 8-bit vs RGB565) and the fact that PONK/CITP receivers render black points as invisible connectors instead of turning the beam off. If a receiver's image is misplaced, check its aspect/orientation settings first - the operators never flip axes.
+So shapes land at the same relative positions and dots/strokes keep their identity everywhere. The remaining differences are protocol-inherent, not content differences: color depth (16-bit vs 8-bit vs BGR565) and the fact that PONK/CITP receivers render black points as invisible connectors instead of turning the beam off. If a receiver's image is misplaced, check its aspect/orientation settings first - the operators never flip axes.

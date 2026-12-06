@@ -144,9 +144,9 @@ public static class LaserTestFrame
     {
         var points = new List<LaserPoint>();
         var halfSpanY = halfHeight * 0.55f;
-        AppendHLine(points, cx, cy - halfSpanY, halfWidth * 0.55f, white: true);
-        AppendHLine(points, cx, cy + halfSpanY, halfWidth * 0.55f, white: true, rightHalf: true);
-        AppendVLine(points, cx, cy, halfHeight * 0.8f, r: 65535);
+        AppendHLine(points, cx, cy - halfSpanY, halfWidth * 0.55f, 65535, 65535, 65535);
+        AppendHLine(points, cx, cy + halfSpanY, halfWidth * 0.55f, 65535, 65535, 65535, rightHalf: true);
+        AppendVLine(points, cx, cy, halfHeight * 0.8f, 65535, 0, 0);
         return points.ToArray();
     }
 
@@ -156,14 +156,21 @@ public static class LaserTestFrame
     {
         var points = new List<LaserPoint>();
         float[] levels = [0.08f, 0.30f, 0.50f, 0.70f, 0.92f];
+        var thirdWidth = halfWidth * 0.6f;
         for (var row = 0; row < levels.Length; row++)
         {
             var y = cy - halfHeight * 0.7f + row * (halfHeight * 1.4f / (levels.Length - 1));
-            var level = (ushort)(levels[row] * 65535);
-            AppendHLine(points, cx, y, halfWidth * 0.6f, white: false, level: level);
+            var level = (int)(levels[row] * 65535);
+
+            // One pure channel per third of the width: R left, G mid, B right - each at the row's
+            // brightness level, so every channel's threshold reads independently. Before this the
+            // rows were R/G only (blue hardcoded 0) and green was pinned at max.
+            var leftX = cx - halfWidth * 0.6f;
+            AppendHLine(points, (int)(leftX + thirdWidth / 3f), y, thirdWidth / 3f, level, 0, 0);
+            AppendHLine(points, cx, y, thirdWidth / 3f, 0, level, 0);
+            AppendHLine(points, (int)(cx + halfWidth * 0.4f), y, thirdWidth / 3f, 0, 0, level);
         }
 
-        // Once per row group, one pure channel per third of the width: R left, G mid, B right.
         return points.ToArray();
     }
 
@@ -175,8 +182,8 @@ public static class LaserTestFrame
         for (var row = 0; row < 4; row++)
         {
             var y = cy - halfHeight * 0.6f + row * (halfHeight * 1.2f / 3f);
-            var level = (ushort)(65535 - row * 8191);
-            AppendHLine(points, cx, y, halfWidth * 0.6f, white: false, level: level);
+            var level = 65535 - row * 8191;
+            AppendHLine(points, cx, y, halfWidth * 0.6f, level, level, level);
         }
 
         return points.ToArray();
@@ -191,8 +198,8 @@ public static class LaserTestFrame
         for (var row = 0; row < rows; row++)
         {
             var y = cy - halfHeight * 0.7f + row * (halfHeight * 1.4f / (rows - 1));
-            var level = (ushort)(0.1f + 0.9f * row / (rows - 1) * 65535);
-            AppendHLine(points, cx, y, halfWidth * 0.6f, white: false, level: level);
+            var level = (int)(0.1f + 0.9f * row / (rows - 1) * 65535);
+            AppendHLine(points, cx, y, halfWidth * 0.6f, level, level, level);
         }
 
         return points.ToArray();
@@ -206,9 +213,10 @@ public static class LaserTestFrame
         for (var t = 1; t <= 2; t++)
         {
             var x = cx - halfWidth + t * halfWidth * 2 / 3f;
-            AppendVLine(points, (int)x, cy, halfHeight * 0.95f, r: 0, g: 16384);
+            AppendVLine(points, (int)x, cy, halfHeight * 0.95f, 0, 16384, 0);
             var y = cy - halfHeight + t * halfHeight * 2 / 3f;
-            AppendHLine(points, (int)x, (int)y, halfWidth * 0.95f, white: false, level: 16384, g: 16384);
+            // Horizontal guide centered on the field, not starting at the vertical guide's x.
+            AppendHLine(points, cx, (int)y, halfWidth * 0.95f, 0, 16384, 0);
         }
 
         return points.ToArray();
@@ -286,8 +294,8 @@ public static class LaserTestFrame
         }
 
         // Diagonals + cross
-        AppendHLine(points, cx, cy, half * 0.9f, white: true);
-        AppendVLine(points, cx, cy, half * 0.9f, r: 65535);
+        AppendHLine(points, cx, cy, half * 0.9f, 65535, 65535, 65535);
+        AppendVLine(points, cx, cy, half * 0.9f, 65535, 0, 0);
         AppendPolyline(points,
                        [(int)(cx - half * 0.9f), (int)(cy - half * 0.9f), (int)(cx + half * 0.9f), (int)(cy + half * 0.9f)],
                        r: 65535);
@@ -297,27 +305,30 @@ public static class LaserTestFrame
         return points.ToArray();
     }
 
+    /// <summary>A horizontal test line in an explicit channel colour. The old signature took a
+    /// dead `white` flag and hardcoded blue to 0, so every "white" row drew yellow and blue could
+    /// never be tested at all - the white-balance and diode-threshold patterns were unreadable.</summary>
     private static void AppendHLine(List<LaserPoint> points, int cx, float y, float halfLength,
-                                    bool white, bool rightHalf = false, int level = 65535, int g = 65535)
+                                    int r, int g, int b, bool rightHalf = false)
     {
         var startX = rightHalf ? cx : cx - halfLength;
         var endX = rightHalf ? cx + halfLength : cx + halfLength;
         const int steps = 48;
-        var r = white ? level : level;
         for (var i = 0; i <= steps; i++)
         {
             var x = startX + (endX - startX) * i / (float)steps;
-            points.Add(new LaserPoint((int)x, (int)y, r, g, 0));
+            points.Add(new LaserPoint((int)x, (int)y, r, g, b));
         }
     }
 
-    private static void AppendVLine(List<LaserPoint> points, int cx, float cy, float halfLength, int r, int g = 0)
+    private static void AppendVLine(List<LaserPoint> points, int cx, float cy, float halfLength,
+                                    int r, int g, int b)
     {
         const int steps = 48;
         for (var i = 0; i <= steps; i++)
         {
             var y = cy - halfLength + halfLength * 2 * i / (float)steps;
-            points.Add(new LaserPoint(cx, (int)y, r, g, 0));
+            points.Add(new LaserPoint(cx, (int)y, r, g, b));
         }
     }
 

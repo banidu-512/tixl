@@ -34,7 +34,7 @@ A plug is dropped from the list when its output is deleted; the list is re-annou
 
 1. **Discovery** - listens for CITP `PINF`/`PLoc` announcements on multicast `224.0.0.180:4809`. When a peer announces a TCP port, a connection is attempted (announcements from a different subnet are ignored once a local interface is selected). If discovery finds nothing, a direct connection to `127.0.0.1:51245` is tried - that is Capture's default.
 2. **Session** - over TCP the source answers `GetLaserFeedList` with all registered feeds, acknowledges `EnterShow`, and re-announces the list every few seconds. Feeds start sending only after the receiver's `LaserFeedControl` asks for them (index + fps).
-3. **Streaming** - CAEX `LaserFeedFrame` datagrams over UDP to `224.0.0.180:4809`, each tagged with its feed index: ILDA 16-bit coordinates converted to CITP 12-bit, colors to RGB565, with the feed's brightness ceiling and channel order as the final audit.
+3. **Streaming** - CAEX `LaserFeedFrame` datagrams over UDP to `224.0.0.180:4809`, each tagged with its feed index: ILDA 16-bit coordinates converted to CITP 12-bit, colors to **BGR565** (the CAEX wire format: red low 5 bits, green middle 6, blue high 5), with the feed's brightness ceiling and channel order as the final audit. A receiver that wants RGB565 instead can be compensated with **Swap color channels**.
 4. A frame larger than one datagram (~12,000 points) is truncated with a warning - reduce the point density upstream.
 
 ## Usage notes

@@ -1226,7 +1226,14 @@ public sealed class CitpLaserHub : IDisposable
                 var r = (byte)Math.Clamp((int)MathF.Round(Math.Max(swapColor ? p.B : p.R, 0) * maxBrightness) >> 8, 0, 255);
                 var g = (byte)Math.Clamp((int)MathF.Round(Math.Max(p.G, 0) * maxBrightness) >> 8, 0, 255);
                 var b = (byte)Math.Clamp((int)MathF.Round(Math.Max(swapColor ? p.R : p.B, 0) * maxBrightness) >> 8, 0, 255);
-                var color = (ushort)(((r & 0xF8) << 8) | ((g & 0xFC) << 5) | ((b & 0xF8) >> 3));
+
+                // The CITP CAEX LaserFeedFrame colour word is BGR565, not RGB565: red in the low
+                // 5 bits, green the middle 6, blue the high 5 (nannou-org/citp caex.rs: R = c &
+                // 0x001F, G = (c & 0x07E0) >> 5, B = (c & 0xF800) >> 11). Packing RGB565 made red
+                // show as blue and vice versa. Test vectors: red 0x001F, green 0x07E0, blue
+                // 0xF800, white 0xFFFF - so "Swap color channels" now means the receiver wants
+                // RGB565 instead of the CITP default.
+                var color = (ushort)(((b & 0xF8) << 8) | ((g & 0xFC) << 3) | ((r & 0xF8) >> 3));
 
                 data[offset] = (byte)x;
                 data[offset + 1] = (byte)y;

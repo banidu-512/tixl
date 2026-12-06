@@ -62,7 +62,7 @@ See `Core.Tests/PonkUdpWireFormatTests.cs`.
 
 * CITP header (20 bytes): `"CITP"` cookie (ASCII), version, message size (uint32 LE), message part/count, content-type cookie. **Cookies are read as ASCII/big-endian constants; integer fields are little-endian.**
 * CAEX content codes used (uint32 LE after the CITP header): `GetLaserFeedList` 0x00030100, `LaserFeedList` 0x00030101 (source key + feed count + UCS-2 names), `LaserFeedControl` 0x00030102 (feed index + frame rate), `LaserFeedFrame` 0x00030200 (source key, feed index, frame sequence, point count, then 5-byte points).
-* LaserFeedFrame points: X low byte, Y low byte, packed X/Y high nibbles (12-bit coordinates each), uint16 RGB565 color.
+* LaserFeedFrame points: X low byte, Y low byte, packed X/Y high nibbles (12-bit coordinates each), uint16 **BGR565** color (CITP CAEX layout: R = c & 0x001F, G = (c & 0x07E0) >> 5, B = (c & 0xF800) >> 11).
 
 See the `CitpStream` constants in `Core/Output/LaserOutputStream.cs`.
 
