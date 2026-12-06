@@ -632,27 +632,38 @@ internal static class LaserDriver
         StructuredList? list = null;
         var calibratingNow = false;
         ILaserContentSupplier? calibrationSupplier = null;
+        Instance? routedCamera = null;
         foreach (var camera in LaserContent.Cameras)
         {
             if (camera is not Instance instance || LaserContent.OutputRefOf(instance) != output.Id)
                 continue;
 
-            // The routed supplier is kept even when idle: the capture's FALLING edge reads the
-            // search's conclusion from it in the same pass where IsCalibrationCaptureActive
-            // already reads false.
-            if (camera is ILaserContentSupplier supplier)
+            if (camera is not ILaserContentSupplier supplier)
+                continue;
+
+            // First routed supplier wins the output - unless a capture is running somewhere:
+            // a calibration capture outranks idle content, so a calibrator routed alongside a
+            // camera takes the output over for the duration of its capture.
+            calibrationSupplier ??= supplier;
+            routedCamera ??= instance;
+            if (supplier.IsCalibrationCaptureActive)
             {
                 calibrationSupplier = supplier;
-                if (supplier.IsCalibrationCaptureActive)
-                    calibratingNow = true;
+                routedCamera = instance;
+                calibratingNow = true;
+                break;
             }
+        }
+
+        if (routedCamera != null)
+        {
 
             // Keyed per live instance, not per symbol child: the same op child can be instantiated
             // several times (a composition placed twice), and those are separate cameras - one must
             // never receive the other's cached pull. An on-demand preview (no pump context) always
             // pulls: the pump generation does not advance while the driver is off.
             if (pumpContext != null
-                && _cameraPulls.TryGetValue(instance, out var pulled)
+                && _cameraPulls.TryGetValue(routedCamera, out var pulled)
                 && pulled.Generation == _pumpGeneration)
             {
                 // Already evaluated in this pump - another output shares the camera.
@@ -674,11 +685,11 @@ internal static class LaserDriver
                         // video composite rendering, nobody else prepares it, and a stale context freezes
                         // time-animated content (the camera's roll animator, oscillators).
                         OutputContentResolver.PrepareContext(default);
-                        list = ((ILaserContentSupplier)instance).GetLaserPoints(OutputContentResolver.Context);
+                        list = ((ILaserContentSupplier)routedCamera).GetLaserPoints(OutputContentResolver.Context);
                     }
                     else
                     {
-                        list = ((ILaserContentSupplier)instance).GetLaserPoints(pumpContext);
+                        list = ((ILaserContentSupplier)routedCamera).GetLaserPoints(pumpContext);
                     }
                 }
                 catch (Exception e)
@@ -691,10 +702,8 @@ internal static class LaserDriver
                     LaserContentRegistry.Content = null!;
                 }
 
-                _cameraPulls[instance] = (_pumpGeneration, list);
+                _cameraPulls[routedCamera] = (_pumpGeneration, list);
             }
-
-            break;
         }
 
         LaserPoint[]? input = null;
@@ -753,6 +762,13 @@ internal static class LaserDriver
         // into the bound plugs' rate knob and the setup saves - the measured speed becomes the
         // plug's setting.
         var probeRate = calibrationSupplier?.RequestedScanRatePps ?? 0;
+        if (calibratingNow != _lastCalibratingTrace[output.Id] || probeRate != _lastProbeTrace.GetValueOrDefault(output.Id))
+        {
+            Log.Debug($"laser output '{output.Name}': capture={calibratingNow} probe={probeRate:N0} pps "
+                      + $"supplier={(calibrationSupplier != null ? calibrationSupplier.GetType().Name : "none")}");
+            _lastCalibratingTrace[output.Id] = calibratingNow;
+            _lastProbeTrace[output.Id] = probeRate;
+        }
         var scanRatePps = probeRate > 0 ? probeRate : ResolveOutputScanRate(output);
         _wasCalibratingByOutput.TryGetValue(output.Id, out var wasCalibrating);
         if (calibratingNow)
@@ -770,8 +786,21 @@ internal static class LaserDriver
             foreach (var binding in probeMachine.FindLaserBindings(output.Id))
             {
                 if (probeMachine.FindLaserPlug(binding.PlugId) is { } plug && _streams.TryGetValue(plug.Id, out var probeStream))
+                {
+                    if (!_probeRateByPlug.TryGetValue(plug.Id, out var last) || last != probeRate)
+                    {
+                        _probeRateByPlug[plug.Id] = probeRate;
+                        LogLifecycle($"scan-rate probe pacing '{plug.Name}' at {probeRate:N0} pps");
+                    }
                     probeStream.SetProbeRate(probeRate);
+                }
             }
+        }
+        else if (probeRate <= 0 && _probeRateByPlug.Count > 0)
+        {
+            // Probe over: the per-frame live-settings pass restores the plug rates by itself;
+            // this only re-arms the change detection.
+            _probeRateByPlug.Clear();
         }
 
         if (calibratingNow)
@@ -890,9 +919,17 @@ internal static class LaserDriver
         LogLifecycle($"laser output '{output.Name}': scan-rate calibrator stored {pps:N0} pps into the bound plug(s)");
     }
 
-    /// <summary>Outputs whose routed supplier was mid-capture last frame - the falling edge
+    /// <summary>Outputs whose routed supplier was mid-capture left-frame - the falling edge
     /// persists the scan-rate search's measured rate. Render-thread only, like the sessions.</summary>
     private static readonly Dictionary<Guid, bool> _wasCalibratingByOutput = new();
+
+    /// <summary>Last probe rate pushed per plug - change detection for the probe pacing log.
+    /// Render-thread only.</summary>
+    private static readonly Dictionary<Guid, int> _probeRateByPlug = new();
+
+    /// <summary>Capture/probe state-change trace (per output). Render-thread only.</summary>
+    private static readonly Dictionary<Guid, bool> _lastCalibratingTrace = new();
+    private static readonly Dictionary<Guid, int> _lastProbeTrace = new();
 
     /// <summary>A pump costlier than the capture budget skips the next editor frame, keeping the
     /// remaining pumps evenly spaced instead of stretching the interval. Below it the pump runs

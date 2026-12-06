@@ -337,7 +337,10 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _stageSeenLive = false;
             _stage = _runAllStages ? (int)CalibrationStage.ScanRate : _modeInput;
             _sequenceStageStart = now;
-            ScanRateSearch.Begin(_scanSearchState, ResolvePlugRate());
+            var baseRate = ResolvePlugRate(context);
+            Log.Debug($"{nameof(LaserCalibrator)}: scan search base rate {baseRate:N0} pps "
+                      + $"(outputRef {OutputRef.GetValue(context)}, machine {(T3.Core.Output.ActiveSetup.Machine != null ? "present" : "NULL")})", this);
+            ScanRateSearch.Begin(_scanSearchState, baseRate);
             _scanSearchDone = false;
             _scanProbePps = 0;
             _scanAttemptForSignature = 0;
@@ -478,6 +481,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             {
                 var probedRate = _scanProbePps > 0 ? _scanProbePps : _scanSearchState.BaseRate;
                 ScanRateSearch.Observe(_scanSearchState, probedRate, _session.CornerCutRatio, _session.ScanRateMeasured);
+                Log.Debug($"{nameof(LaserCalibrator)}: scan probe #{_scanSearchState.Attempt} at {probedRate:N0} pps -> "
+                          + $"cut {_session.CornerCutRatio * 100:0.#}% measured={_session.ScanRateMeasured} "
+                          + $"next={(_scanSearchState.PendingProbe?.ToString("N0") ?? "hold")} note={_scanSearchState.Note}", this);
                 _scanMeasuredThisAttempt = false;
                 if (!_scanSearchState.Done && _scanSearchState.PendingProbe is { } nextProbe)
                 {
@@ -553,8 +559,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         }
 
         var refineSuffix = _galvoRefined && _stage == (int)CalibrationStage.GalvoSweep ? " (refine pass)" : string.Empty;
-        _session.GuidancePrefix = _runAllStages && capturing
-            ? $"Stage {_sequenceIndex + 1}/4 {_sequenceStageName(_sequenceIndex)}{refineSuffix}: "
+        var probeSuffix = _stage == (int)CalibrationStage.ScanRate && capturing
+            ? $" (probe {(_scanProbePps > 0 ? _scanProbePps.ToString("N0") : "plug") } pps)"
+            : string.Empty;
+        _session.GuidancePrefix = capturing
+            ? (_runAllStages
+                  ? $"Stage {_sequenceIndex + 1}/4 {_sequenceStageName(_sequenceIndex)}{refineSuffix}{probeSuffix}: "
+                  : $"SCAN RATE{probeSuffix}: ")
             : string.Empty;
 
         // Camera readback: one request in flight, processed in the TextureReadAccess callback
@@ -612,10 +623,10 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// <summary>The base rate the scan-rate search starts from: the slowest rate configured on
     /// the plugs bound to the routed output (the same value the output's pipeline resolves), or
     /// the 30 kpps default when nothing is bound or configured.</summary>
-    private int ResolvePlugRate()
+    private int ResolvePlugRate(EvaluationContext context)
     {
         var machine = T3.Core.Output.ActiveSetup.Machine;
-        var outputId = OutputRef.Value;
+        var outputId = OutputRef.GetValue(context);
         if (machine == null || outputId == Guid.Empty)
             return 30000;
 

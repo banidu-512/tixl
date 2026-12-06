@@ -310,6 +310,9 @@ public sealed class LaserCalibrationSession
         MatchedCount = 0;
         LastIssue = null;
         TotalSteps = 1;
+        ScanRateMeasured = false;
+        CornerCutRatio = 0;
+        LastStageNote = string.Empty;
         CurrentPhase = Phase.ScanSquare;
         FrameVersion++;
     }
