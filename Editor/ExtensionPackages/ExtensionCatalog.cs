@@ -115,7 +115,7 @@ internal static class ExtensionCatalog
     /// Stages installs for the wanted extensions that are missing or outdated and removals for installed ones no
     /// longer wanted. Returns true when the changes are staged and the editor should restart.
     /// </summary>
-    public static Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames)
+    public static Task<bool> StageChangesAsync(IReadOnlyCollection<string> wantedNames, IReadOnlyCollection<string>? knownNames = null)
     {
         var extensions = State.Extensions;
         return RunOperationAsync(async () =>
@@ -142,17 +142,16 @@ internal static class ExtensionCatalog
                                      foreach (var (name, extension) in stagedNow)
                                          pending.Install[name] = extension;
 
-                                     // Removals need a loaded catalog: with the list unavailable (offline, fork
-                                     // without a published release yet) the page cannot tick anything, and
-                                     // treating every installed extension as unwanted would silently uninstall
-                                     // all of them on the next restart.
-                                     if (State.Status == LoadStatus.Loaded)
+                                     // Removals: every installed extension the caller vouched for (knownNames = the
+                                     // rows the settings page showed, installed-but-unlisted ones included) and that
+                                     // is not wanted is staged. Without a known set the old safety rule holds: with
+                                     // the list unavailable (offline, a fork without a published release yet) an
+                                     // absent name must not silently uninstall everything on the next restart.
+                                     foreach (var name in installed.Keys)
                                      {
-                                         foreach (var name in installed.Keys)
-                                         {
-                                             if (!wantedNames.Contains(name) && !pending.Remove.Contains(name))
-                                                 pending.Remove.Add(name);
-                                         }
+                                         var known = knownNames != null ? knownNames.Contains(name) : State.Status == LoadStatus.Loaded;
+                                         if (known && !wantedNames.Contains(name) && !pending.Remove.Contains(name))
+                                             pending.Remove.Add(name);
                                      }
 
                                      // Unticking an extension that is only staged cancels its installation

@@ -281,9 +281,12 @@ internal static class ExtensionsSettingsPanel
 
         var wantedInstalls = new List<string>();
         var wantedFromSource = new List<string>();
+        var knownNames = new List<string>();
         var hasInstallChanges = false;
         foreach (var row in _rows)
         {
+            knownNames.Add(row.Name);
+
             if (row.IsFromSource)
             {
                 if (row.IsWanted)
@@ -308,7 +311,7 @@ internal static class ExtensionsSettingsPanel
         }
 
         if (hasInstallChanges)
-            ExtensionCatalog.StageChangesAsync(wantedInstalls).ContinueWith(task => _restartRequested = task.Result);
+            ExtensionCatalog.StageChangesAsync(wantedInstalls, knownNames).ContinueWith(task => _restartRequested = task.Result);
         else
             _restartRequested = true;
     }
