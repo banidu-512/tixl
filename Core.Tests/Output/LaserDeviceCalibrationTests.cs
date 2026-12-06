@@ -164,7 +164,7 @@ public class LaserDeviceCalibrationTests
 
         // Row 3: every dot held for the dwell, dots 2..9 preceded by interpolated blanked travel
         var frame = LaserCalibrationPatternBuilder.BuildRowFrame(grid, 9, 3, dwell: 40, intensity: 20000);
-        Assert.Equal(9 * (1 + 12 + 40) + 3, frame.Length); // jump-blank + settle + dwell per dot; + 3 loop-hold at the first dot
+        Assert.Equal(9 * 66 + 26, frame.Length); // per dot: decay 12 + transit 2 + settle 12 + dwell 40; loop close 12+2+12
 
         var lit = 0;
         var blanked = 0;

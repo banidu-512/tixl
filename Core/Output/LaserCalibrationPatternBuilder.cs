@@ -44,6 +44,25 @@ public static class LaserCalibrationPatternBuilder
         return points;
     }
 
+    /// <summary>
+    /// The jump primitive: hold blanked at the source (the projector's blanking decays while the
+    /// beam is stationary - nothing visible), then travel while dark, then hold at the target so
+    /// the scanner fully arrives and any ring decays before the first lit sample. Every dot-to-dot
+    /// move in the calibration patterns goes through this.
+    /// </summary>
+    private static void AppendJump(List<LaserPoint> points, int fromX, int fromY, int toX, int toY,
+                                   int settlePoints = 12, int transitPoints = 2)
+    {
+        for (var i = 0; i < settlePoints; i++)
+            points.Add(LaserPoint.CreateBlanked(fromX, fromY));
+
+        for (var i = 0; i < transitPoints; i++)
+            points.Add(LaserPoint.CreateBlanked(toX, toY));
+
+        for (var i = 0; i < settlePoints; i++)
+            points.Add(LaserPoint.CreateBlanked(toX, toY));
+    }
+
     /// <summary>The fully blanked ambient frame the camera captures before the dots start - the
     /// background image the detection subtracts.</summary>
     public static LaserPoint[] BuildBackgroundFrame(Vector2 parkAt = default)
@@ -89,25 +108,26 @@ public static class LaserCalibrationPatternBuilder
         // jump between dots is ONE blanked point (minimum transit time), then the beam holds
         // stationary at the dot while it settles (12 points, ~0.4 ms at 30 kpps) before the lit
         // dwell. Never sweep the travel slowly - a slow blanked path is a visible line.
-        var points = new List<LaserPoint>(gridSize * (dwell + 14) + 3);
+        var points = new List<LaserPoint>(gridSize * (dwell + 27) + 24);
+        var previousX = 0;
+        var previousY = 0;
         for (var x = 0; x < gridSize; x++)
         {
             var gx = (int)Math.Clamp(MathF.Round(grid[row * gridSize + x].X), -MaxExtent, MaxExtent);
             var gy = (int)Math.Clamp(MathF.Round(grid[row * gridSize + x].Y), -MaxExtent, MaxExtent);
-            points.Add(LaserPoint.CreateBlanked(gx, gy));
-            const int SettlePoints = 12; // ~0.4 ms at 30 kpps: full arrival + ring decay
-            for (var settle = 0; settle < SettlePoints; settle++)
-                points.Add(LaserPoint.CreateBlanked(gx, gy));
+            AppendJump(points, previousX, previousY, gx, gy);
             for (var i = 0; i < dwell; i++)
                 points.Add(new LaserPoint(gx, gy, intensity, intensity, intensity));
+            previousX = gx;
+            previousY = gy;
         }
 
-        // Close the frame loop by holding AT the first dot: the wrap jump happens behind a
-        // blanked hold, so no travel line is drawn there either
-        var firstX = (int)Math.Clamp(MathF.Round(grid[row * gridSize].X), -MaxExtent, MaxExtent);
-        var firstY = (int)Math.Clamp(MathF.Round(grid[row * gridSize].Y), -MaxExtent, MaxExtent);
-        for (var hold = 0; hold < 3; hold++)
-            points.Add(LaserPoint.CreateBlanked(firstX, firstY));
+        // Close the frame loop properly: hold blanked at the LAST dot (the projector's emission
+        // decays while stationary), then the scanner flies dark to the first dot and holds there.
+        // Jumping immediately after the dwell drew the full-field streak the camera photographed.
+        AppendJump(points, previousX, previousY,
+                   (int)Math.Clamp(MathF.Round(grid[row * gridSize].X), -MaxExtent, MaxExtent),
+                   (int)Math.Clamp(MathF.Round(grid[row * gridSize].Y), -MaxExtent, MaxExtent));
 
         return points.ToArray();
     }
@@ -120,37 +140,37 @@ public static class LaserCalibrationPatternBuilder
         dwell = Math.Clamp(dwell, 1, MaxDwell);
         intensity = Math.Clamp(intensity, 0, 65535);
         var extra = extraPoints ?? [];
-        var points = new List<LaserPoint>((gridSize * gridSize + extra.Length) * (dwell + 14));
+        var points = new List<LaserPoint>((gridSize * gridSize + extra.Length) * (dwell + 27) + 24);
+        var previousX = 0;
+        var previousY = 0;
         for (var i = 0; i < gridSize * gridSize; i++)
         {
             var gx = (int)Math.Clamp(MathF.Round(grid[i].X), -MaxExtent, MaxExtent);
             var gy = (int)Math.Clamp(MathF.Round(grid[i].Y), -MaxExtent, MaxExtent);
-            points.Add(LaserPoint.CreateBlanked(gx, gy));
-            const int SettlePoints = 12; // ~0.4 ms at 30 kpps: full arrival + ring decay
-            for (var settle = 0; settle < SettlePoints; settle++)
-                points.Add(LaserPoint.CreateBlanked(gx, gy));
+            AppendJump(points, previousX, previousY, gx, gy);
             for (var d = 0; d < dwell; d++)
                 points.Add(new LaserPoint(gx, gy, intensity, intensity, intensity));
+            previousX = gx;
+            previousY = gy;
         }
 
         foreach (var extraPoint in extra)
         {
             var ex = (int)Math.Clamp(MathF.Round(extraPoint.X), -MaxExtent, MaxExtent);
             var ey = (int)Math.Clamp(MathF.Round(extraPoint.Y), -MaxExtent, MaxExtent);
-            points.Add(LaserPoint.CreateBlanked(ex, ey));
-            points.Add(LaserPoint.CreateBlanked(ex, ey));
+            AppendJump(points, previousX, previousY, ex, ey);
             for (var d = 0; d < dwell; d++)
                 points.Add(new LaserPoint(ex, ey, intensity, intensity, intensity));
+            previousX = ex;
+            previousY = ey;
         }
 
-        // Close the frame loop by holding AT the first dot - the wrap jump happens behind the
-        // blanked hold, so no travel line is drawn there either
+        // Close the frame loop: hold blanked at the last dot, then fly dark to the first
         if (grid.Length > 0)
         {
-            var firstX = (int)Math.Clamp(MathF.Round(grid[0].X), -MaxExtent, MaxExtent);
-            var firstY = (int)Math.Clamp(MathF.Round(grid[0].Y), -MaxExtent, MaxExtent);
-            for (var hold = 0; hold < 3; hold++)
-                points.Add(LaserPoint.CreateBlanked(firstX, firstY));
+            AppendJump(points, previousX, previousY,
+                       (int)Math.Clamp(MathF.Round(grid[0].X), -MaxExtent, MaxExtent),
+                       (int)Math.Clamp(MathF.Round(grid[0].Y), -MaxExtent, MaxExtent));
         }
 
         return points.ToArray();
@@ -207,6 +227,9 @@ public static class LaserCalibrationPatternBuilder
         if (blue) { patches.Add((-halfExtent + halfExtent / 8 + slot * (patchSize + halfExtent / 8), 0, 0, level)); slot++; }
 
         var points = new List<LaserPoint>((samplesPerSide * 4 + 6) * Math.Max(1, patches.Count));
+        var previousX = 0;
+        var previousY = 0;
+        var firstPatch = true;
         foreach (var (x0, r, g, b) in patches)
         {
             for (var corner = 0; corner < 4; corner++)
@@ -225,18 +248,29 @@ public static class LaserCalibrationPatternBuilder
                                        2 => (x0, y + patchSize),
                                        _ => (x0, y),
                                    };
-                points.Add(LaserPoint.CreateBlanked(ax, ay));
-                points.Add(LaserPoint.CreateBlanked(ax, ay));
+                if (!firstPatch || corner > 0)
+                    AppendJump(points, previousX, previousY, ax, ay);
+                else
+                    for (var i = 0; i < 12; i++)
+                        points.Add(LaserPoint.CreateBlanked(ax, ay));
+
+                firstPatch = false;
+                previousX = ax;
+                previousY = ay;
                 for (var i = 0; i < samplesPerSide; i++)
                 {
                     var t = i / (float)samplesPerSide;
-                    points.Add(new LaserPoint((int)Math.Clamp(MathF.Round(ax + (bx - ax) * t), -MaxExtent, MaxExtent),
-                                              (int)Math.Clamp(MathF.Round(ay + (by - ay) * t), -MaxExtent, MaxExtent),
-                                              r, g, b));
+                    var px = (int)Math.Clamp(MathF.Round(ax + (bx - ax) * t), -MaxExtent, MaxExtent);
+                    var py = (int)Math.Clamp(MathF.Round(ay + (by - ay) * t), -MaxExtent, MaxExtent);
+                    points.Add(new LaserPoint(px, py, r, g, b));
+                    previousX = px;
+                    previousY = py;
                 }
             }
         }
 
+        // Loop close: hold at the last point, fly dark back to the first patch corner
+        AppendJump(points, previousX, previousY, patches[0].X0, y);
         return points.ToArray();
     }
 
