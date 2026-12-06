@@ -792,6 +792,12 @@
       "SourceSlotId": "cc442161-e9ca-40ea-be3b-f87189d4e155",
       "TargetParentOrChildId": "fd0b19bc-ffcc-436f-800b-f934f82a0423",
       "TargetSlotId": "eb601c57-2025-4135-8292-223eaedaf187"
+    },
+    {
+      "SourceParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "SourceSlotId": "cc442161-e9ca-40ea-be3b-f87189d4e155",
+      "TargetParentOrChildId": "0f882c2c-b1ec-420a-ac13-a2921ea624e6",
+      "TargetSlotId": "3f6a9c21-84bd-4e17-a2c5-9d08f7b6e412"
     }
   ]
 }

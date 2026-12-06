@@ -96,7 +96,8 @@ internal sealed class Draw : Instance<Draw>, IRenderStatsProvider
                     };
                 }
                 capture.Register(captureVertices.Buffer, captureIndices?.Buffer, kind, context.ObjectToWorld,
-                                 startVertexLocation, vertexCount, CapturePointSize.GetValue(context));
+                                 startVertexLocation, vertexCount, CapturePointSize.GetValue(context),
+                                 CaptureColor.GetValue(context));
             }
         }
     }
@@ -158,5 +159,11 @@ internal sealed class Draw : Instance<Draw>, IRenderStatsProvider
     /// per-element Scale (e.g. the points op's PointSize uniform). Wired by the stock draw graphs.</summary>
     [Input(Guid = "F68FAFBC-FE56-4987-9DCB-BD3260D5C1AF")]
     public readonly InputSlot<float> CapturePointSize = new(1f);
+
+    /// <summary>The draw op's Color input at capture time, wired next to CapturePointSize inside the
+    /// stock draw graphs: at render it tints in the shader, so the capture must carry it too or the
+    /// laser camera sees untinted geometry.</summary>
+    [Input(Guid = "3F6A9C21-84BD-4E17-A2C5-9D08F7B6E412")]
+    public readonly InputSlot<System.Numerics.Vector4> CaptureColor = new(new(1f, 1f, 1f, 1f));
 
 }

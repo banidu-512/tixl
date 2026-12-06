@@ -58,7 +58,13 @@ public sealed class GeometryCapture
     public IReadOnlyList<Entry> Entries => _entries;
 
     public readonly record struct Entry(Buffer VertexBuffer, Buffer IndexBuffer, GeometryPrimitiveKind Kind, Matrix4x4 ObjectToWorld,
-                                        int FirstElement, int ElementCount, float UniformScale = 1f);
+                                        int FirstElement, int ElementCount, float UniformScale = 1f,
+                                        Vector4 TintColor = default)
+    {
+        /// <summary>The draw's color uniform at capture time. White = untinted; consumers multiply
+        /// it into the captured colors so an op's Color input behaves at capture like at render.</summary>
+        public Vector4 EffectiveTintColor => TintColor == default ? new Vector4(1f, 1f, 1f, 1f) : TintColor;
+    }
 
     public void BeginPass()
     {
@@ -80,12 +86,12 @@ public sealed class GeometryCapture
     /// <paramref name="uniformScale"/> carries a draw-time size multiplier the draw applies outside
     /// the buffer (e.g. the points op's PointSize uniform) - content the buffer alone doesn't express.</summary>
     public void Register(Buffer vertexBuffer, Buffer indexBuffer, GeometryPrimitiveKind kind, Matrix4x4 objectToWorld,
-                         int firstElement = 0, int elementCount = -1, float uniformScale = 1f)
+                         int firstElement = 0, int elementCount = -1, float uniformScale = 1f, Vector4 tintColor = default)
     {
         if (!IsActive || vertexBuffer == null || _entries.Count >= MaxEntries)
             return;
 
-        var entry = new Entry(vertexBuffer, indexBuffer, kind, objectToWorld, firstElement, elementCount, uniformScale);
+        var entry = new Entry(vertexBuffer, indexBuffer, kind, objectToWorld, firstElement, elementCount, uniformScale, tintColor);
         if (!_seen.Add(entry))
             return;
 

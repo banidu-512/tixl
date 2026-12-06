@@ -564,7 +564,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         public int EdgeIndexCount;
         public Vector3[] EdgeNormals = []; // per edge: the two adjacent face normals (NaN where unknown)
         public float UniformScale;        // draw-time size multiplier the draw applies outside the buffer
-
+        public Vector4 TintColor = new(1f, 1f, 1f, 1f); // the draw's Color input at capture time
     }
 
     /// <summary>The sources of one capture pass. Pooled by the owning camera: a pass allocates nothing
@@ -718,6 +718,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         source.Points = points;
         source.PointCount = pointCount;
         source.UniformScale = entry.UniformScale;
+        source.TintColor = entry.EffectiveTintColor;
     }
 
     private void ReadMeshSource(CapturedScene scene, GeometryCapture.Entry entry, int entryIndex, int stride, int sizeInBytes)
@@ -747,6 +748,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
         source.ObjectToWorld = entry.ObjectToWorld;
         source.Vertices = vertices;
         source.VertexCount = readVertices;
+        source.TintColor = entry.EffectiveTintColor;
         if (CollectMeshEdges(faces, readFaces, vertices, readVertices, source))
             Log.Debug($"LaserCamera: wireframe capped at {MaxEdges} edges", this);
     }
@@ -778,14 +780,14 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             {
                 case GeometryPrimitiveKind.Lines:
                     count = AppendLineSegments(source.Points, source.PointCount, objectToClip, maxEdgeStep, cap, count,
-                                               source.UniformScale, out var segments);
+                                               source.UniformScale, source.TintColor, out var segments);
                     stats.Segments += segments;
                     stats.Sources++;
                     break;
 
                 case GeometryPrimitiveKind.PointCloud:
                     count = AppendDots(source.Points, source.PointCount, objectToClip, dotDwell, cap, count,
-                                       source.UniformScale, out var dots);
+                                       source.UniformScale, source.TintColor, out var dots);
                     stats.Dots += dots;
                     stats.Sources++;
                     break;
@@ -799,7 +801,8 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                         objectCameraPosition = Vector3.Transform(cameraWorldPosition, worldToObject);
 
                     count = AppendMeshWireframe(source.Vertices, source.EdgeIndices, source.EdgeIndexCount, source.EdgeNormals,
-                                                objectToClip, objectCameraPosition, cull, cullMode, creaseCosine, maxEdgeStep, cap, count, out var edges);
+                                                objectToClip, objectCameraPosition, cull, cullMode, creaseCosine, maxEdgeStep, cap, count,
+                                                source.TintColor, out var edges);
                     stats.Edges += edges;
                     stats.Sources++;
                     break;
@@ -876,7 +879,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// points draw as small circles for brightness, unsized points as dwell dots.
     /// </summary>
     private int AppendDots(Point[] points, int pointCount, Matrix4x4 objectToClip, int dotDwell, int cap, int count,
-                           float uniformScale, out int dotsEmitted)
+                           float uniformScale, System.Numerics.Vector4 tintColor, out int dotsEmitted)
     {
         dotsEmitted = 0;
         pointCount = Math.Min(pointCount, points.Length);
@@ -908,8 +911,9 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                 haveLast = true;
             }
 
-            // An authored dot color wins; a neutral dot lifts the shaded render's color.
-            ResolvePointColor(p.Color, x, y, out var r, out var g, out var b);
+            // An authored dot color wins; a neutral dot lifts the shaded render's color. The
+            // draw op's Color input tints first - it multiplies at render too.
+            ResolvePointColor(p.Color, tintColor, x, y, out var r, out var g, out var b);
             if (isCircle)
             {
                 // closed circle of lit samples instead of a dwell run
@@ -948,7 +952,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// single strokes.
     /// </summary>
     private int AppendLineSegments(Point[] points, int pointCount, Matrix4x4 objectToClip, float maxEdgeStep, int cap, int count,
-                                   float uniformScale, out int segmentsEmitted)
+                                   float uniformScale, System.Numerics.Vector4 tintColor, out int segmentsEmitted)
     {
         segmentsEmitted = 0;
         pointCount = Math.Min(pointCount, points.Length);
@@ -983,9 +987,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             var isRectangle = half >= 1f;
 
             // Per-endpoint precedence: an authored chromatic point color wins; neutral endpoints
-            // lift the shaded render's color at their own positions (gradients survive).
-            ResolvePointColor(a.Color, ax, ay, out var r, out var g, out var bl);
-            ResolvePointColor(b.Color, bx, by, out var r2, out var g2, out var b2);
+            // lift the shaded render's color at their own positions (gradients survive). The draw
+            // op's Color input tints first - it multiplies at render too.
+            ResolvePointColor(a.Color, tintColor, ax, ay, out var r, out var g, out var bl);
+            ResolvePointColor(b.Color, tintColor, bx, by, out var r2, out var g2, out var b2);
 
             if (isRectangle)
             {
@@ -1084,7 +1089,7 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// </summary>
     private int AppendMeshWireframe(PbrVertex[] vertices, int[] edgeIndices, int edgeIndexCount, Vector3[] edgeNormals, Matrix4x4 objectToClip,
                                     Vector3 cameraPositionObject, bool cull, int cullMode, float creaseCosine, float maxEdgeStep, int cap, int count,
-                                    out int edgesEmitted)
+                                    System.Numerics.Vector4 tintColor, out int edgesEmitted)
     {
         edgesEmitted = 0;
         if (edgeIndices == null || vertices == null)
@@ -1149,8 +1154,8 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             _scratch[count++] = LaserPoint.CreateBlanked((int)MathF.Round(x0), (int)MathF.Round(y0));
 
             // An authored edge color wins; neutral vertex colors lift the shaded render's color
-            // at the edge midpoint.
-            ResolvePointColor(vertices[i0].ColorRgb, x0 + dx * 0.5f, y0 + dy * 0.5f,
+            // at the edge midpoint. The draw op's Color input tints first - it multiplies at render.
+            ResolvePointColor(vertices[i0].ColorRgb, tintColor, x0 + dx * 0.5f, y0 + dy * 0.5f,
                               out var r, out var g, out var bl);
 
             for (var s = 0; s <= steps; s++)
@@ -2278,17 +2283,20 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     /// vertex/point color was authored on purpose (magenta strokes, tinted particles). Neutral
     /// (white/gray) geometry is the "no color set" case and takes the shaded render's color at the
     /// field position when Use render color has a sample; a dark sample (content against the black
-    /// backdrop) keeps the geometry color.</summary>
-    private void ResolvePointColor(System.Numerics.Vector3 geometryColor, float fieldX, float fieldY,
-                                   out int r, out int g, out int b)
+    /// backdrop) keeps the geometry color. <paramref name="tintColor"/> is the draw op's Color input
+    /// - the render multiplies it into every fragment, so the capture tints before the test: a red
+    /// tint on white geometry is a chromatic, authored color.</summary>
+    private void ResolvePointColor(System.Numerics.Vector3 geometryColor, System.Numerics.Vector4 tintColor,
+                                   float fieldX, float fieldY, out int r, out int g, out int b)
     {
-        ResolvePointColor(new System.Numerics.Vector4(geometryColor, 1f), fieldX, fieldY, out r, out g, out b);
+        ResolvePointColor(new System.Numerics.Vector4(geometryColor, 1f), tintColor, fieldX, fieldY, out r, out g, out b);
     }
 
-    private void ResolvePointColor(System.Numerics.Vector4 geometryColor, float fieldX, float fieldY,
-                                   out int r, out int g, out int b)
+    private void ResolvePointColor(System.Numerics.Vector4 geometryColor, System.Numerics.Vector4 tintColor,
+                                   float fieldX, float fieldY, out int r, out int g, out int b)
     {
-        ToColor(geometryColor.X, geometryColor.Y, geometryColor.Z, geometryColor.W, out r, out g, out b);
+        ToColor(geometryColor.X * tintColor.X, geometryColor.Y * tintColor.Y,
+                geometryColor.Z * tintColor.Z, geometryColor.W * tintColor.W, out r, out g, out b);
         var max = MathF.Max(r, MathF.Max(g, b));
         var min = MathF.Min(r, MathF.Min(g, b));
         if (max - min >= ColorAuthoredSaturation)
