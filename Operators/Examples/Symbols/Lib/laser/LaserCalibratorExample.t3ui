@@ -6,7 +6,7 @@
   "SymbolChildUis": [],
   "OutputUis": [
     {
-      "OutputId": "7c8d9e0f-2a3b-4c5d-8e6f-9a0b1c2d3e4f"/*LaserFrame*/,
+      "OutputId": "4dd41b09-4f73-4e00-8a3f-9a771dc806ff"/*LaserFrame*/,
       "Description": "The calibrator's pattern frame while a capture runs; empty otherwise."
     }
   ]

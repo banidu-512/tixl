@@ -32,77 +32,77 @@ namespace Lib.laser.calibrator;
 [ExportDependencies("OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib")]
 internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContentSupplier, IStatusProvider
 {
-    [Output(Guid = "a1b2c3d4-1111-4aaa-9111-111111111111", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "6b48fafa-44d7-4abb-980e-4cc67c5bffdc", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<StructuredList> Frame = new();
 
-    [Output(Guid = "a1b2c3d4-2222-4aaa-9111-222222222222")]
+    [Output(Guid = "9715eb45-69be-4702-bfe8-5f450b64151a")]
     public readonly Slot<LaserDeviceCalibration?> Calibration = new();
 
-    [Output(Guid = "a1b2c3d4-3333-4aaa-9111-333333333333", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "3cefe1ea-e1a6-486a-b860-bb599af2fe68", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<string> Status = new();
 
-    [Output(Guid = "a1b2c3d4-4444-4aaa-9111-444444444444", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "ba3eb4d9-d82f-497f-82da-a16901ab5cb0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> Progress = new();
 
-    [Output(Guid = "a1b2c3d4-5555-4aaa-9111-555555555555", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "af26f62a-ac26-485e-8019-0f91c95b669a", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> Detected = new();
 
-    [Output(Guid = "a1b2c3d4-6666-4aaa-9111-666666666666", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "deb19ad2-5c85-4db2-a3a1-ec71b580573e", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> Matched = new();
 
-    [Output(Guid = "a1b2c3d4-7777-4aaa-9111-777777777777", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "28fd5ebd-6908-4bd4-b072-baf138992e9b", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> MeanErrorPx = new();
 
-    [Output(Guid = "a1b2c3d4-8888-4aaa-9111-888888888888", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "469c18e9-947f-47b8-9f56-3c545bfa7c95", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> MaxErrorPx = new();
 
-    [Output(Guid = "a1b2c3d4-9999-4aaa-9111-999999999999", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    [Output(Guid = "ee40de10-98b6-40c5-a7d2-69017a6ee6d0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> VerifyErrorPx = new();
 
-    [Input(Guid = "b1b2c3d4-1111-4bbb-9111-111111111111")]
+    [Input(Guid = "fa5ec06f-725e-4609-a1fa-5f089d8c9491")]
     public readonly InputSlot<Texture2D> TextureIn = new();
 
-    [Input(Guid = "b1b2c3d4-2222-4bbb-9111-222222222222")]
+    [Input(Guid = "13f2c216-ea42-4c87-bcb5-5a27d8289d88")]
     public readonly InputSlot<Guid> OutputRef = new();
 
-    [Input(Guid = "b1b2c3d4-3333-4bbb-9111-333333333333")]
+    [Input(Guid = "05870a65-424d-422c-8ded-794caad8c17c")]
     public readonly InputSlot<string> ModelName = new(string.Empty);
 
-    [Input(Guid = "b1b2c3d4-4444-4bbb-9111-444444444444")]
+    [Input(Guid = "55bb77a7-5117-414a-9236-221e1bb53f03")]
     public readonly InputSlot<bool> Capture = new();
 
-    [Input(Guid = "b1b2c3d4-5555-4bbb-9111-555555555555")]
+    [Input(Guid = "200686fa-6a85-4b7d-b420-b6797f604176")]
     public readonly InputSlot<int> GridSize = new(7);
 
     /// <summary>Step time; at the 30 fps point pacing this is also the dwell points per dot
     /// (1 s = 30 points, the middle of the plan's 20-50 dwell band).</summary>
-    [Input(Guid = "b1b2c3d4-6666-4bbb-9111-666666666666")]
+    [Input(Guid = "54447f27-6ee6-49b8-9a08-66731205f785")]
     public readonly InputSlot<float> DwellSeconds = new(1f);
 
-    [Input(Guid = "b1b2c3d4-7777-4bbb-9111-777777777777")]
+    [Input(Guid = "ef6e355f-40bb-4557-85cd-97bc75b6ab66")]
     public readonly InputSlot<int> PatternIntensity = new(20000);
 
     /// <summary>The camera-stall watchdog: with no frame for this many seconds the pattern blanks
     /// immediately - a dwell-heavy pattern must never sit still on the wall unnoticed.</summary>
-    [Input(Guid = "b1b2c3d4-e5e5-4bbb-9111-e5e5e5e5e5e5")]
+    [Input(Guid = "64ce0c0d-7dc3-4976-9e16-dac58ca1b4c0")]
     public readonly InputSlot<float> WatchdogSeconds = new(2f);
 
-    [Input(Guid = "b1b2c3d4-8888-4bbb-9111-888888888888")]
+    [Input(Guid = "ea693ed0-a76c-4408-8438-dcf370896609")]
     public readonly InputSlot<int> PatternExtent = new(30000);
 
-    [Input(Guid = "b1b2c3d4-9999-4bbb-9111-999999999999")]
+    [Input(Guid = "e3663dae-82c2-4ef5-a92c-4f0ff013260a")]
     public readonly InputSlot<int> Threshold = new(40);
 
-    [Input(Guid = "b1b2c3d4-a1a1-4bbb-9111-a1a1a1a1a1a1")]
+    [Input(Guid = "12057a1c-1aae-4726-8b06-a7b48f735789")]
     public readonly InputSlot<Vector2> BlobAreaRange = new(new Vector2(4f, 4000f));
 
-    [Input(Guid = "b1b2c3d4-b2b2-4bbb-9111-b2b2b2b2b2b2")]
+    [Input(Guid = "f9bbac19-ea0d-4ddb-973e-1fe846814cda")]
     public readonly InputSlot<bool> SaveOnSuccess = new(true);
 
-    [Input(Guid = "b1b2c3d4-c3c3-4bbb-9111-c3c3c3c3c3c3")]
+    [Input(Guid = "fdfd12b3-a065-40e6-8d59-b3e692fa3df7")]
     public readonly InputSlot<bool> Update = new(true);
 
-    [Input(Guid = "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4")]
+    [Input(Guid = "9f38dcfd-ded9-4c8b-a1d6-abfd3ce3187f")]
     public readonly InputSlot<bool> PrintToLog = new();
 
     public LaserCalibrator()
@@ -139,7 +139,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     }
 
     /// <summary>The OutputRef input's id as declared in this symbol's definition (.t3).</summary>
-    private static readonly Guid RoutingInputId = new("B1B2C3D4-2222-4BBB-9111-222222222222");
+    private static readonly Guid RoutingInputId = new("13f2c216-ea42-4c87-bcb5-5a27d8289d88");
 
     IStatusProvider.StatusLevel IStatusProvider.GetStatusLevel()
     {

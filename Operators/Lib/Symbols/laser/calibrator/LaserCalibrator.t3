@@ -3,59 +3,59 @@
   "Id": "8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44"/*LaserCalibrator*/,
   "Inputs": [
     {
-      "Id": "b1b2c3d4-1111-4bbb-9111-111111111111"/*TextureIn*/,
+      "Id": "fa5ec06f-725e-4609-a1fa-5f089d8c9491"/*TextureIn*/,
       "DefaultValue": null
     },
     {
-      "Id": "b1b2c3d4-2222-4bbb-9111-222222222222"/*OutputRef*/,
-      "DefaultValue": "00000000-0000-0000-0000-000000000000"
+      "Id": "13f2c216-ea42-4c87-bcb5-5a27d8289d88"/*OutputRef*/,
+      "DefaultValue": "c86706a2-898d-4bae-8b3f-663332a904cc"
     },
     {
-      "Id": "b1b2c3d4-3333-4bbb-9111-333333333333"/*ModelName*/,
+      "Id": "05870a65-424d-422c-8ded-794caad8c17c"/*ModelName*/,
       "DefaultValue": ""
     },
     {
-      "Id": "b1b2c3d4-4444-4bbb-9111-444444444444"/*Capture*/,
+      "Id": "55bb77a7-5117-414a-9236-221e1bb53f03"/*Capture*/,
       "DefaultValue": false
     },
     {
-      "Id": "b1b2c3d4-5555-4bbb-9111-555555555555"/*GridSize*/,
+      "Id": "200686fa-6a85-4b7d-b420-b6797f604176"/*GridSize*/,
       "DefaultValue": 7
     },
     {
-      "Id": "b1b2c3d4-6666-4bbb-9111-666666666666"/*DwellSeconds*/,
+      "Id": "54447f27-6ee6-49b8-9a08-66731205f785"/*DwellSeconds*/,
       "DefaultValue": 1.0
     },
     {
-      "Id": "b1b2c3d4-7777-4bbb-9111-777777777777"/*PatternIntensity*/,
+      "Id": "ef6e355f-40bb-4557-85cd-97bc75b6ab66"/*PatternIntensity*/,
       "DefaultValue": 20000
     },
     {
-      "Id": "b1b2c3d4-8888-4bbb-9111-888888888888"/*PatternExtent*/,
+      "Id": "ea693ed0-a76c-4408-8438-dcf370896609"/*PatternExtent*/,
       "DefaultValue": 30000
     },
     {
-      "Id": "b1b2c3d4-9999-4bbb-9111-999999999999"/*Threshold*/,
+      "Id": "e3663dae-82c2-4ef5-a92c-4f0ff013260a"/*Threshold*/,
       "DefaultValue": 40
     },
     {
-      "Id": "b1b2c3d4-a1a1-4bbb-9111-a1a1a1a1a1a1"/*BlobAreaRange*/,
+      "Id": "12057a1c-1aae-4726-8b06-a7b48f735789"/*BlobAreaRange*/,
       "DefaultValue": {"X": 4.0, "Y": 4000.0}
     },
     {
-      "Id": "b1b2c3d4-b2b2-4bbb-9111-b2b2b2b2b2b2"/*SaveOnSuccess*/,
+      "Id": "f9bbac19-ea0d-4ddb-973e-1fe846814cda"/*SaveOnSuccess*/,
       "DefaultValue": true
     },
     {
-      "Id": "b1b2c3d4-c3c3-4bbb-9111-c3c3c3c3c3c3"/*Update*/,
+      "Id": "fdfd12b3-a065-40e6-8d59-b3e692fa3df7"/*Update*/,
       "DefaultValue": true
     },
     {
-      "Id": "b1b2c3d4-d4d4-4bbb-9111-d4d4d4d4d4d4"/*PrintToLog*/,
+      "Id": "9f38dcfd-ded9-4c8b-a1d6-abfd3ce3187f"/*PrintToLog*/,
       "DefaultValue": false
     },
     {
-      "Id": "b1b2c3d4-e5e5-4bbb-9111-e5e5e5e5e5e5"/*WatchdogSeconds*/,
+      "Id": "64ce0c0d-7dc3-4976-9e16-dac58ca1b4c0"/*WatchdogSeconds*/,
       "DefaultValue": 2.0
     }
   ],
