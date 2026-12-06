@@ -1155,6 +1155,23 @@ public sealed class LaserVectorizeSession
         return iy * _workW + ix;
     }
 
+    /// <summary>Color sample at an ILDA field coordinate - the inverse of <see cref="MapPixel"/>.
+    /// False when no frame has been copied yet (callers then keep their own colors).</summary>
+    public bool TrySampleColorAtField(float fieldX, float fieldY, out uint packed)
+    {
+        packed = 0xFFFFFFu;
+        if (_workW <= 0 || _workH <= 0 || _color.Length != _workW * _workH)
+            return false;
+
+        var scale = 2f * LaserSafetyTransforms.FieldMax / MathF.Max(_workW, _workH);
+        var cx = fieldX / scale + (_workW - 1) * 0.5f;
+        var cy = (_workH - 1) * 0.5f - fieldY / scale;
+        var ix = Math.Clamp((int)MathF.Round(cx), 0, _workW - 1);
+        var iy = Math.Clamp((int)MathF.Round(cy), 0, _workH - 1);
+        packed = _color[iy * _workW + ix];
+        return true;
+    }
+
     // --------------------------------------------------------------------------------------------
     // Canny: Gaussian blur → Sobel → non-max suppression → hysteresis. The edge map lands in
     // _binary; _mag doubles as the blur temp (blur finishes before Sobel writes it).

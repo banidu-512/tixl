@@ -270,6 +270,17 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             // ConvertAndPublish to append under the transport budget.
             if (_lastVectorizeMode != 0)
                 RunVectorizeStage(context);
+            else if (content.VectorizeUseColor)
+            {
+                // Wireframe color lift: the shaded render is sampled per edge/dot/line so material
+                // colors reach the laser frame - the vertex capture alone only carries vertex colors,
+                // which are white for standard shaded content.
+                TryUpdateWireframeColorSamples(context);
+            }
+            else
+            {
+                _wireframeColorSamplesValid = false;
+            }
         }
 
         // A repeat evaluation (the view's render re-running the op) must leave the published
@@ -897,7 +908,12 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
                 haveLast = true;
             }
 
-            ToColor(p.Color.X, p.Color.Y, p.Color.Z, 1f, out var r, out var g, out var b);
+            // Material color from the shaded render at the dot position; a dark sample keeps the
+            // point's own color.
+            if (!TrySampleSceneColor(x, y, out var r, out var g, out var b))
+            {
+                ToColor(p.Color.X, p.Color.Y, p.Color.Z, 1f, out r, out g, out b);
+            }
             if (isCircle)
             {
                 // closed circle of lit samples instead of a dwell run
@@ -970,8 +986,20 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
             var half = Math.Clamp(FiniteOrZero((a.Scale.X + b.Scale.X) * 0.5f) * uniformScale * LineHalfWidthBase, 0f, LineHalfWidthMax);
             var isRectangle = half >= 1f;
 
-            ToColor(a.Color.X, a.Color.Y, a.Color.Z, 1f, out var r, out var g, out var bl);
-            ToColor(b.Color.X, b.Color.Y, b.Color.Z, 1f, out var r2, out var g2, out var b2);
+            // Material color from the shaded render at the segment midpoint; a dark sample keeps
+            // the line's own point colors.
+            int r2, g2, b2;
+            if (TrySampleSceneColor((ax + bx) * 0.5f, (ay + by) * 0.5f, out var r, out var g, out var bl))
+            {
+                r2 = r;
+                g2 = g;
+                b2 = bl;
+            }
+            else
+            {
+                ToColor(a.Color.X, a.Color.Y, a.Color.Z, 1f, out r, out g, out bl);
+                ToColor(b.Color.X, b.Color.Y, b.Color.Z, 1f, out r2, out g2, out b2);
+            }
 
             if (isRectangle)
             {
@@ -1134,8 +1162,14 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
 
             _scratch[count++] = LaserPoint.CreateBlanked((int)MathF.Round(x0), (int)MathF.Round(y0));
 
-            var c = vertices[i0].ColorRgb;
-            ToColor(c.X, c.Y, c.Z, 1f, out var r, out var g, out var bl);
+            // Material color from the shaded render at the edge midpoint; a dark sample (edge
+            // against the black backdrop) keeps the mesh's own vertex color.
+            if (!TrySampleSceneColor(x0 + dx * 0.5f, y0 + dy * 0.5f, out var r, out var g, out var bl))
+            {
+                var c = vertices[i0].ColorRgb;
+                ToColor(c.X, c.Y, c.Z, 1f, out r, out g, out bl);
+            }
+
             for (var s = 0; s <= steps; s++)
             {
                 var t = s / (float)steps;
@@ -1352,6 +1386,10 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     private const float LineHalfWidthBase = 40f;
     private const float LineHalfWidthMax = 600f;
     private const int CircleSegments = 12;
+
+    /// <summary>A color-lift sample must be at least this bright (0..255) to count as content -
+    /// below it the edge/dot keeps its own vertex color instead of sampling the dark backdrop.</summary>
+    private const int ColorSampleFloor = 16;
 
     private StructuredList Finish(int count)
     {
@@ -2215,6 +2253,57 @@ internal sealed class LaserCamera : Instance<LaserCamera>, ICamera, ICameraPrope
     #region vectorize capture
 
     /// <summary>
+    /// Wireframe color lift: renders the shaded scene offscreen with the camera's lens (the same
+    /// pass the vectorize stage uses) and loads its color grid into the session, so the geometry
+    /// appenders can sample material colors per edge/dot/line. The vertex capture alone only
+    /// carries vertex colors, which are white for standard shaded content. Runs once per pump in
+    /// the wireframe modes when Use render color is on; costs one offscreen render + readback.
+    /// </summary>
+    private void TryUpdateWireframeColorSamples(EvaluationContext context)
+    {
+        var resolution = LaserContentRegistry.Content.VectorizeResolution.Clamp(64, 1024);
+        if (!TryEnsureVectorizeTargets(resolution))
+        {
+            _wireframeColorSamplesValid = false;
+            return;
+        }
+
+        RunSceneRenderPass(context, _vectorizeRtv, _vectorizeDsv, _vectorizeRtvs, resolution, resolution, LaserClearColor);
+        if (!_vectorizeColorStaging.TryReadBytes(_vectorizeColor!, resolution, resolution, _vectorizeColorScratch))
+        {
+            _wireframeColorSamplesValid = false;
+            return;
+        }
+
+        var width = _vectorizeColor!.Description.Width;
+        var height = _vectorizeColor.Description.Height;
+        if (!_vectorizeSession.BeginCopy(width, height, resolution))
+        {
+            _wireframeColorSamplesValid = false;
+            return;
+        }
+
+        _vectorizeSession.CopyFrame(_vectorizeColorScratch, width * 4, width, height, LaserVectorizeSession.FmtRgba8);
+        _wireframeColorSamplesValid = true;
+    }
+
+    /// <summary>Material color lifted from the shaded render at a field position. False when no
+    /// sample grid is current or the sample is too dark to be content (against a black background,
+    /// say) - callers then keep the geometry's own vertex color.</summary>
+    private bool TrySampleSceneColor(float fieldX, float fieldY, out int r, out int g, out int b)
+    {
+        r = g = b = 255;
+        if (!_wireframeColorSamplesValid
+            || !_vectorizeSession.TrySampleColorAtField(fieldX, fieldY, out var packed))
+            return false;
+
+        r = (int)(packed >> 16 & 0xFF);
+        g = (int)(packed >> 8 & 0xFF);
+        b = (int)(packed & 0xFF);
+        return MathF.Max(r, MathF.Max(g, b)) >= ColorSampleFloor;
+    }
+
+    /// <summary>
     /// The vectorize stage: renders the scene offscreen with the camera's lens (the same
     /// rasterize-don't-register pass the depth lift uses), reads the color back through a staged
     /// ring buffer (one pump behind the render, which laser output tolerates), and runs the
@@ -2658,6 +2747,10 @@ private readonly int[] _copyOffsetElements = new int[2];
     private LaserPoint[]? _vectorizeBuffer;
     private int _vectorizeCount;
     private int _lastVectorizeMode;
+
+    /// <summary>True while <see cref="TryUpdateWireframeColorSamples"/> holds a current color grid
+    /// for the geometry appenders to lift material colors from.</summary>
+    private bool _wireframeColorSamplesValid;
 
     /** The vectorize stage's last readback outcome, for the PrintToLog diagnostics. */
     private bool _lastVectorizeReadFailed;
