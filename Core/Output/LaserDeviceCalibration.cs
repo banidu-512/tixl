@@ -321,6 +321,10 @@ public static class LaserDeviceCalibrations
 
         lock (_lock)
         {
+            // Load first: without this, the first save in a fresh editor process would write a
+            // file containing only the new entry - silently wiping every other model's stored
+            // calibration (Remove/TryGet/All load; Save is the one writer that forgot).
+            EnsureLoaded();
             _byModel[calibration.ModelName.Trim()] = calibration;
             WriteFile();
         }
@@ -388,8 +392,17 @@ public static class LaserDeviceCalibrations
 
     private static void WriteFile()
     {
+        // Serialize to a string and write through the temp-file+rename helper: a crash mid-save
+        // must leave the previous database file whole, not a truncated file that fails to load
+        // (and would then be rewritten from an empty map on the next save).
         var list = new List<LaserDeviceCalibration>(_byModel.Values);
-        JsonUtils.TrySaveJson(list, FilePath);
+        var serializer = JsonSerializer.Create();
+        serializer.Formatting = Formatting.Indented;
+        var text = new System.Text.StringBuilder();
+        using (var stringWriter = new System.IO.StringWriter(text))
+            serializer.Serialize(stringWriter, list);
+
+        SetupFiles.WriteFileAtomically(FilePath, text.ToString());
     }
 
     private static readonly object _lock = new();

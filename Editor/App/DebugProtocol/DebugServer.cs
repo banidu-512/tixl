@@ -949,23 +949,30 @@ internal static partial class DebugServer
                                             // The device-calibration database is keyed by the model
                                             // name: setting it here binds the output to the stored
                                             // calibration the calibrator measured for that model.
-                                            if (request["modelName"] is { } mn)
-                                                output.LaserModelName = mn.Value<string>().Trim();
-                                            var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
-                                            if (request["apply"] is { } ap)
-                                                safety.ApplyDeviceCalibration = ap.Value<bool>();
-                                            if (request["colorShiftR"] is { } csr)
-                                                safety.ColorShiftR = Math.Clamp(csr.Value<int>(), -200, 200);
-                                            if (request["colorShiftG"] is { } csg)
-                                                safety.ColorShiftG = Math.Clamp(csg.Value<int>(), -200, 200);
-                                            if (request["colorShiftB"] is { } csb)
-                                                safety.ColorShiftB = Math.Clamp(csb.Value<int>(), -200, 200);
-                                            if (request["colorGainR"] is { } cgr)
-                                                safety.ColorGainR = Math.Clamp(cgr.Value<float>(), 0f, 2f);
-                                            if (request["colorGainG"] is { } cgg)
-                                                safety.ColorGainG = Math.Clamp(cgg.Value<float>(), 0f, 2f);
-                                            if (request["colorGainB"] is { } cgb)
-                                                safety.ColorGainB = Math.Clamp(cgb.Value<float>(), 0f, 2f);
+                                            // Under the driver's settings-mutation lock: the render
+                                            // thread snapshot/restore window would otherwise clobber
+                                            // these writes mid-capture and this command's SaveActive
+                                            // would persist the reverted values.
+                                            lock (T3.Editor.Gui.Windows.OutputSetup.LaserDriver.LaserSettingsMutationLock)
+                                            {
+                                                if (request["modelName"] is { } mn)
+                                                    output.LaserModelName = mn.Value<string>().Trim();
+                                                var safety = (output.LaserProcessing ??= new LaserProcessingSettings()).Safety;
+                                                if (request["apply"] is { } ap)
+                                                    safety.ApplyDeviceCalibration = ap.Value<bool>();
+                                                if (request["colorShiftR"] is { } csr)
+                                                    safety.ColorShiftR = Math.Clamp(csr.Value<int>(), -200, 200);
+                                                if (request["colorShiftG"] is { } csg)
+                                                    safety.ColorShiftG = Math.Clamp(csg.Value<int>(), -200, 200);
+                                                if (request["colorShiftB"] is { } csb)
+                                                    safety.ColorShiftB = Math.Clamp(csb.Value<int>(), -200, 200);
+                                                if (request["colorGainR"] is { } cgr)
+                                                    safety.ColorGainR = Math.Clamp(cgr.Value<float>(), 0f, 2f);
+                                                if (request["colorGainG"] is { } cgg)
+                                                    safety.ColorGainG = Math.Clamp(cgg.Value<float>(), 0f, 2f);
+                                                if (request["colorGainB"] is { } cgb)
+                                                    safety.ColorGainB = Math.Clamp(cgb.Value<float>(), 0f, 2f);
+                                            }
                                         }) is not { } changed)
                     break;
 

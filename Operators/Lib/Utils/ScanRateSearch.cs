@@ -113,7 +113,16 @@ public static class ScanRateSearch
                 return;
             }
 
-            // A camera glitch after clean measurements: re-probe the same rate; the attempt cap bounds this.
+            // A camera glitch after clean measurements: re-probe the same rate. The attempt cap
+            // MUST bound this too - an unbounded wait here (camera blocked mid-capture) would
+            // hold the one-button sequence in stage 1 forever, since its window is the search.
+            if (state.Attempt >= AttemptCap)
+            {
+                Finish(state, state.LoRate,
+                       $"probe budget reached amid camera glitches - best clean rate {state.LoRate:N0} pps");
+                return;
+            }
+
             state.Note = $"camera glitch at {rate:N0} pps - re-probing";
             return;
         }

@@ -741,114 +741,137 @@ internal static class LaserDriver
         // laser model re-aims the frame in the projector's own coordinate space, so the safe zone
         // and the rest of the pipeline see the corrected aim. Needs the model named on the output
         // and a stored calibration for it; either missing = points leave uncorrected.
-        int origShiftR = 0, origShiftG = 0, origShiftB = 0;
-        float origGainR = 1f, origGainG = 1f, origGainB = 1f;
-        var dbColorApplied = false;
-        if (settings.Safety.ApplyDeviceCalibration && !string.IsNullOrWhiteSpace(output.LaserModelName)
-            && LaserDeviceCalibrations.TryGet(output.LaserModelName, out var deviceCalibration))
+        // The settings fields mutated below are also written by the debug bridge on its socket
+        // thread (setLaserDeviceCalibration / setLaserOptimizer). Hold the shared mutation lock
+        // from snapshot to restore: a bridge write landing between the two would be clobbered
+        // by the restore, and the command's SaveActive would then persist the reverted values.
+        lock (LaserSettingsMutationLock)
         {
-            input = LaserPipeline.ApplyDeviceCalibration(input, count, deviceCalibration, session.GetDeviceMappedBuffer(count));
-
-            // The stored colour-timing and diode-balance results apply alongside the warp: the
-            // shifts go on NEGATED (a diode that turns off late must be cut early), the gains
-            // straight through. Mutate/restore around the pipeline call - the render thread owns
-            // these settings, same idiom as the optimizer bypass. The user's own shift values
-            // still apply too: the pipeline adds the colour delay on top of whatever is set.
-            if (deviceCalibration.HasColorCorrection
-                || deviceCalibration.ColorGainR != 1f || deviceCalibration.ColorGainG != 1f || deviceCalibration.ColorGainB != 1f)
+            int origShiftR = 0, origShiftG = 0, origShiftB = 0;
+            float origGainR = 1f, origGainG = 1f, origGainB = 1f;
+            var dbColorApplied = false;
+            if (settings.Safety.ApplyDeviceCalibration && !string.IsNullOrWhiteSpace(output.LaserModelName)
+                && LaserDeviceCalibrations.TryGet(output.LaserModelName, out var deviceCalibration))
             {
-                origShiftR = settings.Safety.ColorShiftR;
-                origShiftG = settings.Safety.ColorShiftG;
-                origShiftB = settings.Safety.ColorShiftB;
-                origGainR = settings.Safety.ColorGainR;
-                origGainG = settings.Safety.ColorGainG;
-                origGainB = settings.Safety.ColorGainB;
-                settings.Safety.ColorShiftR = -deviceCalibration.ColorShiftR;
-                settings.Safety.ColorShiftG = -deviceCalibration.ColorShiftG;
-                settings.Safety.ColorShiftB = -deviceCalibration.ColorShiftB;
-                settings.Safety.ColorGainR = deviceCalibration.ColorGainR;
-                settings.Safety.ColorGainG = deviceCalibration.ColorGainG;
-                settings.Safety.ColorGainB = deviceCalibration.ColorGainB;
-                dbColorApplied = true;
-            }
-        }
+                input = LaserPipeline.ApplyDeviceCalibration(input, count, deviceCalibration, session.GetDeviceMappedBuffer(count));
 
-        if (settings.Safety.FrameWarp)
-            input = session.WarpFrameIntoQuad(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
-        else if (settings.Safety.Calibrated)
-            input = LaserPipeline.MapFrameIntoZone(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
-
-        var pipelineStart = Stopwatch.GetTimestamp();
-
-        // Scan-rate search plumbing: a capturing calibrator names the pps it is probing via
-        // RequestedScanRatePps. The probe overrides the pipeline's rate math and is pushed to the
-        // bound plugs' live streams after the sync loop's per-frame live-settings pass, so the
-        // probe wins for this frame's submissions; when the probe stops, that pass restores the
-        // plugs' own rates by itself. When the capture ends, the search's conclusion is written
-        // into the bound plugs' rate knob and the setup saves - the measured speed becomes the
-        // plug's setting.
-        var probeRate = calibrationSupplier?.RequestedScanRatePps ?? 0;
-        if (calibratingNow != _lastCalibratingTrace.GetValueOrDefault(output.Id)
-            || probeRate != _lastProbeTrace.GetValueOrDefault(output.Id))
-        {
-            Log.Debug($"laser output '{output.Name}': capture={calibratingNow} probe={probeRate:N0} pps "
-                      + $"supplier={(calibrationSupplier != null ? calibrationSupplier.GetType().Name : "none")}");
-            _lastCalibratingTrace[output.Id] = calibratingNow;
-            _lastProbeTrace[output.Id] = probeRate;
-        }
-        var scanRatePps = probeRate > 0 ? probeRate : ResolveOutputScanRate(output);
-        _wasCalibratingByOutput.TryGetValue(output.Id, out var wasCalibrating);
-        if (calibratingNow)
-            _wasCalibratingByOutput[output.Id] = true;
-        else if (wasCalibrating)
-        {
-            _wasCalibratingByOutput.Remove(output.Id);
-            var measured = calibrationSupplier?.MeasuredScanRatePps ?? 0;
-            if (measured > 0)
-                StoreMeasuredScanRate(output, measured);
-        }
-
-        if (calibratingNow && probeRate > 0 && ActiveSetup.Machine is { } probeMachine)
-        {
-            foreach (var binding in probeMachine.FindLaserBindings(output.Id))
-            {
-                if (probeMachine.FindLaserPlug(binding.PlugId) is { } plug && _streams.TryGetValue(plug.Id, out var probeStream))
+                // The stored colour-timing and diode-balance results apply alongside the warp: the
+                // shifts go on NEGATED (a diode that turns off late must be cut early), the gains
+                // straight through. Mutate/restore around the pipeline call - the render thread owns
+                // these settings, same idiom as the optimizer bypass. The user's own shift values
+                // still apply too: the pipeline adds the colour delay on top of whatever is set.
+                if (deviceCalibration.HasColorCorrection
+                    || deviceCalibration.ColorGainR != 1f || deviceCalibration.ColorGainG != 1f || deviceCalibration.ColorGainB != 1f)
                 {
-                    if (!_probeRateByPlug.TryGetValue(plug.Id, out var last) || last != probeRate)
+                    origShiftR = settings.Safety.ColorShiftR;
+                    origShiftG = settings.Safety.ColorShiftG;
+                    origShiftB = settings.Safety.ColorShiftB;
+                    origGainR = settings.Safety.ColorGainR;
+                    origGainG = settings.Safety.ColorGainG;
+                    origGainB = settings.Safety.ColorGainB;
+                    settings.Safety.ColorShiftR = -deviceCalibration.ColorShiftR;
+                    settings.Safety.ColorShiftG = -deviceCalibration.ColorShiftG;
+                    settings.Safety.ColorShiftB = -deviceCalibration.ColorShiftB;
+                    settings.Safety.ColorGainR = deviceCalibration.ColorGainR;
+                    settings.Safety.ColorGainG = deviceCalibration.ColorGainG;
+                    settings.Safety.ColorGainB = deviceCalibration.ColorGainB;
+                    dbColorApplied = true;
+                }
+            }
+
+            if (settings.Safety.FrameWarp)
+                input = session.WarpFrameIntoQuad(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
+            else if (settings.Safety.Calibrated)
+                input = LaserPipeline.MapFrameIntoZone(input, count, settings.Safety, output.FrameMapping, session.GetMappedBuffer(count));
+
+            var pipelineStart = Stopwatch.GetTimestamp();
+
+            // Scan-rate search plumbing: a capturing calibrator names the pps it is probing via
+            // RequestedScanRatePps. The probe overrides the pipeline's rate math and is pushed to the
+            // bound plugs' live streams after the sync loop's per-frame live-settings pass, so the
+            // probe wins for this frame's submissions; when the probe stops, that pass restores the
+            // plugs' own rates by itself. When the capture ends, the search's conclusion is written
+            // into the bound plugs' rate knob and the setup saves - the measured speed becomes the
+            // plug's setting.
+            var probeRate = calibrationSupplier?.RequestedScanRatePps ?? 0;
+            if (calibratingNow != _lastCalibratingTrace.GetValueOrDefault(output.Id)
+                || probeRate != _lastProbeTrace.GetValueOrDefault(output.Id))
+            {
+                Log.Debug($"laser output '{output.Name}': capture={calibratingNow} probe={probeRate:N0} pps "
+                          + $"supplier={(calibrationSupplier != null ? calibrationSupplier.GetType().Name : "none")}");
+                _lastCalibratingTrace[output.Id] = calibratingNow;
+                _lastProbeTrace[output.Id] = probeRate;
+            }
+            var scanRatePps = probeRate > 0 ? probeRate : ResolveOutputScanRate(output);
+            _wasCalibratingByOutput.TryGetValue(output.Id, out var wasCalibrating);
+            if (calibratingNow)
+                _wasCalibratingByOutput[output.Id] = true;
+            else if (wasCalibrating)
+            {
+                _wasCalibratingByOutput.Remove(output.Id);
+                var measured = calibrationSupplier?.MeasuredScanRatePps ?? 0;
+                if (measured > 0)
+                    StoreMeasuredScanRate(output, measured);
+            }
+
+            if (calibratingNow && probeRate > 0 && ActiveSetup.Machine is { } probeMachine)
+            {
+                foreach (var binding in probeMachine.FindLaserBindings(output.Id))
+                {
+                    if (probeMachine.FindLaserPlug(binding.PlugId) is { } plug && _streams.TryGetValue(plug.Id, out var probeStream))
                     {
-                        _probeRateByPlug[plug.Id] = probeRate;
-                        LogLifecycle($"scan-rate probe pacing '{plug.Name}' at {probeRate:N0} pps");
+                        if (!_probeRateByPlug.TryGetValue(plug.Id, out var last) || last != probeRate)
+                        {
+                            _probeRateByPlug[plug.Id] = probeRate;
+                            LogLifecycle($"scan-rate probe pacing '{plug.Name}' at {probeRate:N0} pps");
+                        }
+                        probeStream.SetProbeRate(probeRate);
                     }
-                    probeStream.SetProbeRate(probeRate);
                 }
             }
-        }
-        else if (probeRate <= 0 && _probeRateByPlug.Count > 0)
-        {
-            // Probe over: _probePps holds the last probed rate until explicitly cleared - the
-            // per-frame live-settings pass only rewrites _scanRate, never the probe field - so
-            // the clear must be pushed to every plug that was being paced. The falling edge's
-            // StoreMeasuredScanRate (above) already persisted the conclusion, which now takes
-            // over through ApplyLiveSettings.
-            if (ActiveSetup.Machine is { } clearMachine)
+            else if (probeRate <= 0 && _probeRateByPlug.Count > 0)
             {
-                foreach (var binding in clearMachine.FindLaserBindings(output.Id))
+                // Probe over: _probePps holds the last probed rate until explicitly cleared - the
+                // per-frame live-settings pass only rewrites _scanRate, never the probe field - so
+                // the clear must be pushed to every plug that was being paced. The falling edge's
+                // StoreMeasuredScanRate (above) already persisted the conclusion, which now takes
+                // over through ApplyLiveSettings.
+                if (ActiveSetup.Machine is { } clearMachine)
                 {
-                    if (clearMachine.FindLaserPlug(binding.PlugId) is { } clearPlug
-                        && _streams.TryGetValue(clearPlug.Id, out var clearStream))
-                        clearStream.SetProbeRate(0);
+                    foreach (var binding in clearMachine.FindLaserBindings(output.Id))
+                    {
+                        if (clearMachine.FindLaserPlug(binding.PlugId) is { } clearPlug
+                            && _streams.TryGetValue(clearPlug.Id, out var clearStream))
+                            clearStream.SetProbeRate(0);
+                    }
                 }
+
+                _probeRateByPlug.Clear();
             }
 
-            _probeRateByPlug.Clear();
-        }
+            if (calibratingNow)
+            {
+                var optimizerWasEnabled = settings.Optimizer.EnableOptimization;
+                settings.Optimizer.EnableOptimization = false;
+                var rawResult = session.Apply(settings, input, count, out var rawCount, scanRatePps, output.LaserContent);
+                settings.Optimizer.EnableOptimization = optimizerWasEnabled;
+                if (dbColorApplied)
+                {
+                    settings.Safety.ColorShiftR = origShiftR;
+                    settings.Safety.ColorShiftG = origShiftG;
+                    settings.Safety.ColorShiftB = origShiftB;
+                    settings.Safety.ColorGainR = origGainR;
+                    settings.Safety.ColorGainG = origGainG;
+                    settings.Safety.ColorGainB = origGainB;
+                }
+                if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
+                    rawResult = session.AppendSafetyShapes(settings.Safety, rawResult, rawCount, out rawCount);
+                _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
+                return new LaserFrame(rawResult, rawCount, settings.Safety.Calibrated,
+                                      settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
+            }
 
-        if (calibratingNow)
-        {
-            var optimizerWasEnabled = settings.Optimizer.EnableOptimization;
-            settings.Optimizer.EnableOptimization = false;
-            var rawResult = session.Apply(settings, input, count, out var rawCount, scanRatePps, output.LaserContent);
-            settings.Optimizer.EnableOptimization = optimizerWasEnabled;
+            var result2 = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
             if (dbColorApplied)
             {
                 settings.Safety.ColorShiftR = origShiftR;
@@ -859,28 +882,12 @@ internal static class LaserDriver
                 settings.Safety.ColorGainB = origGainB;
             }
             if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
-                rawResult = session.AppendSafetyShapes(settings.Safety, rawResult, rawCount, out rawCount);
+                result2 = session.AppendSafetyShapes(settings.Safety, result2, frameCount, out frameCount);
             _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
-            return new LaserFrame(rawResult, rawCount, settings.Safety.Calibrated,
+            return new LaserFrame(result2, frameCount, settings.Safety.Calibrated,
                                   settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
-        }
-
-        var result2 = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
-        if (dbColorApplied)
-        {
-            settings.Safety.ColorShiftR = origShiftR;
-            settings.Safety.ColorShiftG = origShiftG;
-            settings.Safety.ColorShiftB = origShiftB;
-            settings.Safety.ColorGainR = origGainR;
-            settings.Safety.ColorGainG = origGainG;
-            settings.Safety.ColorGainB = origGainB;
-        }
-        if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
-            result2 = session.AppendSafetyShapes(settings.Safety, result2, frameCount, out frameCount);
-        _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
-        return new LaserFrame(result2, frameCount, settings.Safety.Calibrated,
-                              settings.Safety.Calibrated ? settings.Safety.ToConfig().ComputeFingerprint() : 0);
-    }
+    
+        }}
 
     /// <summary>One output's point budget, for the card badge: demand against the bound plug's
     /// rated rate, the frame rate that actually fits, and the worst travel step.</summary>
@@ -988,6 +995,11 @@ internal static class LaserDriver
     /// <summary>Capture/probe state-change trace (per output). Render-thread only.</summary>
     private static readonly Dictionary<Guid, bool> _lastCalibratingTrace = new();
     private static readonly Dictionary<Guid, int> _lastProbeTrace = new();
+
+    /// <summary>Serializes the render thread's settings mutate/restore windows against the debug
+    /// bridge's socket-thread writes to the same fields. Uncontended on every pump - bridge
+    /// commands are rare - so the per-frame cost is one lock acquire.</summary>
+    internal static readonly object LaserSettingsMutationLock = new();
 
     /// <summary>A pump costlier than the capture budget skips the next editor frame, keeping the
     /// remaining pumps evenly spaced instead of stretching the interval. Below it the pump runs

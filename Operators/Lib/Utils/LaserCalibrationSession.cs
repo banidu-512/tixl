@@ -235,10 +235,13 @@ public sealed class LaserCalibrationSession
     private Mat? _diffMat;
 
     /// <summary>Round-trip stats from the verify frame: the corrected commands' predicted landings
-    /// against what the camera actually saw (camera pixels). 0 when no verify dots matched.</summary>
-    public float VerifyMeanErrorPx { get; private set; }
+    /// against what the camera actually saw (camera pixels). The MEAN over the matched dots - the
+    /// gate compares it against a per-dot spacing fraction, so a sum would reject good fits
+    /// harder the bigger the grid. 0 when no verify dots matched.</summary>
+    public float VerifyMeanErrorPx => VerifiedCount > 0 ? _verifyErrorSum / VerifiedCount : 0f;
     public float VerifyMaxErrorPx { get; private set; }
     public int VerifiedCount { get; private set; }
+    private float _verifyErrorSum;
 
     // Blob payload of the frame currently being matched
     private readonly List<Vector2> _frameBlobs = [];
@@ -268,7 +271,7 @@ public sealed class LaserCalibrationSession
         _stepIndex = -1;
         _stepStartSeconds = 0;
         _verificationDone = false;
-        VerifyMeanErrorPx = 0;
+        _verifyErrorSum = 0;
         VerifyMaxErrorPx = 0;
         VerifiedCount = 0;
         MatchedCount = 0;
@@ -714,7 +717,10 @@ public sealed class LaserCalibrationSession
             if (_hasGreen) available.Add(1);
             if (_hasBlue) available.Add(2);
             var sides = new List<int>();
-            while (sides.Count < 4)
+            // No channel at all: the colour stages report that they cannot run (StagePossible
+            // gates on <2 channels) - leave the sides empty rather than dividing by zero here,
+            // which would brick every evaluation with "Update failed".
+            while (sides.Count < 4 && available.Count > 0)
                 sides.Add(available[sides.Count % available.Count]);
             _colorSides = sides.ToArray();
         }
@@ -1655,7 +1661,7 @@ public sealed class LaserCalibrationSession
             var command = Calibration.CorrectPoint(node);
             var landed = Transform(Calibration.Matrix, command);
             var error = Vector2.Distance(landed, blobs[best]);
-            VerifyMeanErrorPx += error;
+            _verifyErrorSum += error;
             VerifyMaxErrorPx = MathF.Max(VerifyMaxErrorPx, error);
             VerifiedCount++;
         }

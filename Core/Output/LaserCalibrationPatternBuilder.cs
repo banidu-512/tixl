@@ -235,6 +235,11 @@ public static class LaserCalibrationPatternBuilder
         if (green) { patches.Add((-halfExtent + halfExtent / 8 + slot * (patchSize + halfExtent / 8), 0, level, 0)); slot++; }
         if (blue) { patches.Add((-halfExtent + halfExtent / 8 + slot * (patchSize + halfExtent / 8), 0, 0, level)); slot++; }
 
+        // No channel at all (caller misuse - the op gates the stage on <2 channels): stream
+        // nothing rather than indexing an empty patch list.
+        if (patches.Count == 0)
+            return [];
+
         var points = new List<LaserPoint>((samplesPerSide * 4 + 6) * Math.Max(1, patches.Count));
         var previousX = 0;
         var previousY = 0;
