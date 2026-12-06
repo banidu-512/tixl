@@ -21,6 +21,12 @@ internal static class BoygroupDeployer
     private static readonly string[] ExcludedDirectories = [".temp", ".git", "backup", "Backups"];
     private static readonly string[] ExcludedFiles = ["outputs.machine.json", "userSettings.json"];
 
+    /// <summary>Suffix of the receiver's in-progress transfer file (see FileReceiver.Begin). A
+    /// partial download must never enter an inventory: as an "extra" it would be deleted in
+    /// mirror mode while its stream is still writing (unlink succeeds on Linux/macOS and the
+    /// final File.Move then fails), and as a "missing" file it would be transferred into itself.</summary>
+    public const string InProgressTransferSuffix = ".boygroup-tmp";
+
     /// <summary>
     /// Path comparison for inventories: Windows filesystems are case-insensitive, Linux/macOS are
     /// case-sensitive. Deployed files are written with the server's exact casing, so ordinal
@@ -102,7 +108,11 @@ internal static class BoygroupDeployer
 
             foreach (var file in Directory.EnumerateFiles(directory))
             {
-                if (ExcludedFiles.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase))
+                var fileName = Path.GetFileName(file);
+                if (ExcludedFiles.Contains(fileName, StringComparer.OrdinalIgnoreCase))
+                    continue;
+
+                if (fileName.EndsWith(InProgressTransferSuffix, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 yield return file;
@@ -333,7 +343,7 @@ internal static class BoygroupDeployer
             if (!string.IsNullOrEmpty(directory))
                 Directory.CreateDirectory(directory);
 
-            _tempPath = fullPath + ".boygroup-tmp";
+            _tempPath = fullPath + InProgressTransferSuffix;
             _fileStream = File.Create(_tempPath);
         }
 

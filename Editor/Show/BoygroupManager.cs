@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
@@ -1150,6 +1150,9 @@ internal sealed class BoygroupManager
 
         client.PendingFiles = missing;
         client.FilesDone = 0;
+        // An inventory re-entry while a previous sender is still open (stale request, retry)
+        // must close its file stream - dropping the reference alone leaks the open handle.
+        client.Sender?.Dispose();
         client.Sender = null;
         client.StatusText = missing.Count == 0 ? "up to date" : $"sending {missing.Count} file(s)...";
         client.IsDeployed = false;
@@ -1173,7 +1176,10 @@ internal sealed class BoygroupManager
         var now = Environment.TickCount64;
         foreach (var client in _clients)
         {
-            if (!client.Peer.IsAuthenticated || client.PendingInventory == null)
+            // A client with PendingFiles != null HAS answered and its deploy is mid-flight:
+            // re-requesting its inventory here would reset the transfer from byte 0 every
+            // interval, so any file slower than the re-request window could never complete.
+            if (!client.Peer.IsAuthenticated || client.PendingInventory == null || client.PendingFiles != null)
                 continue;
 
             if (_autoDeployOnlyUndeployed && client.IsDeployed)
