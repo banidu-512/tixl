@@ -938,6 +938,37 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             if (attached && _saveOnSuccess && !string.IsNullOrWhiteSpace(storedCalibration.ModelName))
                 LaserDeviceCalibrations.Save(storedCalibration);
         }
+        else if (_saveOnSuccess && !string.IsNullOrWhiteSpace(_lastArmSignature.modelName)
+                 && (_session.ColorTimingMeasured || _session.BalanceMeasured))
+        {
+            // Manual single-stage runs (colour timing / balance without a fresh galvo fit in the
+            // session): merge the measurements into the model's stored database entry, so they
+            // persist the same way the one-button sequence's do.
+            if (LaserDeviceCalibrations.TryGet(_lastArmSignature.modelName, out var dbEntry))
+            {
+                var touched = false;
+                if (_session.ColorTimingMeasured && !_colorAttached)
+                {
+                    dbEntry.ColorShiftR = (int)MathF.Round(_session.ColorShiftR);
+                    dbEntry.ColorShiftG = (int)MathF.Round(_session.ColorShiftG);
+                    dbEntry.ColorShiftB = (int)MathF.Round(_session.ColorShiftB);
+                    _colorAttached = true;
+                    touched = true;
+                }
+
+                if (_session.BalanceMeasured && !_balanceAttached)
+                {
+                    dbEntry.ColorGainR = _session.SuggestedGainR;
+                    dbEntry.ColorGainG = _session.SuggestedGainG;
+                    dbEntry.ColorGainB = _session.SuggestedGainB;
+                    _balanceAttached = true;
+                    touched = true;
+                }
+
+                if (touched)
+                    LaserDeviceCalibrations.Save(dbEntry);
+            }
+        }
 
         var frozen = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
         Guidance.Value = _session.ComputeGuidance(_textureConnected, frozen, true,
