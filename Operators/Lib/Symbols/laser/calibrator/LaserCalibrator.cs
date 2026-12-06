@@ -346,6 +346,8 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _scanAttemptForSignature = 0;
             _scanMeasuredThisAttempt = false;
             _scanAttemptStart = now;
+            _colorAttached = false;
+            _balanceAttached = false;
         }
         else if (!capturing && _wasCapturing)
         {
@@ -908,6 +910,35 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         SuggestedGainG.Value = _session.SuggestedGainG;
         SuggestedGainB.Value = _session.SuggestedGainB;
         SuggestedScanRate.Value = _scanSearchState.MeasuredPps;
+
+        // Colour results ride into the stored calibration: the DB entry gains the measured shifts
+        // and gains, so the output applies them alongside the galvo warp - no manual transfer of
+        // numbers to the output card (the driver reads them from the database per frame).
+        if (_session.Calibration is { } storedCalibration)
+        {
+            var attached = false;
+            if (_session.ColorTimingMeasured && !_colorAttached)
+            {
+                storedCalibration.ColorShiftR = (int)MathF.Round(_session.ColorShiftR);
+                storedCalibration.ColorShiftG = (int)MathF.Round(_session.ColorShiftG);
+                storedCalibration.ColorShiftB = (int)MathF.Round(_session.ColorShiftB);
+                _colorAttached = true;
+                attached = true;
+            }
+
+            if (_session.BalanceMeasured && !_balanceAttached)
+            {
+                storedCalibration.ColorGainR = _session.SuggestedGainR;
+                storedCalibration.ColorGainG = _session.SuggestedGainG;
+                storedCalibration.ColorGainB = _session.SuggestedGainB;
+                _balanceAttached = true;
+                attached = true;
+            }
+
+            if (attached && _saveOnSuccess && !string.IsNullOrWhiteSpace(storedCalibration.ModelName))
+                LaserDeviceCalibrations.Save(storedCalibration);
+        }
+
         var frozen = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
         Guidance.Value = _session.ComputeGuidance(_textureConnected, frozen, true,
                                                   _lastArmSignature.modelName, _savedThisCapture);
@@ -1074,6 +1105,8 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private double _scanAttemptStart;
     private bool _scanMeasuredThisAttempt;
     private bool _scanSearchDone;
+    private bool _colorAttached;
+    private bool _balanceAttached;
 
     /// <summary>True while a calibration capture is running - the driver reads this (through the
     /// interface) to bypass the output's path optimizer, which must not reorder a pattern the

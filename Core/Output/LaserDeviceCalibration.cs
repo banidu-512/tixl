@@ -56,6 +56,22 @@ public sealed class LaserDeviceCalibration
     /// correction runs on the homography alone).</summary>
     public bool HasResiduals => Residuals.Length >= GridSize * GridSize * 2;
 
+    /// <summary>Measured per-diode lag in points (colour-timing stage; 0 = unmeasured). The
+    /// driver applies the NEGATIVE of the stored value as the output's Colour Shift, so a diode
+    /// that turns off late stops bleeding past corners without a manual transfer.</summary>
+    public int ColorShiftR;
+    public int ColorShiftG;
+    public int ColorShiftB;
+
+    /// <summary>Per-diode gains that equalise the three channels on camera (diode-balance
+    /// stage; 1 = unmeasured/neutral). The driver applies them as the output's Colour Gains.</summary>
+    public float ColorGainR = 1f;
+    public float ColorGainG = 1f;
+    public float ColorGainB = 1f;
+
+    /// <summary>True when the colour-timing stage stored a shift for at least one channel.</summary>
+    public bool HasColorCorrection => ColorShiftR != 0 || ColorShiftG != 0 || ColorShiftB != 0;
+
     [JsonIgnore]
     public bool IsValid => Matrix.Length == 9 && GridSize >= 2 && !string.IsNullOrWhiteSpace(ModelName);
 
@@ -202,6 +218,18 @@ public sealed class LaserDeviceCalibration
         writer.WriteValue("CorrectedMeanErrorPx", CorrectedMeanErrorPx);
         writer.WriteValue("CorrectedMaxErrorPx", CorrectedMaxErrorPx);
         writer.WriteValue("Samples", SampleCount);
+        if (ColorShiftR != 0)
+            writer.WriteValue("ColorShiftR", ColorShiftR);
+        if (ColorShiftG != 0)
+            writer.WriteValue("ColorShiftG", ColorShiftG);
+        if (ColorShiftB != 0)
+            writer.WriteValue("ColorShiftB", ColorShiftB);
+        if (ColorGainR != 1f)
+            writer.WriteValue("ColorGainR", ColorGainR);
+        if (ColorGainG != 1f)
+            writer.WriteValue("ColorGainG", ColorGainG);
+        if (ColorGainB != 1f)
+            writer.WriteValue("ColorGainB", ColorGainB);
 
         writer.WritePropertyName("Homography");
         writer.WriteStartArray();
@@ -232,6 +260,12 @@ public sealed class LaserDeviceCalibration
                                   CorrectedMeanErrorPx = token.ReadValueSafe("CorrectedMeanErrorPx", 0f),
                                   CorrectedMaxErrorPx = token.ReadValueSafe("CorrectedMaxErrorPx", 0f),
                                   SampleCount = token.ReadValueSafe("Samples", 0),
+                                  ColorShiftR = token.ReadValueSafe("ColorShiftR", 0),
+                                  ColorShiftG = token.ReadValueSafe("ColorShiftG", 0),
+                                  ColorShiftB = token.ReadValueSafe("ColorShiftB", 0),
+                                  ColorGainR = token.ReadValueSafe("ColorGainR", 1f),
+                                  ColorGainG = token.ReadValueSafe("ColorGainG", 1f),
+                                  ColorGainB = token.ReadValueSafe("ColorGainB", 1f),
                               };
 
         if (DateTime.TryParse(token.ReadValueSafe("Utc", string.Empty), out var timestamp))

@@ -741,10 +741,36 @@ internal static class LaserDriver
         // laser model re-aims the frame in the projector's own coordinate space, so the safe zone
         // and the rest of the pipeline see the corrected aim. Needs the model named on the output
         // and a stored calibration for it; either missing = points leave uncorrected.
+        int origShiftR = 0, origShiftG = 0, origShiftB = 0;
+        float origGainR = 1f, origGainG = 1f, origGainB = 1f;
+        var dbColorApplied = false;
         if (settings.Safety.ApplyDeviceCalibration && !string.IsNullOrWhiteSpace(output.LaserModelName)
             && LaserDeviceCalibrations.TryGet(output.LaserModelName, out var deviceCalibration))
         {
             input = LaserPipeline.ApplyDeviceCalibration(input, count, deviceCalibration, session.GetDeviceMappedBuffer(count));
+
+            // The stored colour-timing and diode-balance results apply alongside the warp: the
+            // shifts go on NEGATED (a diode that turns off late must be cut early), the gains
+            // straight through. Mutate/restore around the pipeline call - the render thread owns
+            // these settings, same idiom as the optimizer bypass. The user's own shift values
+            // still apply too: the pipeline adds the colour delay on top of whatever is set.
+            if (deviceCalibration.HasColorCorrection
+                || deviceCalibration.ColorGainR != 1f || deviceCalibration.ColorGainG != 1f || deviceCalibration.ColorGainB != 1f)
+            {
+                origShiftR = settings.Safety.ColorShiftR;
+                origShiftG = settings.Safety.ColorShiftG;
+                origShiftB = settings.Safety.ColorShiftB;
+                origGainR = settings.Safety.ColorGainR;
+                origGainG = settings.Safety.ColorGainG;
+                origGainB = settings.Safety.ColorGainB;
+                settings.Safety.ColorShiftR = -deviceCalibration.ColorShiftR;
+                settings.Safety.ColorShiftG = -deviceCalibration.ColorShiftG;
+                settings.Safety.ColorShiftB = -deviceCalibration.ColorShiftB;
+                settings.Safety.ColorGainR = deviceCalibration.ColorGainR;
+                settings.Safety.ColorGainG = deviceCalibration.ColorGainG;
+                settings.Safety.ColorGainB = deviceCalibration.ColorGainB;
+                dbColorApplied = true;
+            }
         }
 
         if (settings.Safety.FrameWarp)
@@ -809,6 +835,15 @@ internal static class LaserDriver
             settings.Optimizer.EnableOptimization = false;
             var rawResult = session.Apply(settings, input, count, out var rawCount, scanRatePps, output.LaserContent);
             settings.Optimizer.EnableOptimization = optimizerWasEnabled;
+            if (dbColorApplied)
+            {
+                settings.Safety.ColorShiftR = origShiftR;
+                settings.Safety.ColorShiftG = origShiftG;
+                settings.Safety.ColorShiftB = origShiftB;
+                settings.Safety.ColorGainR = origGainR;
+                settings.Safety.ColorGainG = origGainG;
+                settings.Safety.ColorGainB = origGainB;
+            }
             if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
                 rawResult = session.AppendSafetyShapes(settings.Safety, rawResult, rawCount, out rawCount);
             _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
@@ -817,6 +852,15 @@ internal static class LaserDriver
         }
 
         var result2 = session.Apply(settings, input, count, out var frameCount, scanRatePps, output.LaserContent);
+        if (dbColorApplied)
+        {
+            settings.Safety.ColorShiftR = origShiftR;
+            settings.Safety.ColorShiftG = origShiftG;
+            settings.Safety.ColorShiftB = origShiftB;
+            settings.Safety.ColorGainR = origGainR;
+            settings.Safety.ColorGainG = origGainG;
+            settings.Safety.ColorGainB = origGainB;
+        }
         if (settings.Safety.Calibrated && settings.Safety.RenderSafetyShapes)
             result2 = session.AppendSafetyShapes(settings.Safety, result2, frameCount, out frameCount);
         _lastPipelineTotalMs += (Stopwatch.GetTimestamp() - pipelineStart) * 1000.0 / Stopwatch.Frequency;
