@@ -1087,7 +1087,7 @@ public sealed class LaserVectorizeSession
 
         MapPixel(x, y, out var sx, out var sy);
         var nearest = PixelIndex(x, y);
-        var packed = _color[nearest];
+        var packed = p.UseColor ? _color[nearest] : 0xFFFFFFu;
         var level_ = Math.Clamp(level, 0f, 1f);
         var r = (int)((packed >> 16 & 0xFF) * 257f * p.Brightness * level_);
         var g = (int)((packed >> 8 & 0xFF) * 257f * p.Brightness * level_);
@@ -1121,7 +1121,7 @@ public sealed class LaserVectorizeSession
         MapPixel(x, y, out var sx, out var sy);
         _out[_outCount++] = LaserPoint.CreateBlanked(sx, sy);
         var nearest = PixelIndex(x, y);
-        var packed = _color[nearest];
+        var packed = p.UseColor ? _color[nearest] : 0xFFFFFFu;
         var r = (int)((packed >> 16 & 0xFF) * 257f * p.Brightness);
         var g = (int)((packed >> 8 & 0xFF) * 257f * p.Brightness);
         var b = (int)((packed & 0xFF) * 257f * p.Brightness);
