@@ -154,6 +154,20 @@
         "X": 300.0,
         "Y": 600.0
       }
+    },
+    {
+      "OutputId": "8c33c35f-b0e0-4a7f-ad50-477b79a21952"/*VolumeCenter*/,
+      "Position": {
+        "X": 300.0,
+        "Y": 700.0
+      }
+    },
+    {
+      "OutputId": "36464796-156c-453b-a713-53d6d656923d"/*VolumeSize*/,
+      "Position": {
+        "X": 300.0,
+        "Y": 800.0
+      }
     }
   ]
 }

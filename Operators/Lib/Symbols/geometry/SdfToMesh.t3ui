@@ -1,0 +1,79 @@
+{
+  "FormatVersion": 3,
+  "Id": "577e44db-ec6f-41db-9541-08948bb34b75"/*SdfToMesh*/,
+  "Description": "Extracts a polygon mesh from a signed-distance volume texture - the counterpart of [MeshToSDF]. Marching cubes runs on the CPU over the volume's texels, so the result is ordinary watertight geometry: connect it to the Geometry input of a static [RigidBody] to use the field as a physics collider, or to mesh operators and exporters.\n\nThe mesh maps back onto the volume's world box: connect [MeshToSDF]'s VolumeCenter and VolumeSize outputs to the Center and Size inputs (they publish the box the bake actually used, including the auto-fitted one), and the extracted surface lines up exactly with the rendered field.\n\nAKA: sdf to mesh, volume to mesh, marching cubes, isosurface extraction, field collider\n\nTips\n- Detail is set by the volume's Resolution: a 128 bake extracts in a few dozen milliseconds, 256 takes a few hundred - fine for a collider, heavy to redo every frame.\n- AutoRefresh is off by default: the mesh only re-extracts on input changes or a Refresh pulse. Turn it on only for animated volumes, since it re-reads the texture every frame.\n- Surfaces reaching the volume border are capped with a flat wall, so the mesh stays closed.",
+  "InputUis": [
+    {
+      "InputId": "add70019-a152-43c2-b260-b069c2474751"/*Sdf*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 0.0
+      },
+      "Description": "The signed-distance volume to mesh: [MeshToSDF]'s SdfTexture output. Distances are expected in the volume's normalized units, 0 marking the surface."
+    },
+    {
+      "InputId": "94b465ae-88e4-4ab3-9fbd-f2ca407e5067"/*Center*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 45.0
+      },
+      "Description": "Center of the world box the volume covers. Connect [MeshToSDF]'s VolumeCenter output - with AutoFitVolume that box is the auto-fitted one."
+    },
+    {
+      "InputId": "88fb0ba6-ec93-4ddb-af9c-12a06d587bae"/*Size*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 90.0
+      },
+      "Description": "Size of the world box the volume covers. Connect [MeshToSDF]'s VolumeSize output."
+    },
+    {
+      "InputId": "f182842a-cfab-404e-89e1-094b5f1d3aaf"/*Isovalue*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 135.0
+      },
+      "Description": "The distance at which the surface sits. 0 is the volume's own surface; a positive value inflates the shape, a negative one shrinks it."
+    },
+    {
+      "InputId": "e8b8f3ca-752e-410a-bebd-0f56381705a0"/*Refresh*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 180.0
+      },
+      "Description": "Pulse to re-read the volume and re-extract the mesh once. Useful when AutoRefresh is off and the upstream bake finished."
+    },
+    {
+      "InputId": "ede625d8-b929-4360-a980-b8bc1fb7d78c"/*AutoRefresh*/,
+      "Position": {
+        "X": 0.0,
+        "Y": 225.0
+      },
+      "Description": "When enabled, the volume is re-read every frame and the mesh re-extracts whenever its content changed; this costs a volume readback per frame and is meant for animated volumes. Off by default: the mesh only re-extracts on input changes or a Refresh pulse."
+    }
+  ],
+  "SymbolChildUis": [],
+  "OutputUis": [
+    {
+      "OutputId": "b6244f27-4f82-4e39-a3c4-5c402c0039e6"/*Result*/,
+      "Position": {
+        "X": 300.0,
+        "Y": 0.0
+      }
+    },
+    {
+      "OutputId": "67a5ecce-0391-4069-936c-8e1ee9c6d1c1"/*Vertices*/,
+      "Position": {
+        "X": 300.0,
+        "Y": 100.0
+      }
+    },
+    {
+      "OutputId": "59517c03-d336-478c-8b3d-ae7888fc07a7"/*Extractions*/,
+      "Position": {
+        "X": 300.0,
+        "Y": 200.0
+      }
+    }
+  ]
+}

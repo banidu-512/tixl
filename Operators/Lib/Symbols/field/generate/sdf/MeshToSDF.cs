@@ -66,8 +66,20 @@ internal sealed class MeshToSDF : Instance<MeshToSDF>, IGraphNodeOp, IStatusProv
     [Output(Guid = "6f802b9a-738b-45c1-af85-422c120c0edd", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
     public readonly Slot<bool> BakeInProgress = new();
 
+    /**
+     * Center of the volume box the last completed bake actually used (post auto-fit). The SDF texture maps
+     * this box to its voxels, so [SdfToMesh] gets the correct world mapping when this feeds its Center input.
+     */
+    [Output(Guid = "8c33c35f-b0e0-4a7f-ad50-477b79a21952", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
+    public readonly Slot<Vector3> VolumeCenter = new();
+
+    /** Size of the volume box the last completed bake actually used (post auto-fit). Feeds [SdfToMesh]'s Size input. */
+    [Output(Guid = "36464796-156c-453b-a713-53d6d656923d", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
+    public readonly Slot<Vector3> VolumeSize = new();
+
     public MeshToSDF()
     {
+        VolumeSize.Value = Vector3.One; // matches the Size input's default until the first bake publishes the real box
         ShaderNode = new ShaderGraphNode(this);
         Result.Value = ShaderNode;
         Result.UpdateAction += Update;
@@ -781,6 +793,8 @@ internal sealed class MeshToSDF : Instance<MeshToSDF>, IGraphNodeOp, IStatusProv
                           _bakeSteps = null;
                           _bakeProgress = 1f;
                           BakeCount.Value = ++_bakeCount;
+                          VolumeCenter.Value = finalCenter;
+                          VolumeSize.Value = finalSize;
                           _lastErrorMessage = string.Empty;
                           Log.Debug($"{nameof(MeshToSDF)}: baked SDF volume ({mode}, {maxDim} voxels max axis, {faceCount} faces, {sampleDensity:0.#} samples/voxel², smoothing {smoothing:0.##}/{smoothingRadius:0.##}, volume center {finalCenter:F2} size {finalSize:F2}{(fitted ? ", auto-fitted" : "")})", this);
                       });
