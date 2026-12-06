@@ -448,22 +448,33 @@ internal sealed class CollabVideoReceiver : IDisposable
         lock (_frameLock)
         {
             version = _frameVersion;
+            if (_latestFrame == null || version == _uploadedVersion)
+                return;
+
             width = _frameWidth;
             height = _frameHeight;
             frame = _latestFrame;
+            _latestFrame = null; // The renderer owns the buffer until the upload completes.
         }
-
-        if (frame == null || version == _uploadedVersion)
-            return;
 
         EnsureTexture(width, height);
 
         // UpdateSubresource works on both backends: the Vulkan path routes it through a staging buffer,
         // while mapping a Dynamic texture (the operator-side upload) never reaches the image there.
         var context = ResourceManager.Device.ImmediateContext;
-        fixed (byte* pixels = frame)
+        try
         {
-            context.UpdateSubresource(_texture!, 0, null, (IntPtr)pixels, width * 4, width * 4 * height);
+            fixed (byte* pixels = frame)
+            {
+                context.UpdateSubresource(_texture!, 0, null, (IntPtr)pixels, width * 4, width * 4 * height);
+            }
+        }
+        finally
+        {
+            lock (_frameLock)
+            {
+                _freeBuffers.Push(frame);
+            }
         }
 
         _uploadedVersion = version;
@@ -562,13 +573,17 @@ internal sealed class CollabVideoReceiver : IDisposable
                 if (!_decoder.TryDecode(accessUnit))
                     continue;
 
+                var source = _decoder.Rgba;
+                var buffer = TakeFreeBuffer(source.Length);
+                source.CopyTo(buffer);
+
                 lock (_frameLock)
                 {
-                    var source = _decoder.Rgba;
-                    if (_latestFrame == null || _latestFrame.Length < source.Length)
-                        _latestFrame = new byte[source.Length];
+                    // The renderer nulls _latestFrame while it uploads, so any buffer still here is unowned.
+                    if (_latestFrame != null)
+                        _freeBuffers.Push(_latestFrame);
 
-                    source.CopyTo(_latestFrame);
+                    _latestFrame = buffer;
                     _frameWidth = _decoder.Width;
                     _frameHeight = _decoder.Height;
                     _frameVersion++;
@@ -600,11 +615,29 @@ internal sealed class CollabVideoReceiver : IDisposable
         DisposeTexture();
     }
 
+    /// <summary>A decode buffer nobody else holds: the renderer returns buffers after their upload,
+    /// and buffers the renderer never picked up are recycled at the next publish.</summary>
+    private byte[] TakeFreeBuffer(int size)
+    {
+        lock (_frameLock)
+        {
+            while (_freeBuffers.Count > 0)
+            {
+                var candidate = _freeBuffers.Pop();
+                if (candidate.Length >= size)
+                    return candidate;
+            }
+        }
+
+        return new byte[size];
+    }
+
     private readonly ICollabVideoSource _source;
     private readonly H264RtpDepacketizer _depacketizer = new();
     private readonly BlockingCollection<byte[]> _accessUnits = new(new ConcurrentQueue<byte[]>());
     private readonly Thread? _decodeThread;
     private readonly object _frameLock = new();
+    private readonly Stack<byte[]> _freeBuffers = new();
 
     private ILiveVideoDecoder? _decoder;
     private byte[]? _latestFrame;
