@@ -127,6 +127,88 @@ public static class LaserCalibrationPatternBuilder
         return points.ToArray();
     }
 
+    /// <summary>A square outline for the scan-rate stage: 4 corners, no dwell beyond the travel
+    /// approach, uniform samples per side. Corners are the stress point - the scan-rate stage
+    /// measures how far the drawn path cuts each corner at the device's current rate.</summary>
+    public static LaserPoint[] BuildSquareFrame(int halfExtent, int samplesPerSide)
+    {
+        halfExtent = Math.Clamp(halfExtent, 2000, MaxExtent);
+        samplesPerSide = Math.Clamp(samplesPerSide, 24, 600);
+        var points = new List<LaserPoint>(samplesPerSide * 4 + 8);
+
+        void Side(int x0, int y0, int x1, int y1)
+        {
+            points.Add(LaserPoint.CreateBlanked(x0, y0));
+            points.Add(LaserPoint.CreateBlanked(x0, y0));
+            for (var i = 0; i < samplesPerSide; i++)
+            {
+                var t = i / (float)samplesPerSide;
+                points.Add(new LaserPoint((int)Math.Clamp(MathF.Round(x0 + (x1 - x0) * t), -MaxExtent, MaxExtent),
+                                          (int)Math.Clamp(MathF.Round(y0 + (y1 - y0) * t), -MaxExtent, MaxExtent),
+                                          65535, 65535, 65535));
+            }
+        }
+
+        Side(-halfExtent, -halfExtent, halfExtent, -halfExtent);
+        Side(halfExtent, -halfExtent, halfExtent, halfExtent);
+        Side(halfExtent, halfExtent, -halfExtent, halfExtent);
+        Side(-halfExtent, halfExtent, -halfExtent, -halfExtent);
+        return points.ToArray();
+    }
+
+    /// <summary>Three patches side by side (red, green, blue) at one level for the diode-balance
+    /// stage: the camera reads each patch's colour response and the stage derives per-channel
+    /// gains that make the three diodes read equal.</summary>
+    public static LaserPoint[] BuildBalanceFrame(int halfExtent, int level, int samplesPerSide)
+    {
+        halfExtent = Math.Clamp(halfExtent, 2000, MaxExtent);
+        level = Math.Clamp(level, 2000, 65535);
+        samplesPerSide = Math.Clamp(samplesPerSide, 20, 400);
+
+        // Three square patches across the middle band: left third red, middle green, right blue
+        var patchSize = halfExtent / 2;
+        var y = halfExtent / 4;
+        var patches = new (int X0, int R, int G, int B)[]
+                          {
+                              (-halfExtent + halfExtent / 8, level, 0, 0),
+                              (0 - patchSize / 2, 0, level, 0),
+                              (halfExtent - halfExtent / 8 - patchSize, 0, 0, level),
+                          };
+
+        var points = new List<LaserPoint>((samplesPerSide * 4 + 6) * 3);
+        foreach (var (x0, r, g, b) in patches)
+        {
+            for (var corner = 0; corner < 4; corner++)
+            {
+                var (ax, ay) = corner switch
+                                   {
+                                       0 => (x0, y),
+                                       1 => (x0 + patchSize, y),
+                                       2 => (x0 + patchSize, y + patchSize),
+                                       _ => (x0, y + patchSize),
+                                   };
+                var (bx, by) = corner switch
+                                   {
+                                       0 => (x0 + patchSize, y),
+                                       1 => (x0 + patchSize, y + patchSize),
+                                       2 => (x0, y + patchSize),
+                                       _ => (x0, y),
+                                   };
+                points.Add(LaserPoint.CreateBlanked(ax, ay));
+                points.Add(LaserPoint.CreateBlanked(ax, ay));
+                for (var i = 0; i < samplesPerSide; i++)
+                {
+                    var t = i / (float)samplesPerSide;
+                    points.Add(new LaserPoint((int)Math.Clamp(MathF.Round(ax + (bx - ax) * t), -MaxExtent, MaxExtent),
+                                              (int)Math.Clamp(MathF.Round(ay + (by - ay) * t), -MaxExtent, MaxExtent),
+                                              r, g, b));
+                }
+            }
+        }
+
+        return points.ToArray();
+    }
+
     /// <summary>The midpoints between adjacent nodes along each field edge: extra fiducials where
     /// galvo bow shows most. Walks all four edges of the row-major grid (row 0 = -max on y,
     /// column n-1 = +max on x). Never duplicates a node.</summary>

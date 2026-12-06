@@ -69,7 +69,12 @@
     {
       "Id": "ab6224f2-49d0-42ef-89a0-ef61a73942ad"/*Resolution*/,
       "DefaultValue": 0
+    },
+    {
+      "Id": "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70"/*Mode*/,
+      "DefaultValue": 0
     }
+
 
 
 

@@ -40,6 +40,18 @@ public sealed class LaserCalibrationSession
 
         /// <summary>The sequence could not produce a usable fit.</summary>
         Failed = 5,
+
+        /// <summary>Streaming the colour square in a loop while the camera reads the per-channel
+        /// colour timing (the ColourTiming mode of the calibrator).</summary>
+        ColorSquare = 6,
+
+        /// <summary>Streaming the corner square while the camera grades corner rounding at the
+        /// current device scan rate (the ScanRate stage).</summary>
+        ScanSquare = 7,
+
+        /// <summary>Streaming the R/G/B patches while the camera reads diode balance (the
+        /// DiodeBalance stage).</summary>
+        Balance = 8,
     }
 
     public Phase CurrentPhase { get; private set; } = Phase.Idle;
@@ -88,6 +100,12 @@ public sealed class LaserCalibrationSession
             Phase.Sweep => $"SWEEP: rows lock automatically - {RowsLocked}/{StepsExpected} locked"
                            + (string.IsNullOrEmpty(LastIssue) ? "" : $"  ({LastIssue})"),
             Phase.Verify => "VERIFY: grading the corrected aim against the wall",
+            Phase.ScanSquare => CornerCutRatio <= 0.02f
+                ? "SCAN RATE: corner cut is good at this rate - raise the plug's scan rate and capture again"
+                : "SCAN RATE: corners cut too much at this rate - lower the plug's scan rate and capture again",
+            Phase.Balance => BalanceMeasured
+                ? "DIODE BALANCE measured - set Colour Gain R/G/B on the output card to these gains"
+                : "DIODE BALANCE: streaming R/G/B patches - keep the camera still until all three read",
             Phase.Done => saved
                               ? $"CALIBRATED - stored for '{modelName}'. Turn Capture off to resume shows"
                               : string.IsNullOrWhiteSpace(modelName)
@@ -112,6 +130,30 @@ public sealed class LaserCalibrationSession
     private int _halfExtent;
     private int _dwell;
     private int _intensity;
+    private int _samplesPerSide = 160;
+
+    /// <summary>Colour-timing results from the ColorSquare phase: each channel's lag along the
+    /// beam path, in points (positive = the channel turns off late and bleeds past corners).</summary>
+    public float ColorShiftR { get; private set; }
+    public float ColorShiftG { get; private set; }
+    public float ColorShiftB { get; private set; }
+    public bool ColorTimingMeasured { get; private set; }
+    public string ColorTimingNote { get; private set; } = string.Empty;
+
+    /// <summary>Scan-rate stage: the mean corner-cut of the square, as a fraction of the square's
+    /// own size (0.02 = corners cut by 2 percent). Rises with the device scan rate.</summary>
+    public float CornerCutRatio { get; private set; }
+
+    /// <summary>Scan-rate stage: true when the last measured square was usable.</summary>
+    public bool ScanRateMeasured { get; private set; }
+
+    /// <summary>Diode-balance stage: per-channel gain that makes the three diodes read equal on
+    /// camera (1 = already equal).</summary>
+    public float SuggestedGainR { get; private set; } = 1f;
+    public float SuggestedGainG { get; private set; } = 1f;
+    public float SuggestedGainB { get; private set; } = 1f;
+    public bool BalanceMeasured { get; private set; }
+    public string BalanceNote { get; private set; } = string.Empty;
 
     private readonly List<Vector2> _laserPoints = [];
     private readonly List<Vector2> _cameraPoints = [];
@@ -195,6 +237,47 @@ public sealed class LaserCalibrationSession
         CurrentPhase = Phase.Background;
     }
 
+    /// <summary>
+    /// Starts the colour-timing capture: the ColourSquare streams in a loop (four sides, four
+    /// colours, transitions exactly at corners) while every camera frame is analysed for how far
+    /// each channel bleeds past the corners. Results in <see cref="ColorShiftR/G/B"/> (points).
+    /// </summary>
+    public void StartColorTiming(int halfExtent)
+    {
+        _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _samplesPerSide = 160;
+        _backgroundGray = null;
+        MatchedCount = 0;
+        LastIssue = null;
+        Calibration = null;
+        TotalSteps = 1;
+        CurrentPhase = Phase.ColorSquare;
+    }
+
+    /// <summary>Starts the scan-rate capture: the corner square streams in a loop at the device's
+    /// CURRENT scan rate (set it on the plug card first), and the camera grades the corner cut.</summary>
+    public void StartScanRate(int halfExtent)
+    {
+        _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _backgroundGray = null;
+        MatchedCount = 0;
+        LastIssue = null;
+        TotalSteps = 1;
+        CurrentPhase = Phase.ScanSquare;
+    }
+
+    /// <summary>Starts the diode-balance capture: R/G/B patches stream in a loop and the camera
+    /// reads the per-channel response. Results in <see cref="SuggestedGainR/G/B"/>.</summary>
+    public void StartBalance(int halfExtent)
+    {
+        _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _backgroundGray = null;
+        MatchedCount = 0;
+        LastIssue = null;
+        TotalSteps = 1;
+        CurrentPhase = Phase.Balance;
+    }
+
     /// <summary>Background + anchor + rows, plus the verify frame at the end.</summary>
     public int TotalSteps { get; private set; }
 
@@ -242,6 +325,15 @@ public sealed class LaserCalibrationSession
         if (CurrentPhase == Phase.Verify)
             return LaserCalibrationPatternBuilder.BuildGridFrame(_grid, _gridSize, _dwell, _intensity, _edgeMidpoints);
 
+        if (CurrentPhase == Phase.ColorSquare)
+            return LaserCalibrationPattern.BuildColorSquare(_halfExtent, _samplesPerSide);
+
+        if (CurrentPhase == Phase.ScanSquare)
+            return LaserCalibrationPatternBuilder.BuildSquareFrame(_halfExtent, 200);
+
+        if (CurrentPhase == Phase.Balance)
+            return LaserCalibrationPatternBuilder.BuildBalanceFrame(_halfExtent, 65535, 80);
+
         // Idle/Done/Failed stream nothing
         return [];
     }
@@ -253,7 +345,8 @@ public sealed class LaserCalibrationSession
     /// </summary>
     public bool AdvanceTime(double nowSeconds, double stepSeconds)
     {
-        if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed)
+        if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed
+            or Phase.ColorSquare or Phase.ScanSquare or Phase.Balance)
             return false;
 
         var span = Math.Max(0.05, stepSeconds);
@@ -326,6 +419,48 @@ public sealed class LaserCalibrationSession
 
         if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed)
             return false;
+
+        if (CurrentPhase is Phase.ScanSquare or Phase.Balance)
+        {
+            using var src = Mat.FromPixelData(height, width, MatType.CV_8UC4, bgra, rowPitch);
+            using var colorSmall = new Mat();
+            var dim = Math.Max(width, height);
+            if (dim > maxDimension)
+            {
+                var sc = maxDimension / (float)dim;
+                Cv2.Resize(src, colorSmall, new OpenCvSharp.Size((int)MathF.Round(width * sc), (int)MathF.Round(height * sc)), 0, 0, InterpolationFlags.Area);
+            }
+            else
+            {
+                src.CopyTo(colorSmall);
+            }
+
+            if (CurrentPhase == Phase.ScanSquare)
+                RunScanRate(colorSmall, buildDebug);
+            else
+                RunBalance(colorSmall, buildDebug);
+
+            return true;
+        }
+
+        if (CurrentPhase == Phase.ColorSquare)
+        {
+            using var src = Mat.FromPixelData(height, width, MatType.CV_8UC4, bgra, rowPitch);
+            using var colorSmall = new Mat();
+            var dim = Math.Max(width, height);
+            if (dim > maxDimension)
+            {
+                var sc = maxDimension / (float)dim;
+                Cv2.Resize(src, colorSmall, new OpenCvSharp.Size((int)MathF.Round(width * sc), (int)MathF.Round(height * sc)), 0, 0, InterpolationFlags.Area);
+            }
+            else
+            {
+                src.CopyTo(colorSmall);
+            }
+
+            RunColorTiming(colorSmall, buildDebug);
+            return true;
+        }
 
         LastDetected = 0;
         _frameBlobs.Clear();
@@ -547,6 +682,508 @@ public sealed class LaserCalibrationSession
     private string MeanErrorLabel()
     {
         return Calibration is { IsValid: true } c ? $"{c.MeanErrorPx:0.#}px" : string.Empty;
+    }
+
+    // ------------------------------------------------------------------------------------------
+    // Colour timing: the ColourSquare streams (R/G/B/W sides, transitions exactly at corners)
+    // and each camera frame is analysed for how far every channel's colour boundary sits past
+    // the corner it should turn at. Four corners per frame, two boundary readings per corner -
+    // each channel is measured twice, then averaged.
+    // ------------------------------------------------------------------------------------------
+
+    private byte[]? _colorRow;
+
+    /// <summary>Channel indices for the timing masks: R=0, G=1, B=2, W(white)=3.</summary>
+    private const int Channels = 4;
+
+    private void RunColorTiming(Mat color, bool buildDebug)
+    {
+        int w = color.Width;
+        int h = color.Height;
+
+        // Luma + Otsu lit mask: the square's pixels against the room
+        using var gray = new Mat();
+        Cv2.CvtColor(color, gray, ColorConversionCodes.BGRA2GRAY);
+        using var lit = new Mat();
+        Cv2.Threshold(gray, lit, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+
+        // One pass over the lit pixels: per-channel dominance masks + a lit-point sample
+        if (_colorRow == null || _colorRow.Length < w * 4)
+            _colorRow = new byte[w * 4];
+        var litPts = new List<OpenCvSharp.Point>();
+        var masks = new Mat[Channels];
+        for (var i = 0; i < Channels; i++)
+            masks[i] = new Mat(h, w, MatType.CV_8UC1, Scalar.All(0));
+
+        var rowR = new byte[w];
+        var rowG = new byte[w];
+        var rowB = new byte[w];
+        var rowW = new byte[w];
+        var litRow = new byte[w];
+        var colorPtr = color.Ptr(0);
+        var litPtr = lit.Ptr(0);
+        var mR = masks[0].Ptr(0);
+        var mG = masks[1].Ptr(0);
+        var mB = masks[2].Ptr(0);
+        var mW = masks[3].Ptr(0);
+
+        for (var y = 0; y < h; y++)
+        {
+            Marshal.Copy(IntPtr.Add(colorPtr, y * 4 * w), _colorRow, 0, w * 4);
+            Marshal.Copy(IntPtr.Add(litPtr, y * w), litRow, 0, w);
+            for (var x = 0; x < w; x++)
+            {
+                if (litRow[x] == 0)
+                    continue;
+
+                if ((x & 3) == 0 && litPts.Count < 20000)
+                    litPts.Add(new OpenCvSharp.Point(x, y));
+
+                var o = x * 4;
+                var b = _colorRow[o];
+                var g = _colorRow[o + 1];
+                var r = _colorRow[o + 2];
+                const int margin = 30;
+                if (r > g + margin && r > b + margin)
+                    rowR[x] = 255;
+                else if (g > r + margin && g > b + margin)
+                    rowG[x] = 255;
+                else if (b > r + margin && b > g + margin)
+                    rowB[x] = 255;
+                else if (r > 140 && g > 140 && b > 140)
+                    rowW[x] = 255;
+            }
+
+            Marshal.Copy(rowR, 0, mR, w);
+            Marshal.Copy(rowG, 0, mG, w);
+            Marshal.Copy(rowB, 0, mB, w);
+            Marshal.Copy(rowW, 0, mW, w);
+            Array.Clear(rowR);
+            Array.Clear(rowG);
+            Array.Clear(rowB);
+            Array.Clear(rowW);
+        }
+
+        var measured = MeasureColorTiming(masks, litPts, w, h);
+
+        foreach (var m in masks)
+            m.Dispose();
+
+        if (buildDebug)
+            BuildColorDebugView(color, measured);
+    }
+
+    /// <summary>The square's corners, classified by which two channels meet there, in travel order.</summary>
+    private sealed class ColorCorner
+    {
+        public OpenCvSharp.Point2f Position;
+        public int Incoming;
+        public int Outgoing;
+        public string Label => ChannelName(Incoming) + ">" + ChannelName(Outgoing);
+    }
+
+    private static string ChannelName(int channel)
+    {
+        return channel switch
+        {
+            0 => "R",
+            1 => "G",
+            2 => "B",
+            3 => "W",
+            _ => "?",
+        };
+    }
+
+    private (float R, float G, float B, string Note) MeasureColorTiming(Mat[] masks, List<OpenCvSharp.Point> litPts, int width, int height)
+    {
+        if (litPts.Count < 150)
+        {
+            ColorTimingMeasured = false;
+            ColorTimingNote = "square not bright enough in view";
+            return (0, 0, 0, ColorTimingNote);
+        }
+
+        var box = Cv2.MinAreaRect(litPts);
+        var corners = box.Points().ToList();
+        if (corners.Count != 4)
+        {
+            ColorTimingMeasured = false;
+            ColorTimingNote = "square outline unclear";
+            return (0, 0, 0, ColorTimingNote);
+        }
+
+        // classify: each corner gets the set of channel masks present around it, matched to the
+        // travel-order pairs (R>G) (G>B) (B>W) (W>R)
+        var radius = 0.045f * Math.Min(width, height);
+        var classified = new ColorCorner[4];
+        var usedCorners = new bool[4];
+        (int Incoming, int Outgoing)[] pairs =
+        [
+            (0, 1), // R>G
+            (1, 2), // G>B
+            (2, 3), // B>W
+            (3, 0), // W>R
+        ];
+
+        for (var pairIndex = 0; pairIndex < pairs.Length; pairIndex++)
+        {
+            var (incoming, outgoing) = pairs[pairIndex];
+            var bestI = -1;
+            var bestScore = -1;
+            for (var ci = 0; ci < 4; ci++)
+            {
+                if (usedCorners[ci])
+                    continue;
+
+                var c = corners[ci];
+                var scoreIn = ChannelPresence(masks[incoming], c, radius, width, height);
+                var scoreOut = ChannelPresence(masks[outgoing], c, radius, width, height);
+                var score = Math.Min(scoreIn, scoreOut);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestI = ci;
+                }
+            }
+
+            if (bestI < 0 || bestScore < 12)
+            {
+                ColorTimingMeasured = false;
+                ColorTimingNote = "corner " + ChannelName(incoming) + ">" + ChannelName(outgoing) + " not readable - check aim/exposure";
+                return (0, 0, 0, ColorTimingNote);
+            }
+
+            usedCorners[bestI] = true;
+            classified[pairIndex] = new ColorCorner { Position = corners[bestI], Incoming = incoming, Outgoing = outgoing };
+        }
+
+        // per-edge boundary readings: edge k runs junction k -> junction k+1; its side belongs to
+        // the SHARED channel (junction k's outgoing = junction k+1's incoming); the boundary of the
+        // previous channel bleeding into it sits at a fraction of the edge - that fraction is the
+        // channel's lag in side-lengths, converted to points by the pattern's samples per side.
+        var lagPx = new float[Channels];
+        var lagCount = new int[Channels];
+        var samples = 64;
+
+        for (var k = 0; k < 4; k++)
+        {
+            var from = classified[k];
+            var to = classified[(k + 1) & 3];
+            var incoming = from.Outgoing; // the side's own colour
+            var previous = from.Incoming; // the colour that should have ended at this corner
+            var edgeLen = Vector2.Distance(new Vector2(from.Position.X, from.Position.Y),
+                                           new Vector2(to.Position.X, to.Position.Y));
+            if (edgeLen < 20)
+                continue;
+
+            var walks = SampleEdge(masks, from.Position, to.Position, samples, width, height);
+
+            var prevEnd = PresenceEnd(walks[previous], samples);
+            var ownStart = PresenceStart(walks[incoming], samples);
+            if (prevEnd < 0 || ownStart < 0)
+                continue;
+
+            var boundary = (prevEnd + ownStart) * 0.5f / samples; // 0..1 of the edge
+            var shiftPx = boundary * edgeLen;
+            lagPx[previous] += shiftPx;
+            lagCount[previous]++;
+            lagPx[incoming] += shiftPx;
+            lagCount[incoming]++;
+        }
+
+        var lagR = lagCount[0] > 0 ? lagPx[0] / lagCount[0] : 0f;
+        var lagG = lagCount[1] > 0 ? lagPx[1] / lagCount[1] : 0f;
+        var lagB = lagCount[2] > 0 ? lagPx[2] / lagCount[2] : 0f;
+        ColorTimingMeasured = lagCount[0] > 0 && lagCount[1] > 0 && lagCount[2] > 0;
+        var sideLen = AverageSideLength(classified);
+        var pxPerPoint = sideLen / _samplesPerSide;
+        ColorShiftR = lagR / pxPerPoint;
+        ColorShiftG = lagG / pxPerPoint;
+        ColorShiftB = lagB / pxPerPoint;
+        ColorTimingNote = ColorTimingMeasured
+                              ? "R " + ColorShiftR.ToString("+0.#;-0.#") + "  G " + ColorShiftG.ToString("+0.#;-0.#")
+                                + "  B " + ColorShiftB.ToString("+0.#;-0.#") + " points"
+                              : "some corners unreadable - values incomplete";
+        return (ColorShiftR, ColorShiftG, ColorShiftB, ColorTimingNote);
+    }
+
+    /// <summary>Count of mask pixels in a disc around a point (nearest-neighbour sampling).</summary>
+    private static int ChannelPresence(Mat mask, OpenCvSharp.Point2f center, float radius, int width, int height)
+    {
+        var count = 0;
+        var cx = (int)center.X;
+        var cy = (int)center.Y;
+        var r = (int)radius;
+        var basePtr = mask.Ptr(0);
+        for (var y = Math.Max(0, cy - r); y <= Math.Min(height - 1, cy + r); y++)
+        {
+            for (var x = Math.Max(0, cx - r); x <= Math.Min(width - 1, cx + r); x++)
+            {
+                var dx = x - cx;
+                var dy = y - cy;
+                if (dx * dx + dy * dy > r * r)
+                    continue;
+
+                var v = Marshal.ReadByte(IntPtr.Add(basePtr, y * width + x));
+                if (v != 0)
+                    count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>Samples the four channel masks along the edge between two points.</summary>
+    private static byte[][] SampleEdge(Mat[] masks, OpenCvSharp.Point2f from, OpenCvSharp.Point2f to, int samples, int width, int height)
+    {
+        var result = new byte[Channels][];
+        for (var i = 0; i < Channels; i++)
+            result[i] = new byte[samples];
+
+        var basePtrs = new IntPtr[Channels];
+        for (var i = 0; i < Channels; i++)
+            basePtrs[i] = masks[i].Ptr(0);
+
+        for (var s = 0; s < samples; s++)
+        {
+            var t = s / (float)(samples - 1);
+            var x = Math.Clamp((int)MathF.Round(from.X + (to.X - from.X) * t), 0, width - 1);
+            var y = Math.Clamp((int)MathF.Round(from.Y + (to.Y - from.Y) * t), 0, height - 1);
+            for (var i = 0; i < Channels; i++)
+                result[i][s] = Marshal.ReadByte(IntPtr.Add(basePtrs[i], y * width + x));
+        }
+
+        return result;
+    }
+
+    /// <summary>Last sample index where the mask is lit, or -1 when never lit (searches the first half).</summary>
+    private static int PresenceEnd(byte[] walk, int samples)
+    {
+        var last = -1;
+        for (var s = 0; s <= samples / 2; s++)
+        {
+            if (walk[s] != 0)
+                last = s;
+        }
+
+        return last;
+    }
+
+    /// <summary>First sample index where the mask is lit, or -1 when never lit (searches the first half).</summary>
+    private static int PresenceStart(byte[] walk, int samples)
+    {
+        for (var s = 0; s <= samples / 2; s++)
+        {
+            if (walk[s] != 0)
+                return s;
+        }
+
+        return -1;
+    }
+
+    private static float AverageSideLength(ColorCorner[] classified)
+    {
+        var total = 0f;
+        for (var k = 0; k < 4; k++)
+        {
+            var a = classified[k].Position;
+            var b = classified[(k + 1) & 3].Position;
+            total += Vector2.Distance(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y));
+        }
+
+        return total / 4f;
+    }
+
+    /// <summary>
+    /// Scan-rate stage: the square streams at the device's current rate; the camera measures how
+    /// far each drawn corner is cut below its ideal position. The cut grows with the rate - the
+    /// highest rate with an acceptable cut is the scanner's clean operating point.
+    /// </summary>
+    private void RunScanRate(Mat color, bool buildDebug)
+    {
+        using var gray = new Mat();
+        Cv2.CvtColor(color, gray, ColorConversionCodes.BGRA2GRAY);
+        using var lit = new Mat();
+        Cv2.Threshold(gray, lit, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+
+        var pts = new List<OpenCvSharp.Point>();
+        var litPtr = lit.Ptr(0);
+        int w = color.Width, h = color.Height;
+        var litRow = new byte[w];
+        for (var y = 0; y < h; y++)
+        {
+            Marshal.Copy(IntPtr.Add(litPtr, y * w), litRow, 0, w);
+            for (var x = 0; x < w; x++)
+            {
+                if (litRow[x] != 0 && (x & 3) == 0 && (y & 3) == 0 && pts.Count < 20000)
+                    pts.Add(new OpenCvSharp.Point(x, y));
+            }
+        }
+
+        if (pts.Count < 150)
+        {
+            ScanRateMeasured = false;
+            CornerCutRatio = 0;
+            ColorTimingNote = "square not visible - check aim";
+            if (buildDebug)
+            {
+                _debugMat ??= new Mat();
+                color.CopyTo(_debugMat);
+            }
+
+            return;
+        }
+
+        var box = Cv2.MinAreaRect(pts);
+        var corners = box.Points().ToList();
+        if (corners.Count != 4)
+        {
+            ScanRateMeasured = false;
+            CornerCutRatio = 0;
+            if (buildDebug)
+            {
+                _debugMat ??= new Mat();
+                color.CopyTo(_debugMat);
+            }
+
+            return;
+        }
+
+        // corner cut: the drawn path's farthest inward deviation from each ideal corner, as a
+        // fraction of the square's mean side length
+        var sideLen = 0f;
+        for (var k = 0; k < 4; k++)
+        {
+            var a = corners[k];
+            var b = corners[(k + 1) & 3];
+            sideLen += Vector2.Distance(new Vector2(a.X, a.Y), new Vector2(b.X, b.Y));
+        }
+
+        sideLen /= 4f;
+
+        // the drawn area vs the ideal rect area: a cut corner shrinks the area; the ratio is a
+        // robust single-number quality metric even with rotation/tilt
+        var drawnArea = Math.Abs(box.Size.Width * box.Size.Height);
+        var idealArea = sideLen * sideLen;
+        var cut = idealArea > 1f ? Math.Clamp(1f - drawnArea / idealArea, 0f, 1f) : 0f;
+
+        CornerCutRatio = cut;
+        ScanRateMeasured = true;
+
+        if (buildDebug)
+        {
+            color.CopyTo(_debugMat);
+            for (var k = 0; k < 4; k++)
+            {
+                var a = corners[k];
+                var b = corners[(k + 1) & 3];
+                Cv2.Line(_debugMat, (int)a.X, (int)a.Y, (int)b.X, (int)b.Y, new Scalar(255, 255, 0, 255), 1, LineTypes.AntiAlias);
+            }
+
+            var quality = cut <= 0.02f ? "good" : cut <= 0.05f ? "acceptable" : "too much";
+            var hud = $"corner cut {cut * 100f:0.0}% of size ({quality}) at the current rate"
+                      + "   lower the rate until this reads good";
+            Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(10, color.Height - 14),
+                        HersheyFonts.HersheySimplex, 0.5, cut <= 0.02f ? greenDebug : orangeDebug, 1, LineTypes.AntiAlias);
+            DrawGuidanceOverlay(0, color.Width, color.Height);
+        }
+    }
+
+    private readonly Scalar greenDebug = new(120, 255, 120, 255);
+    private readonly Scalar orangeDebug = new(0, 165, 255, 255);
+
+    /// <summary>
+    /// Diode-balance stage: R/G/B patches stream; the camera reads each patch's mean colour and
+    /// derives the per-channel gains that equalise the three diodes on camera.
+    /// </summary>
+    private void RunBalance(Mat color, bool buildDebug)
+    {
+        int w = color.Width, h = color.Height;
+
+        // split into thirds along X; the patches sit in the left/middle/right thirds
+        var third = w / 3;
+        var sums = new double[3][];
+        for (var i = 0; i < 3; i++)
+            sums[i] = new double[3];
+
+        var counts = new int[3];
+        var colorPtr = color.Ptr(0);
+        var row = new byte[w * 4];
+        for (var y = 0; y < h; y++)
+        {
+            Marshal.Copy(IntPtr.Add(colorPtr, y * 4 * w), row, 0, w * 4);
+            for (var x = 0; x < w; x++)
+            {
+                var o = x * 4;
+                var b = row[o];
+                var g = row[o + 1];
+                var r = row[o + 2];
+                if (b + g + r < 120)
+                    continue;
+
+                var region = x < third ? 0 : x < third * 2 ? 1 : 2;
+                sums[region][0] += r;
+                sums[region][1] += g;
+                sums[region][2] += b;
+                counts[region]++;
+            }
+        }
+
+        // mean R response of the red patch etc.
+        var meanR = counts[0] > 0 ? sums[0][0] / counts[0] : 0;
+        var meanG = counts[1] > 0 ? sums[1][1] / counts[1] : 0;
+        var meanB = counts[2] > 0 ? sums[2][2] / counts[2] : 0;
+        var lit = Math.Min(meanR, Math.Min(meanG, meanB));
+        if (lit < 12)
+        {
+            BalanceMeasured = false;
+            BalanceNote = "patches not bright enough in view";
+            if (buildDebug)
+            {
+                _debugMat ??= new Mat();
+                color.CopyTo(_debugMat);
+            }
+
+            return;
+        }
+
+        SuggestedGainR = (float)(lit / meanR);
+        SuggestedGainG = (float)(lit / meanG);
+        SuggestedGainB = (float)(lit / meanB);
+        BalanceMeasured = true;
+        BalanceNote = $"R x{SuggestedGainR:0.00}  G x{SuggestedGainG:0.00}  B x{SuggestedGainB:0.00}";
+
+        if (buildDebug)
+        {
+            _debugMat ??= new Mat();
+            color.CopyTo(_debugMat);
+            var hud = "diode balance " + (BalanceMeasured ? "measured: " : "") + BalanceNote
+                      + "   set Colour Gain R/G/B to these values";
+            Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(10, color.Height - 14),
+                        HersheyFonts.HersheySimplex, 0.5, dimDebug, 1, LineTypes.AntiAlias);
+            DrawGuidanceOverlay(0, color.Width, color.Height);
+        }
+    }
+
+    private readonly Scalar dimDebug = new(190, 190, 190, 255);
+
+    private void BuildColorDebugView(Mat color, (float R, float G, float B, string Note) measured)
+    {
+        color.CopyTo(_debugMat);
+
+        var white = new Scalar(255, 255, 255, 255);
+        var dim = new Scalar(190, 190, 190, 255);
+        var green = new Scalar(120, 255, 120, 255);
+
+        var guidance = ComputeGuidance(_cameraConnected, _cameraFrozen, _captureOn, _modelName, _savedToDatabase);
+        _debugMat.Rectangle(new OpenCvSharp.Rect(0, 0, color.Width, 46), new Scalar(0, 0, 0, 170), -1);
+        Cv2.PutText(_debugMat, guidance, new OpenCvSharp.Point(10, 31), HersheyFonts.HersheySimplex, 0.62,
+                    ColorTimingMeasured ? green : white, 1, LineTypes.AntiAlias);
+
+        var hud = "colour timing " + (ColorTimingMeasured ? "measured: " : "") + ColorTimingNote
+                  + "   thr " + LastAutoThreshold;
+        Cv2.PutText(_debugMat, hud, new OpenCvSharp.Point(10, color.Height - 14),
+                    HersheyFonts.HersheySimplex, 0.5, dim, 1, LineTypes.AntiAlias);
     }
 
     private void StoreBackground(Mat gray)

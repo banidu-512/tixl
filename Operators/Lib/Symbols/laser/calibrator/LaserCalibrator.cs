@@ -41,6 +41,17 @@ public enum ProcessResolution
     Full = 4,
 }
 
+/// <summary>The calibration stages, in run order: the scan-rate grade first (it sets the
+/// operating point), then the galvo geometry sweep, then colour timing (measured in points,
+/// which depend on that rate), then diode balance.</summary>
+public enum CalibrationStage
+{
+    ScanRate = 0,
+    GalvoSweep = 1,
+    ColorTiming = 2,
+    DiodeBalance = 3,
+}
+
 [Guid("8f4d7e2a-3c51-4b89-a6d0-2e5f9b1c7a44")]
 [ExportDependencies("OpenCvSharpExtern.dll", "libOpenCvSharpExtern.so", "libOpenCvSharpExtern.dylib")]
 internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContentSupplier, IStatusProvider
@@ -93,6 +104,34 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// or the manual Threshold. Seed the manual value from it when fine-tuning.</summary>
     [Output(Guid = "1bc3b700-eb17-41c4-a8e2-ba5cff5ed82a", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
     public readonly Slot<float> ThresholdUsed = new();
+
+    /// <summary>Colour-timing results from the colour-square mode: each channel's lag along the
+    /// beam path in points (positive = turns off late, bleeding past corners). To correct, set the
+    /// output card's Colour Shift for that channel to the NEGATIVE of the measured value.</summary>
+    [Output(Guid = "f471c2a9-5b30-4d8e-9a64-2c8b7e10d35f", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> ColorShiftR = new();
+
+    [Output(Guid = "a9b8d17e-4c25-4f31-8e70-b5d3f962c48a", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> ColorShiftG = new();
+
+    [Output(Guid = "c3d29e58-71a6-4b09-93f1-6ea4c825b07d", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> ColorShiftB = new();
+
+    /// <summary>Scan-rate stage: the mean corner cut of the square at the device's current rate,
+    /// as a fraction of the square's size (0.02 = corners cut 2%). Rises with the rate.</summary>
+    [Output(Guid = "5e3f8a61-9d24-4c07-b518-3fa9d72e6c4b", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> CornerCutRatio = new();
+
+    /// <summary>Diode-balance stage: the per-channel gains that equalise the three diodes on
+    /// camera - set the output card's Colour Gain R/G/B to these.</summary>
+    [Output(Guid = "8a5c1e92-6b73-4d84-a0f9-1c2e7b45d8a3", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> SuggestedGainR = new();
+
+    [Output(Guid = "2f9d46b8-c1a5-4e07-93b2-7d48e6c1f5a0", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> SuggestedGainG = new();
+
+    [Output(Guid = "71c8e2a3-4d59-4b16-8c07-9e3a1f62b4d8", DirtyFlagTrigger = DirtyFlagTrigger.Animated)]
+    public readonly Slot<float> SuggestedGainB = new();
 
     [Input(Guid = "fa5ec06f-725e-4609-a1fa-5f089d8c9491")]
     public readonly InputSlot<Texture2D> TextureIn = new();
@@ -150,6 +189,10 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     [Input(Guid = "ab6224f2-49d0-42ef-89a0-ef61a73942ad", MappedType = typeof(ProcessResolution))]
     public readonly InputSlot<int> Resolution = new((int)ProcessResolution.Auto);
 
+    /// <summary>What to measure: the dot-grid geometry sweep, or the colour square for colour timing.</summary>
+    [Input(Guid = "d71a5c03-8e94-4b17-a2f3-9c6d41e85b70", MappedType = typeof(CalibrationStage))]
+    public readonly InputSlot<int> Mode = new((int)CalibrationStage.ScanRate);
+
     /// <summary>The detection cut picks itself per frame (Otsu on the background-subtracted view).
     /// When off, the manual Threshold value applies. The used cut lands in Threshold Used either way.</summary>
     [Input(Guid = "44c198c4-88c0-408c-9402-0201d7b55f69")]
@@ -169,7 +212,14 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         MaxErrorPx.UpdateAction += UpdateCalibrator;
         VerifyErrorPx.UpdateAction += UpdateCalibrator;
         Stage.UpdateAction += UpdateCalibrator;
+        CornerCutRatio.UpdateAction += UpdateCalibrator;
+        SuggestedGainR.UpdateAction += UpdateCalibrator;
+        SuggestedGainG.UpdateAction += UpdateCalibrator;
+        SuggestedGainB.UpdateAction += UpdateCalibrator;
         ThresholdUsed.UpdateAction += UpdateCalibrator;
+        ColorShiftR.UpdateAction += UpdateCalibrator;
+        ColorShiftG.UpdateAction += UpdateCalibrator;
+        ColorShiftB.UpdateAction += UpdateCalibrator;
         DebugTexture.UpdateAction += UpdateCalibrator;
         LaserContentRegistry.Register(this);
     }
@@ -247,6 +297,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         _printToLog = PrintToLog.GetValue(context);
         _saveOnSuccess = SaveOnSuccess.GetValue(context);
         _autoThreshold = AutoThreshold.GetValue(context);
+        _mode = Math.Clamp((int)Mode.GetValue(context), 0, 3);
         _maxDimension = (int)Resolution.GetValue(context) switch
                             {
                                 (int)ProcessResolution.Small512 => 512,
@@ -295,8 +346,22 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 return;
             }
 
-            _session.StartCapture(gridSize, extent, dwell, intensity, modelName,
-                                  _lastCameraWidth, _lastCameraHeight);
+            switch ((CalibrationStage)_mode)
+            {
+                case CalibrationStage.ScanRate:
+                    _session.StartScanRate(extent);
+                    break;
+                case CalibrationStage.ColorTiming:
+                    _session.StartColorTiming(extent);
+                    break;
+                case CalibrationStage.DiodeBalance:
+                    _session.StartBalance(extent);
+                    break;
+                default:
+                    _session.StartCapture(gridSize, extent, dwell, intensity, modelName,
+                                          _lastCameraWidth, _lastCameraHeight);
+                    break;
+            }
             _lastArmSignature = armSignature;
             _lastCameraFrameSeconds = now; // the watchdog clock starts at arming, not first frame
             _savedThisCapture = false;
@@ -525,6 +590,13 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         Stage.Value = phase.ToString();
         RowsLocked.Value = _session.RowsLocked;
         ThresholdUsed.Value = _session.LastAutoThreshold;
+        ColorShiftR.Value = _session.ColorShiftR;
+        ColorShiftG.Value = _session.ColorShiftG;
+        ColorShiftB.Value = _session.ColorShiftB;
+        CornerCutRatio.Value = _session.CornerCutRatio;
+        SuggestedGainR.Value = _session.SuggestedGainR;
+        SuggestedGainG.Value = _session.SuggestedGainG;
+        SuggestedGainB.Value = _session.SuggestedGainB;
         var frozen = Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency - _lastCameraFrameSeconds > _watchdogSeconds && _lastCameraFrameSeconds > 0;
         Guidance.Value = _session.ComputeGuidance(_textureConnected, frozen, true,
                                                   _lastArmSignature.modelName, _savedThisCapture);
@@ -614,6 +686,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _printToLog;
     private bool _saveOnSuccess = true;
     private bool _autoThreshold = true;
+    private int _mode;
     private int _maxDimension;
     private bool _textureConnected;
     private float _watchdogSeconds = 2f;
