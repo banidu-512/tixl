@@ -74,6 +74,24 @@ public sealed class LaserCalibrationSession
     /// <summary>How many sweep steps have locked (the anchor + each grid row), of {gridSize + 1}.</summary>
     public int RowsLocked => _rowMatched.Count(matched => matched);
 
+    /// <summary>Camera-pixel spacing between adjacent dots, as measured on a locked row. MaxValue
+    /// until one row locks.</summary>
+    public float NodeSpacingPx => _nodeSpacingPx;
+
+    /// <summary>The verify frame's round-trip quality gate: a fit whose corrected commands still
+    /// miss the dots by more than a third of the dot spacing must not be stored or applied - that
+    /// is the "first round was terrible" case, and the sequence answers it with a refine pass.</summary>
+    public bool VerifyQualityAcceptable
+    {
+        get
+        {
+            if (VerifiedCount == 0 || float.IsInfinity(_nodeSpacingPx))
+                return true; // nothing verified (or no spacing yet): the raw fit stats decide
+
+            return VerifyMeanErrorPx <= _nodeSpacingPx * 0.35f;
+        }
+    }
+
     /// <summary>Grid rows + anchor the sweep wants to lock.</summary>
     public int StepsExpected => _gridSize + 1;
 

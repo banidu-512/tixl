@@ -322,6 +322,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             // starting stage (and drives the stage directly when RunAllStages is off)
             _sequenceIndex = _runAllStages ? 0 : -1;
             _sequenceComplete = false;
+            _galvoRefined = false;
+            _refineCalibration = null;
+            _stageSeenLive = false;
             _stage = _runAllStages ? (int)CalibrationStage.ScanRate : _modeInput;
             _sequenceStageStart = now;
         }
@@ -330,6 +333,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             _wasCapturing = false;
             _sequenceIndex = -1;
             _sequenceComplete = false;
+            _stageSeenLive = false;
         }
 
         // Manual mode follows the Mode input directly (the signature below re-arms on a change);
@@ -422,6 +426,8 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                                           _lastCameraWidth, _lastCameraHeight);
                     break;
             }
+
+            _lastArmArgs = (gridSize, extent, dwell, intensity, modelName);
             _lastArmSignature = armSignature;
             _lastCameraFrameSeconds = now; // the watchdog clock starts at arming, not first frame
             _savedThisCapture = false;
@@ -432,7 +438,18 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         // The one-button sequence: advance to the next stage when this one's dwell elapsed. The
         // changed stage alters the arm signature, so the NEXT eval re-arms into the new pattern -
         // one frame of overlap, harmless.
-        if (_runAllStages && _sequenceIndex >= 0
+        // The stage window counts only once the pattern is actually live: arming, the camera
+        // stream catching up and the first swapped frame must not eat the measurement time
+        var expectedPhase = ExpectedPhaseFor((CalibrationStage)_stage);
+        if (_runAllStages && _sequenceIndex >= 0 && !_stageSeenLive)
+        {
+            if (_session.CurrentPhase == expectedPhase)
+                _stageSeenLive = true;
+            else
+                _sequenceStageStart = now; // hold the countdown until the session catches up
+        }
+
+        if (_runAllStages && _sequenceIndex >= 0 && _stageSeenLive
             && now - _sequenceStageStart > StageDwellSeconds[Math.Clamp(_sequenceIndex, 0, 3)])
         {
             // advance, skipping stages this projector cannot run (fewer than two colours)
@@ -441,6 +458,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
                 _sequenceIndex++;
                 _stage = (int)SequenceStages[_sequenceIndex];
                 _sequenceStageStart = now;
+                _stageSeenLive = false;
                 if (StagePossible((CalibrationStage)_stage))
                     break;
             }
@@ -464,8 +482,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             return;
         }
 
+        var refineSuffix = _galvoRefined && _stage == (int)CalibrationStage.GalvoSweep ? " (refine pass)" : string.Empty;
         _session.GuidancePrefix = _runAllStages && capturing
-            ? $"Stage {_sequenceIndex + 1}/4 {_sequenceStageName(_sequenceIndex)}: "
+            ? $"Stage {_sequenceIndex + 1}/4 {_sequenceStageName(_sequenceIndex)}{refineSuffix}: "
             : string.Empty;
 
         // Camera readback: one request in flight, processed in the TextureReadAccess callback
@@ -502,6 +521,17 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             PublishFrame(_session.BuildCurrentFrame());
 
         PublishTelemetry();
+    }
+
+    private static LaserCalibrationSession.Phase ExpectedPhaseFor(CalibrationStage stage)
+    {
+        return stage switch
+        {
+            CalibrationStage.ScanRate => LaserCalibrationSession.Phase.ScanSquare,
+            CalibrationStage.ColorTiming => LaserCalibrationSession.Phase.ColorSquare,
+            CalibrationStage.DiodeBalance => LaserCalibrationSession.Phase.Balance,
+            _ => LaserCalibrationSession.Phase.Sweep,
+        };
     }
 
     private bool StagePossible(CalibrationStage stage)
@@ -694,6 +724,25 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// frame loops at pump rate, so a fresh list per pull would churn the heap.</summary>
     private void PublishFrame(LaserPoint[] points)
     {
+        // Refine pass: the pattern dots are projected THROUGH the first pass's correction, so the
+        // second sweep measures what that correction leaves over and the new fit composes on top
+        if (_galvoRefined && _refineCalibration is { IsValid: true } && points.Length > 0)
+        {
+            if (_refineScratch.Length < points.Length)
+                _refineScratch = new LaserPoint[points.Length];
+
+            for (var i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                var corrected = _refineCalibration.CorrectPoint(new Vector2(p.X, p.Y));
+                p.X = Math.Clamp((int)MathF.Round(corrected.X), -32767, 32767);
+                p.Y = Math.Clamp((int)MathF.Round(corrected.Y), -32767, 32767);
+                _refineScratch[i] = p;
+            }
+
+            points = _refineScratch;
+        }
+
         if (_publishedFrame != null && _publishedPoints == points)
         {
             Frame.Value = _publishedFrame;
@@ -742,6 +791,42 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             SaveCalibration(calibration);
         }
 
+        // The two-pass galvo refinement the wall taught us: the FIRST sweep runs raw (no
+        // correction exists yet - every scanner wobble shows full strength and the fit can be
+        // poor). Once it stores, the sequence immediately re-runs the sweep with that correction
+        // applied to the projected dots; the second pass then measures what the correction left
+        // over, and the refined fit is what gets kept.
+        if (_runAllStages && _sequenceIndex >= 0
+            && _stage == (int)CalibrationStage.GalvoSweep
+            && calibrated && !_galvoRefined)
+        {
+            if (!_session.VerifyQualityAcceptable)
+            {
+                // The first pass missed too badly - its correction would displace dots. Drop it
+                // (the DB save was gated too) and run the sweep again from scratch, unwarped.
+                Calibration.Value = null;
+                _galvoRefined = true; // one retry only
+                _refineCalibration = null;
+                _stageSeenLive = false;
+                _session.StartCapture(_lastArmArgs.gridSize, _lastArmArgs.extent, _lastArmArgs.dwell,
+                                      _lastArmArgs.intensity, _lastArmArgs.modelName,
+                                      _lastCameraWidth, _lastCameraHeight);
+                _statusLevel = IStatusProvider.StatusLevel.Warning;
+                _statusMessage = "First pass was poor - running a clean second pass.";
+            }
+            else
+            {
+                _galvoRefined = true;
+                _refineCalibration = calibration;
+                _stageSeenLive = false;
+                _session.StartCapture(_lastArmArgs.gridSize, _lastArmArgs.extent, _lastArmArgs.dwell,
+                                      _lastArmArgs.intensity, _lastArmArgs.modelName,
+                                      _lastCameraWidth, _lastCameraHeight);
+                _statusLevel = IStatusProvider.StatusLevel.Notice;
+                _statusMessage = "First pass stored - refining through the measured correction.";
+            }
+        }
+
         // The live status line: phase + the session's issue, or the success summary
         if (_session.CurrentPhase == LaserCalibrationSession.Phase.Done && calibration != null)
         {
@@ -769,6 +854,16 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// moment of the plan. Without a model name the calibration stays op-local and the status says so.</summary>
     private void SaveCalibration(LaserDeviceCalibration calibration)
     {
+        // Never store a fit the verify frame disproved: a terrible first pass must not reach the
+        // database (or the applied warp displaces every dot). The refine pass answers it instead.
+        if (!_session.VerifyQualityAcceptable)
+        {
+            Log.Debug(nameof(LaserCalibrator) + ": fit rejected by the verify gate "
+                      + "(verify " + _session.VerifyMeanErrorPx.ToString("0.#") + " px vs spacing "
+                      + _session.NodeSpacingPx.ToString("0.#") + " px) - refining instead of storing.", this);
+            return;
+        }
+
         if (!_saveOnSuccess || string.IsNullOrWhiteSpace(calibration.ModelName))
         {
             if (string.IsNullOrWhiteSpace(calibration.ModelName))
@@ -821,7 +916,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// <summary>Auto-sequence state: the current stage index and when it began (wall seconds).</summary>
     private int _sequenceIndex;
     private double _sequenceStageStart;
-    private static readonly double[] StageDwellSeconds = [5.0, 14.0, 6.0, 6.0];
+    private static readonly double[] StageDwellSeconds = [10.0, 24.0, 6.0, 6.0]; // galvo gets two passes
     private static readonly CalibrationStage[] SequenceStages =
         [CalibrationStage.ScanRate, CalibrationStage.GalvoSweep, CalibrationStage.ColorTiming, CalibrationStage.DiodeBalance];
     /// <summary>The stage actually running (the sequence owns it while RunAllStages is on).</summary>
@@ -834,6 +929,11 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private (int gridSize, int extent, int dwell, int intensity, string modelName, int mode) _lastArmSignature;
     private bool _wasCapturing;
     private bool _sequenceComplete;
+    private bool _galvoRefined;
+    private bool _stageSeenLive;
+    private LaserDeviceCalibration? _refineCalibration;
+    private LaserPoint[] _refineScratch = [];
+    private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmArgs;
     private int _lastCameraWidth;
     private int _lastCameraHeight;
     private IStatusProvider.StatusLevel _statusLevel = IStatusProvider.StatusLevel.Notice;
