@@ -387,7 +387,13 @@ public sealed class LaserCalibrationSession
     private LaserPoint[] BuildPhaseFrame()
     {
         if (CurrentPhase == Phase.Background)
-            return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
+        {
+            // Park the galvos ON the anchor position: the background step flows into the anchor
+            // frame at the same spot - the beam never travels between them (the user's rule:
+            // when there is no new point, stay at the last position)
+            var park = _grid.Length > 0 ? _grid[0] : Vector2.Zero;
+            return LaserCalibrationPatternBuilder.BuildBackgroundFrame(park);
+        }
 
         if (CurrentPhase == Phase.Sweep)
         {

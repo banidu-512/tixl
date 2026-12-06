@@ -475,7 +475,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
 
         if (_sequenceComplete)
         {
-            PublishFrame(_blankedFrame ??= LaserCalibrationPatternBuilder.BuildBackgroundFrame());
+            PublishFrame(LaserCalibrationPatternBuilder.BuildBackgroundFrame(_lastLitPosition));
             _statusLevel = IStatusProvider.StatusLevel.Success;
             _statusMessage = "Calibration sequence complete - results on the outputs.";
             Guidance.Value = "CALIBRATION SEQUENCE COMPLETE - every measurement is on the outputs (corner cut, calibration, colour shifts, gains). Turn Capture off.";
@@ -510,7 +510,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
         var stallFor = now - _lastCameraFrameSeconds;
         if (stallFor > stallSeconds && _lastCameraFrameSeconds > 0)
         {
-            PublishFrame(_blankedFrame ??= LaserCalibrationPatternBuilder.BuildBackgroundFrame());
+            PublishFrame(_blankedFrame ??= LaserCalibrationPatternBuilder.BuildBackgroundFrame(_lastLitPosition));
             _statusLevel = IStatusProvider.StatusLevel.Warning;
             _statusMessage = $"Camera stalled {stallFor:0.#} s (limit {stallSeconds:0.#} s) - pattern blanked until frames return.";
             return;
@@ -762,6 +762,15 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             points = padded;
         }
 
+        for (var i = points.Length - 1; i >= 0; i--)
+        {
+            if (points[i].R > 0 || points[i].G > 0 || points[i].B > 0)
+            {
+                _lastLitPosition = new Vector2(points[i].X, points[i].Y);
+                break;
+            }
+        }
+
         if (_publishedFrame != null && _publishedPoints == points)
         {
             Frame.Value = _publishedFrame;
@@ -910,6 +919,7 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private StructuredList? _publishedFrame;
     private LaserPoint[]? _publishedPoints;
     private LaserPoint[]? _blankedFrame;
+    private Vector2 _lastLitPosition;
     private double _lastCameraFrameSeconds;
     private long _lastFrameSample = -1;
     private Texture2D? _debugTexture;
