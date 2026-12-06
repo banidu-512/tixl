@@ -71,6 +71,11 @@ public sealed class LaserCalibrationSession
     /// <summary>The fitted calibration; null until a capture succeeds.</summary>
     public LaserDeviceCalibration? Calibration { get; private set; }
 
+    /// <summary>Bumped whenever the frame to stream changed its CONTENT (step change, lead-blank
+    /// gap opening or closing, new capture): the op republishes when this moves, instead of
+    /// rebuilding the list every pump.</summary>
+    public int FrameVersion { get; private set; }
+
     /// <summary>How many sweep steps have locked (the anchor + each grid row), of {gridSize + 1}.</summary>
     public int RowsLocked => _rowMatched.Count(matched => matched);
 
@@ -213,6 +218,12 @@ public sealed class LaserCalibrationSession
 
     private int _stepIndex = -1;
     private double _stepStartSeconds;
+    private double _nowSeconds;
+
+    /// <summary>Dark lead-in at the start of every step and loop stage: the projector flushes
+    /// the previous pattern before the new one lights, so the camera never sees both at once.</summary>
+    private const double LeadBlankSeconds = 0.35;
+    private bool _wasGap;
     private float _nodeSpacingPx = float.MaxValue;
     private bool _verificationDone;
     private string _modelName = string.Empty;
@@ -265,6 +276,7 @@ public sealed class LaserCalibrationSession
         Calibration = null;
         TotalSteps = _gridSize + 2; // background + anchor + rows (verify comes after)
         CurrentPhase = Phase.Background;
+        FrameVersion++;
     }
 
     /// <summary>
@@ -275,6 +287,7 @@ public sealed class LaserCalibrationSession
     public void StartColorTiming(int halfExtent)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _stepStartSeconds = 0;
         _intensity = Math.Clamp(_intensity, 0, 65535);
         _samplesPerSide = 160;
         _backgroundGray = null;
@@ -283,6 +296,7 @@ public sealed class LaserCalibrationSession
         Calibration = null;
         TotalSteps = 1;
         CurrentPhase = Phase.ColorSquare;
+        FrameVersion++;
     }
 
     /// <summary>Starts the scan-rate capture: the corner square streams in a loop at the device's
@@ -290,12 +304,14 @@ public sealed class LaserCalibrationSession
     public void StartScanRate(int halfExtent, int intensity)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _stepStartSeconds = 0;
         _intensity = Math.Clamp(intensity, 0, 65535);
         _backgroundGray = null;
         MatchedCount = 0;
         LastIssue = null;
         TotalSteps = 1;
         CurrentPhase = Phase.ScanSquare;
+        FrameVersion++;
     }
 
     /// <summary>Starts the diode-balance capture: R/G/B patches stream in a loop and the camera
@@ -303,12 +319,14 @@ public sealed class LaserCalibrationSession
     public void StartBalance(int halfExtent, int intensity)
     {
         _halfExtent = Math.Clamp(halfExtent, 2000, LaserCalibrationPatternBuilder.MaxExtent);
+        _stepStartSeconds = 0;
         _intensity = Math.Clamp(intensity, 0, 65535);
         _backgroundGray = null;
         MatchedCount = 0;
         LastIssue = null;
         TotalSteps = 1;
         CurrentPhase = Phase.Balance;
+        FrameVersion++;
     }
 
     /// <summary>Background + anchor + rows, plus the verify frame at the end.</summary>
@@ -331,6 +349,7 @@ public sealed class LaserCalibrationSession
     public void Reset()
     {
         CurrentPhase = Phase.Idle;
+        FrameVersion++;
         Progress = 0;
         _stepIndex = -1;
         _rowMatched = [];
@@ -343,6 +362,22 @@ public sealed class LaserCalibrationSession
     {
         if (CurrentPhase == Phase.Background)
             return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
+
+        // Lead blank: every step's first moments stream dark so the projector flushes the
+        // previous step's dots before the next pattern lights. Without it the wall shows the
+        // old row while the session expects the anchor alone - the anchor can never match.
+        if (CurrentPhase is Phase.Sweep or Phase.Verify)
+        {
+            if (_nowSeconds - _stepStartSeconds < LeadBlankSeconds)
+                return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
+        }
+        else if (CurrentPhase is Phase.ScanSquare or Phase.Balance or Phase.ColorSquare)
+        {
+            // The loop stages start from whatever the previous stage streamed (often the full
+            // grid) - a dark lead-in flushes it before the analyser sees the new pattern
+            if (_nowSeconds - _stepStartSeconds < LeadBlankSeconds * 2)
+                return LaserCalibrationPatternBuilder.BuildBackgroundFrame();
+        }
 
         if (CurrentPhase == Phase.Sweep)
         {
@@ -380,6 +415,21 @@ public sealed class LaserCalibrationSession
     /// </summary>
     public bool AdvanceTime(double nowSeconds, double stepSeconds)
     {
+        _nowSeconds = nowSeconds;
+
+        // The lead-blank opening/closing changes the streamed content as much as a step does
+        var inGap = CurrentPhase switch
+        {
+            Phase.Sweep or Phase.Verify => nowSeconds - _stepStartSeconds < LeadBlankSeconds,
+            Phase.ScanSquare or Phase.Balance or Phase.ColorSquare => nowSeconds - _stepStartSeconds < LeadBlankSeconds * 2,
+            _ => false,
+        };
+        if (inGap != _wasGap)
+        {
+            _wasGap = inGap;
+            FrameVersion++;
+        }
+
         if (CurrentPhase is Phase.Idle or Phase.Done or Phase.Failed
             or Phase.ColorSquare or Phase.ScanSquare or Phase.Balance)
             return false;
@@ -398,6 +448,7 @@ public sealed class LaserCalibrationSession
             CurrentPhase = Phase.Sweep;
             _stepIndex = 0;
             _stepStartSeconds = nowSeconds;
+            FrameVersion++;
             return true;
         }
 
@@ -409,11 +460,13 @@ public sealed class LaserCalibrationSession
                 CurrentPhase = Phase.Verify;
                 _stepIndex = 0;
                 _stepStartSeconds = nowSeconds;
+                FrameVersion++;
                 return true;
             }
 
             _stepIndex++;
             _stepStartSeconds = nowSeconds;
+            FrameVersion++;
             return true;
         }
 

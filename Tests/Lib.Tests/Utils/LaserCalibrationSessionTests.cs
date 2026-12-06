@@ -48,19 +48,24 @@ public class LaserCalibrationSessionTests
         for (var step = 0; step < steps; step++)
         {
             now += 0.5;
-            if (!session.AdvanceTime(now, 0.3))
+            if (!session.AdvanceTime(now, 0.5))
                 break;
 
             var phase = session.CurrentPhase;
             if (phase == LaserCalibrationSession.Phase.Done || phase == LaserCalibrationSession.Phase.Failed)
                 break;
 
-            var framePoints = session.BuildCurrentFrame();
-            var image = RenderFrame(framePoints, GroundTruth, random, phase);
-            var ok = session.TryProcessCameraFrame(image, Width * 4, Width, Height,
-                                                   threshold: 40, areaRange: new Vector2(4, 4000),
-                                                   subtractBackground: true);
-            Assert.True(ok, "frame processing failed");
+            // Three camera frames per step, mirroring the lead-blank gap: dark during the flush,
+            // then the lit pattern once the projector has caught up
+            foreach (var offset in new[] { 0.0, 0.2, 0.4 })
+            {
+                session.AdvanceTime(now + offset, 0.5);
+                var framePoints = session.BuildCurrentFrame();
+                var image = RenderFrame(framePoints, GroundTruth, random, phase);
+                session.TryProcessCameraFrame(image, Width * 4, Width, Height,
+                                              threshold: 40, areaRange: new Vector2(4, 4000),
+                                              subtractBackground: true);
+            }
         }
 
         Assert.Equal(LaserCalibrationSession.Phase.Done, session.CurrentPhase);

@@ -66,9 +66,12 @@ public static class LaserCalibrationPatternBuilder
         intensity = Math.Clamp(intensity, 0, 65535);
         var x = (int)Math.Clamp(MathF.Round(point.X), -MaxExtent, MaxExtent);
         var y = (int)Math.Clamp(MathF.Round(point.Y), -MaxExtent, MaxExtent);
-        var points = new List<LaserPoint>(dwell + 2);
-        points.Add(LaserPoint.CreateBlanked(x, y));
-        points.Add(LaserPoint.CreateBlanked(x, y));
+        // A long blanked approach: the scanner must fully arrive (and stop ringing) before the
+        // first lit sample - the anchor dot is the calibration's reference and a motion smear
+        // here displaces the whole fit
+        var points = new List<LaserPoint>(dwell + 6);
+        for (var approach = 0; approach < 5; approach++)
+            points.Add(LaserPoint.CreateBlanked(x, y));
         for (var i = 0; i < dwell; i++)
             points.Add(new LaserPoint(x, y, intensity, intensity, intensity));
 
@@ -100,7 +103,8 @@ public static class LaserCalibrationPatternBuilder
                 }
             }
 
-            for (var settle = 0; settle < 3; settle++)
+            var settles = x > 0 ? 3 : 5;
+            for (var settle = 0; settle < settles; settle++)
                 points.Add(LaserPoint.CreateBlanked(gx, gy));
             for (var i = 0; i < dwell; i++)
                 points.Add(new LaserPoint(gx, gy, intensity, intensity, intensity));

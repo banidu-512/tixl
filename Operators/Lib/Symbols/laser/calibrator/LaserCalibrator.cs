@@ -516,9 +516,14 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             return;
         }
 
-        // Step pacing by wall clock; a step change means a new pattern frame
-        if (_session.AdvanceTime(now, DwellSeconds.GetValue(context)))
+        // Step pacing by wall clock; the frame version moves on step changes AND on the
+        // lead-blank gap opening/closing - both change what the projector should show
+        _session.AdvanceTime(now, DwellSeconds.GetValue(context));
+        if (_session.FrameVersion != _publishedFrameVersion)
+        {
+            _publishedFrameVersion = _session.FrameVersion;
             PublishFrame(_session.BuildCurrentFrame());
+        }
 
         PublishTelemetry();
     }
@@ -743,6 +748,20 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
             points = _refineScratch;
         }
 
+        // Pad small frames to a transport-healthy size: the gap and anchor frames are tiny
+        // (6-70 points) and some DAC sessions misbehave on sub-chunk frames. The pad holds
+        // blanked at the last point's position - invisible, scanners at rest.
+        if (points.Length < MinTransportPoints && points.Length > 0)
+        {
+            var padTo = Math.Min(points.Length + 512, 4000);
+            var padded = new LaserPoint[padTo];
+            Array.Copy(points, padded, points.Length);
+            var last = points[^1];
+            for (var i = points.Length; i < padTo; i++)
+                padded[i] = LaserPoint.CreateBlanked(last.X, last.Y);
+            points = padded;
+        }
+
         if (_publishedFrame != null && _publishedPoints == points)
         {
             Frame.Value = _publishedFrame;
@@ -933,10 +952,12 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     private bool _stageSeenLive;
     private LaserDeviceCalibration? _refineCalibration;
     private LaserPoint[] _refineScratch = [];
+    private const int MinTransportPoints = 512;
     private (int gridSize, int extent, int dwell, int intensity, string modelName) _lastArmArgs;
     private int _lastCameraWidth;
     private int _lastCameraHeight;
     private IStatusProvider.StatusLevel _statusLevel = IStatusProvider.StatusLevel.Notice;
     private string? _statusMessage = "Capture off - nothing streams.";
     private int _lastUpdateFrame = -1;
+    private int _publishedFrameVersion = -1;
 }

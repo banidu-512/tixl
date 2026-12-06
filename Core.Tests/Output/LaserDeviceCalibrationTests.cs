@@ -164,7 +164,7 @@ public class LaserDeviceCalibrationTests
 
         // Row 3: every dot held for the dwell, dots 2..9 preceded by interpolated blanked travel
         var frame = LaserCalibrationPatternBuilder.BuildRowFrame(grid, 9, 3, dwell: 40, intensity: 20000);
-        Assert.Equal(9 * (3 + 40) + 8 * 4 + 6, frame.Length); // + the loop-closing travel
+        Assert.Equal(5 + 40 + 8 * (4 + 3 + 40) + 6, frame.Length); // first dot settles 5; + travel; + loop close
 
         var lit = 0;
         var blanked = 0;
@@ -220,13 +220,13 @@ public class LaserDeviceCalibrationTests
     public void PatternBuilder_SinglePoint_HoldsDwell()
     {
         var frame = LaserCalibrationPatternBuilder.BuildSinglePointFrame(new Vector2(15000f, -10000f), dwell: 30, intensity: 12000);
-        Assert.Equal(32, frame.Length);
+        Assert.Equal(35, frame.Length); // five blanked approaches now
         Assert.All(frame, p =>
                               {
                                   Assert.Equal(15000, p.X);
                                   Assert.Equal(-10000, p.Y);
                               });
-        Assert.Equal(30, frame.Length - 2); // two blanked approaches + 30 lit
+        Assert.Equal(30, frame.Length - 5); // five blanked approaches + 30 lit
     }
 
     /// <summary>A 7x7 calibration over the test model with a tiny diagonal residual ramp, so the
