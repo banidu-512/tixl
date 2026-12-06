@@ -478,6 +478,7 @@ internal static class CollabBackendWire
 
                     entry.Dead = true;
                     entry.Link?.Dispose();
+                    entry.Link = null;
                     break;
                 }
 
@@ -517,7 +518,8 @@ internal static class CollabBackendWire
                 return;
 
             var (tickets, error) = await CollabWebLobby.FetchTicketsAsync(_room, _key, cancellation);
-            if (error != null)
+            var pollFailed = error != null;
+            if (pollFailed)
             {
                 Log.Debug($"Collab backend host: tickets poll failed: {error}");
             }
@@ -589,6 +591,8 @@ internal static class CollabBackendWire
                     var entry = _entries[i];
                     if (entry.Dead)
                     {
+                        entry.Link?.Dispose();
+                        entry.Link = null;
                         _entries.RemoveAt(i);
                         continue;
                     }
@@ -596,16 +600,30 @@ internal static class CollabBackendWire
                     if (entry.Link != null)
                         continue;
 
-                    if (!seen.Contains(entry.TicketId))
+                    // Vanish counting needs a SUCCESSFUL poll: a failed one returns an empty
+                    // list, and counting that as "the server no longer returns this ticket"
+                    // cancelled live join requests after two polls of backend trouble. A ticket
+                    // that is seen again resets the counter - it counts CONSECUTIVE absences.
+                    if (!pollFailed)
                     {
-                        entry.VanishedPolls++;
-                        if (entry.VanishedPolls >= 2)
+                        if (!seen.Contains(entry.TicketId))
                         {
-                            _entries.RemoveAt(i);
-                            cancelled.Add(entry);
+                            entry.VanishedPolls++;
+                            if (entry.VanishedPolls >= 2)
+                            {
+                                entry.Link?.Dispose();
+                                entry.Link = null;
+                                _entries.RemoveAt(i);
+                                cancelled.Add(entry);
+                            }
+                        }
+                        else
+                        {
+                            entry.VanishedPolls = 0;
                         }
                     }
-                    else if (now - entry.CreatedTicks > MaxTicketNegotiationMs)
+
+                    if (now - entry.CreatedTicks > MaxTicketNegotiationMs)
                     {
                         _entries.RemoveAt(i);
                         cancelled.Add(entry);
@@ -770,6 +788,15 @@ internal static class CollabBackendWire
                 entry.Peer.Close();
                 CleanupPeer(entry.Peer);
                 OnPeerDisconnected(entry.Peer);
+            }
+            else
+            {
+                // Failed during negotiation, before the peer object existed: nothing else will
+                // dispose the link (CleanupPeer only runs for entries with a peer, and the prune
+                // used to just drop dead entries). The RtcPeerConnection roots itself with a
+                // GCHandle until Dispose, so an undisposed link leaks natively forever.
+                entry.Link?.Dispose();
+                entry.Link = null;
             }
         }
 

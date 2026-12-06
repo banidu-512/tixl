@@ -65,6 +65,14 @@ internal static class CollabWebLobby
                                      LastRefreshUtc = DateTime.UtcNow;
                                  }
                              }
+                             catch (Exception e)
+                             {
+                                 // GetAsync throws on an unreachable/timing-out backend; without
+                                 // this catch the fire-and-forget task faults silently, ErrorText
+                                 // keeps its stale value and the browser shows a dead room list
+                                 // with no indication anything failed.
+                                 ErrorText = $"Could not reach the backend: {e.Message}";
+                             }
                              finally
                              {
                                  Interlocked.Exchange(ref _refreshing, 0);
