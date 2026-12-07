@@ -514,11 +514,43 @@ public static class VdbFile
         private readonly BinaryReader _r;
         private int _fileVersion;
 
+        /** A .vdb this reader would hold in memory has no business being larger: every tree section
+            is deserialized into typed structures anyway, so a multi-GB file only multiplies. */
+        private const long MaxVdbBytes = 1L << 30;
+
         public VdbReader(Stream stream)
         {
-            using var ms = new MemoryStream();
-            stream.CopyTo(ms);
-            _buffer = ms.ToArray();
+            // One allocation sized from the seekable stream. CopyTo + ToArray would hold the file
+            // twice at peak (the MemoryStream's growth buffer plus the clone).
+            var length = stream.CanSeek ? stream.Length - stream.Position : -1;
+            if (length < 0)
+            {
+                // Non-seekable input falls back to buffering, still bounded by the same cap.
+                using var ms = new MemoryStream();
+                stream.CopyTo(ms);
+                if (ms.Length > MaxVdbBytes)
+                    throw new InvalidDataException($"VDB file of {ms.Length / 1024 / 1024} MB exceeds the {MaxVdbBytes / 1024 / 1024} MB reader limit");
+                _buffer = ms.ToArray();
+            }
+            else
+            {
+                if (length > MaxVdbBytes)
+                    throw new InvalidDataException($"VDB file of {length / 1024 / 1024} MB exceeds the {MaxVdbBytes / 1024 / 1024} MB reader limit");
+
+                _buffer = new byte[length];
+                var read = 0;
+                while (read < length)
+                {
+                    var n = stream.Read(_buffer, read, (int)(length - read));
+                    if (n <= 0)
+                        break;
+                    read += n;
+                }
+
+                if (read < length)
+                    _buffer = _buffer[..read];
+            }
+
             _r = new BinaryReader(new MemoryStream(_buffer));
         }
 
