@@ -77,7 +77,6 @@ public sealed partial class LaserOutputStream : IDisposable
             _maxScanSpeed = MathF.Max(0.01f, device.MaxScanSpeed);
             _maxBrightness = Math.Clamp(device.MaxBrightness, 0f, 1f);
             _swapColorChannels = device.SwapColorChannels;
-            _keepalive = device.Keepalive;
             if (device.SenderId == 0)
             {
                 // First run of a plug that predates persisted ids: generate once, write back so
@@ -94,7 +93,6 @@ public sealed partial class LaserOutputStream : IDisposable
         }
 
         private readonly LaserPlug _plug;
-        private readonly bool _keepalive;
         private readonly bool _useMulticast;
         private readonly string _senderName;
         private readonly float _maxScanSpeed;
@@ -143,8 +141,6 @@ public sealed partial class LaserOutputStream : IDisposable
                 return $"brightness {_maxBrightness} -> {device.MaxBrightness}";
             if (device.SwapColorChannels != _swapColorChannels)
                 return "swap channels changed";
-            if (device.Keepalive != _keepalive)
-                return "keepalive changed";
             if (target != _targetAddress)
                 return $"target '{_targetAddress}' -> '{target}'";
             if (port != _port)
