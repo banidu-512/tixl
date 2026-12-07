@@ -615,6 +615,7 @@ internal static class CollabBackendWire
                                 entry.Link = null;
                                 _entries.RemoveAt(i);
                                 cancelled.Add(entry);
+                                continue; // Already removed; the age check below would RemoveAt this index a second time.
                             }
                         }
                         else
