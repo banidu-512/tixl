@@ -12,13 +12,28 @@ namespace Core.Tests.Output;
 /// The calibration data's math and persistence: warp correctness against a synthetic galvo
 /// distortion, residual-grid interpolation, JSON round-trip, and the device-database store.
 /// </summary>
-public class LaserDeviceCalibrationTests
+public class LaserDeviceCalibrationTests : IDisposable
 {
     private const string TestModel = "CalibrationTestModel";
+    private readonly string _storePath = Path.Combine(Path.GetTempPath(), $"laser-calib-store-{Guid.NewGuid():N}.json");
 
     public LaserDeviceCalibrationTests()
     {
-        LaserDeviceCalibrations.ResetForTests();
+        // Hermetic: the store writes a test-owned temp file, never the user's real database.
+        LaserDeviceCalibrations.UseFilePathForTests(_storePath);
+    }
+
+    public void Dispose()
+    {
+        LaserDeviceCalibrations.UseFilePathForTests(null);
+        try
+        {
+            File.Delete(_storePath);
+        }
+        catch
+        {
+            // Best-effort temp cleanup.
+        }
     }
 
     [Fact]

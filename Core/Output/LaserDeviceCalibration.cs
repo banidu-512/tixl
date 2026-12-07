@@ -358,11 +358,20 @@ public static class LaserDeviceCalibrations
         }
     }
 
-    /// <summary>Forgets the in-memory cache; the next lookup re-reads the file (tests, external edits).</summary>
+    /// <summary>Forgets the in-memory cache and returns the store to the real settings file
+    /// (tests, external edits).</summary>
     public static void ResetForTests()
+    {
+        UseFilePathForTests(null);
+    }
+
+    /// <summary>Points the store at a test-owned file so a crashed test can never strand an entry
+    /// in the user's real database; null restores the default path. For tests only.</summary>
+    public static void UseFilePathForTests(string? path)
     {
         lock (_lock)
         {
+            _filePathOverride = path;
             _loaded = false;
             _byModel.Clear();
         }
@@ -406,7 +415,14 @@ public static class LaserDeviceCalibrations
     }
 
     private static readonly object _lock = new();
-    private static readonly string FilePath = Path.Combine(FileLocations.SettingsDirectory, "laser-device-calibrations.json");
+    private static readonly string DefaultFilePath = Path.Combine(FileLocations.SettingsDirectory, "laser-device-calibrations.json");
+
+    /** Set by <see cref="UseFilePathForTests"/>; null means the real settings file. */
+    private static string? _filePathOverride;
+
+    /** The file the store reads and writes - the real one, or the test override. */
+    private static string FilePath => _filePathOverride ?? DefaultFilePath;
+
     private static bool _loaded;
     private static readonly Dictionary<string, LaserDeviceCalibration> _byModel = new(StringComparer.OrdinalIgnoreCase);
 }
