@@ -43,6 +43,13 @@ public interface ILaserContentSupplier
     bool IsCalibrationCaptureActive => false;
 
     /// <summary>
+    /// True when this supplier is a calibration op that is NOT capturing: it publishes no content,
+    /// so it must never outrank routed show content — an idle calibrator winning the routing would
+    /// blank the camera routed alongside it. Only calibration ops return true here.
+    /// </summary>
+    bool IsIdleCalibration => false;
+
+    /// <summary>
     /// During a calibration capture, the point rate (pps) the supplier wants the output paced at,
     /// or 0 to leave the bound plugs' own scan rate in charge. The scan-rate stage probes rates
     /// through this: the driver overrides both the pipeline's rate math and the live DAC pacing,

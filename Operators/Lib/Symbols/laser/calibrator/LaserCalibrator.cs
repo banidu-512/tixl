@@ -1159,6 +1159,9 @@ internal sealed class LaserCalibrator : Instance<LaserCalibrator>, ILaserContent
     /// <summary>The finished search's conclusion (0 = nothing measured) - the driver writes it
     /// into the bound plugs' rate knob when the capture ends (through the interface).</summary>
     int ILaserContentSupplier.MeasuredScanRatePps => _scanSearchState.MeasuredPps;
+
+    /** An idle calibrator publishes nothing, so the driver must never route it over show content. */
+    bool ILaserContentSupplier.IsIdleCalibration => !_captureActive;
     private bool _sequenceComplete;
     private bool _galvoRefined;
     private bool _stageSeenLive;

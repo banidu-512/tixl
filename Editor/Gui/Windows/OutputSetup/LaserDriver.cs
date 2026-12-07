@@ -633,6 +633,8 @@ internal static class LaserDriver
         var calibratingNow = false;
         ILaserContentSupplier? calibrationSupplier = null;
         Instance? routedCamera = null;
+        Instance? idleCalibrationCamera = null;
+        ILaserContentSupplier? idleCalibrationSupplier = null;
         foreach (var camera in LaserContent.Cameras)
         {
             if (camera is not Instance instance || LaserContent.OutputRefOf(instance) != output.Id)
@@ -641,11 +643,8 @@ internal static class LaserDriver
             if (camera is not ILaserContentSupplier supplier)
                 continue;
 
-            // First routed supplier wins the output - unless a capture is running somewhere:
-            // a calibration capture outranks idle content, so a calibrator routed alongside a
-            // camera takes the output over for the duration of its capture.
-            calibrationSupplier ??= supplier;
-            routedCamera ??= instance;
+            // A calibration capture outranks everything: a calibrator routed alongside a camera
+            // takes the output over for the duration of its capture.
             if (supplier.IsCalibrationCaptureActive)
             {
                 calibrationSupplier = supplier;
@@ -653,6 +652,24 @@ internal static class LaserDriver
                 calibratingNow = true;
                 break;
             }
+
+            // An idle calibration op publishes nothing - first-wins here would blank the show
+            // camera routed alongside it, so it only ever wins when nothing else is routed.
+            if (supplier.IsIdleCalibration)
+            {
+                idleCalibrationSupplier ??= supplier;
+                idleCalibrationCamera ??= instance;
+                continue;
+            }
+
+            calibrationSupplier ??= supplier;
+            routedCamera ??= instance;
+        }
+
+        if (routedCamera == null && idleCalibrationCamera != null)
+        {
+            calibrationSupplier = idleCalibrationSupplier;
+            routedCamera = idleCalibrationCamera;
         }
 
         if (routedCamera != null)
@@ -805,11 +822,18 @@ internal static class LaserDriver
             var scanRatePps = probeRate > 0 ? probeRate : ResolveOutputScanRate(output);
             _wasCalibratingByOutput.TryGetValue(output.Id, out var wasCalibrating);
             if (calibratingNow)
+            {
                 _wasCalibratingByOutput[output.Id] = true;
+                _capturingSupplierByOutput[output.Id] = calibrationSupplier;
+            }
             else if (wasCalibrating)
             {
                 _wasCalibratingByOutput.Remove(output.Id);
-                var measured = calibrationSupplier?.MeasuredScanRatePps ?? 0;
+                // The supplier that was capturing, not whatever the router picked this frame -
+                // a camera constructed before the calibrator would otherwise answer with 0 and
+                // silently drop the search's conclusion.
+                _capturingSupplierByOutput.Remove(output.Id, out var capturedSupplier);
+                var measured = capturedSupplier?.MeasuredScanRatePps ?? 0;
                 if (measured > 0)
                     StoreMeasuredScanRate(output, measured);
             }
@@ -987,6 +1011,10 @@ internal static class LaserDriver
     /// <summary>Outputs whose routed supplier was mid-capture left-frame - the falling edge
     /// persists the scan-rate search's measured rate. Render-thread only, like the sessions.</summary>
     private static readonly Dictionary<Guid, bool> _wasCalibratingByOutput = new();
+
+    /** The supplier that was capturing, per output - read on the capture's falling edge so the
+        measured scan rate comes from the right op regardless of routing order. */
+    private static readonly Dictionary<Guid, ILaserContentSupplier> _capturingSupplierByOutput = new();
 
     /// <summary>Last probe rate pushed per plug - change detection for the probe pacing log.
     /// Render-thread only.</summary>

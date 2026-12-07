@@ -178,12 +178,15 @@ public static class ScanRateSearch
                 state.HiCut = cut;
             }
 
-            // Plateau detection: when a slower probe stops improving on the previous dirty one,
-            // the measurement has hit its floor (camera blur/bloom/exposure dominate; the rate no
-            // longer moves the number). Keep the FASTER rate of the pair - it is equally clean
-            // as far as the camera can tell - and settle there instead of burning the probe
-            // budget walking into a floor that never opens.
-            if (state.LastDirtyCut >= 0f && Math.Abs(cut - state.LastDirtyCut) < PlateauTolerance
+            // Plateau detection, only while nothing clean exists yet: when a slower probe stops
+            // improving on the previous dirty one, the measurement has hit its floor (camera
+            // blur/bloom/exposure dominate; the rate no longer moves the number). Keep the FASTER
+            // rate of the pair - it is equally clean as far as the camera can tell - and settle
+            // there instead of burning the probe budget walking into a floor that never opens.
+            // With a clean rate in hand the bracket logic below is the authority: a plateau
+            // between two dirty probes must never outrank a measured-clean rate.
+            if (state.LoRate == 0
+                && state.LastDirtyCut >= 0f && Math.Abs(cut - state.LastDirtyCut) < PlateauTolerance
                 && rate < state.LastDirtyRate)
             {
                 Finish(state, state.LastDirtyRate,
