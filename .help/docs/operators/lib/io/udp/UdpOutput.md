@@ -1,4 +1,4 @@
-﻿# UdpOutput
+# UdpOutput
 
 *in [Lib.io.udp](README.md)*
 

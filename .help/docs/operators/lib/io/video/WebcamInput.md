@@ -16,30 +16,29 @@ Tips:
 ## Input Parameters
 | Name (Relevancy & Type) | Description |
 |---|---|
-| **CustomFps** (Int32) | Manually specify a frame rate. This will only work if the device and its driver support the requested FPS. Default is 0 (fastest rate of the selected resolution). |
-| **NormalizedControlValues** (Boolean) | If enabled, Control1Value..Control4Value range from 0 to 1 over each control's range as the camera reports it. If disabled, they are in the camera's own units, the numbers the settings window shows. |
-| **Control4Value** (Single) | Value for Control4. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
-| **DeactivateWhenNotShowing** (Boolean) | If enabled, capture stops after a few seconds without this operator being evaluated — that is, while its output is not being rendered — releasing the camera for other applications and saving the CPU spent converting frames. Capture resumes within a moment of the operator being rendered again. |
+| **InputDeviceName** (String) | The name of the video capture device to use. The dropdown lists all devices detected on the system. |
 | **Active** (Boolean) | Enables or disables the video capture. |
-| **Control1** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
+| **ResolutionFpsType** (Int32) | Selects how resolution and FPS are determined. 'Custom' allows manual input, otherwise the largest mode up to 1080p is used. |
+| **CustomResolution** (Int2) | Manually specify a resolution (width and height). A size the device does not offer is scaled, which costs CPU time. Default is 0,0 (largest mode up to 1080p). |
+| **CustomFps** (Int32) | Manually specify a frame rate. This will only work if the device and its driver support the requested FPS. Default is 0 (fastest rate of the selected resolution). |
+| **OpenSettings** (Boolean) | Opens the camera settings window: every control the camera supports (brightness, contrast, white balance, pan, tilt, zoom, focus...) with sliders and Auto switches, the same on Windows, Linux and macOS. Values committed with OK or Apply are stored in CameraSettings. |
+| **CameraSettings** (String) | Camera values committed with OK or Apply in the settings window (see OpenSettings), stored with the project and applied again whenever the camera opens. Edit them in the window rather than here. |
+| **Reconnect** (Boolean) | A trigger to force a reconnection to the video device, which can be useful if the device becomes unresponsive or if settings have been changed externally. |
+| **DeactivateWhenNotShowing** (Boolean) | If enabled, capture stops after a few seconds without this operator being evaluated — that is, while its output is not being rendered — releasing the camera for other applications and saving the CPU spent converting frames. Capture resumes within a moment of the operator being rendered again. |
+| **Reposition** (Vector2) | Applies a 2D translation (X,Y) to the video image. Part of the transformation. |
+| **Scale** (Vector2) | Scales the video image. Part of the `Reposition` transform. Default is 1,1 (no scaling). |
+| **FlipHorizontally** (Boolean) | Flips the incoming video image upside down. The name is kept for existing projects. |
 | **FlipVertically** (Boolean) | Mirrors the incoming video image left to right. The name is kept for existing projects. |
 | **ApplyRotationData** (Single) | Applies a rotation to the video image in degrees. This is used for correcting orientation. |
-| **Control3Value** (Single) | Value for Control3. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
-| **ResolutionFpsType** (Int32) | Selects how resolution and FPS are determined. 'Custom' allows manual input, otherwise the largest mode up to 1080p is used. |
-| **CameraSettings** (String) | Camera values committed with OK or Apply in the settings window (see OpenSettings), stored with the project and applied again whenever the camera opens. Edit them in the window rather than here. |
-| **Control2Value** (Single) | Value for Control2. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
-| **Reconnect** (Boolean) | A trigger to force a reconnection to the video device, which can be useful if the device becomes unresponsive or if settings have been changed externally. |
+| **NormalizedControlValues** (Boolean) | If enabled, Control1Value..Control4Value range from 0 to 1 over each control's range as the camera reports it. If disabled, they are in the camera's own units, the numbers the settings window shows. |
+| **Control1** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
 | **Control1Value** (Single) | Value for Control1. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
-| **Scale** (Vector2) | Scales the video image. Part of the `Reposition` transform. Default is 1,1 (no scaling). |
-| **OpenSettings** (Boolean) | Opens the camera settings window: every control the camera supports (brightness, contrast, white balance, pan, tilt, zoom, focus...) with sliders and Auto switches, the same on Windows, Linux and macOS. Values committed with OK or Apply are stored in CameraSettings. |
-| **Control4** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
-| **FlipHorizontally** (Boolean) | Flips the incoming video image upside down. The name is kept for existing projects. |
-| **CustomResolution** (Int2) | Manually specify a resolution (width and height). A size the device does not offer is scaled, which costs CPU time. Default is 0,0 (largest mode up to 1080p). |
-| **Control3** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
-| **Reposition** (Vector2) | Applies a 2D translation (X,Y) to the video image. Part of the transformation. |
-| **InputDeviceName** (String) | The name of the video capture device to use. The dropdown lists all devices detected on the system. |
 | **Control2** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
-
+| **Control2Value** (Single) | Value for Control2. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
+| **Control3** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
+| **Control3Value** (Single) | Value for Control3. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
+| **Control4** (String) | A camera control to drive from the graph, such as Pan, Tilt, Zoom or Focus. The dropdown lists what the selected camera supports. |
+| **Control4Value** (Single) | Value for Control4. Sent to the camera whenever it changes; with NormalizedControlValues it is 0..1 over the control's range. |
 
 ## Outputs
 | Name | Type |
@@ -48,3 +47,5 @@ Tips:
 | **Resolution** | T3.Core.DataTypes.Vector.Int2 |
 | **Status** | System.String |
 | **UpdateCount** | System.Int32 |
+| **ControlsCatalog** | System.String |
+

@@ -1,4 +1,4 @@
-﻿# ViscaCamera
+# ViscaCamera
 
 *in [Lib.io.ptz](README.md)*
 

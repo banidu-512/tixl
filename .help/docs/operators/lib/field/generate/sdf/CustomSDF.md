@@ -4,7 +4,7 @@
 
 Creates an SDF from a short HLSL code fragment.
 
-DistanceFunction is the body of a function: `p` is the sample position (float3), and the code must return the signed distance to the surface. Offset, A, B and C are available as parameters, and a GLSL-style mod() is predefined. The default code generates a sphere; the presets contain many fractal examples.
+DistanceFunction is the body of a function: `p` is the sample position (float3), and the code must return the signed distance to the surface. Offset, A, B, C, D and E are available as parameters, and a GLSL-style mod() is predefined. The default code generates a sphere; the presets contain many fractal examples.
 
 Render the result with [RaymarchField] and inspect it with [VisualizeFieldDistance]. Modify it with [TransformField], [BendField], [RepeatPolar] and other field operators.
 
@@ -19,6 +19,8 @@ Full documentation: https://help.tixl.app/advanced/UsingCustomShaders/
 | **A** (Single) | Generic parameter available as A in the code. |
 | **B** (Single) | Generic parameter available as B in the code. |
 | **C** (Single) | Generic parameter available as C in the code. |
+| **D** (Single) | Generic parameter available as D in the code. |
+| **E** (Single) | Generic parameter available as E in the code. |
 | **DistanceFunction** (String) | HLSL function body that returns the distance for position p. |
 | **AdditionalDefines** (String) | Optional HLSL code inserted before the function, e.g. for helper functions or #defines. |
 

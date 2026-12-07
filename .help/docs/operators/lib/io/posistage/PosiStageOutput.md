@@ -1,4 +1,4 @@
-﻿# PosiStageOutput
+# PosiStageOutput
 
 *in [Lib.io.posistage](README.md)*
 

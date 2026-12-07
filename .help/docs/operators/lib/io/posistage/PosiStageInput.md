@@ -1,4 +1,4 @@
-﻿# PosiStageInput
+# PosiStageInput
 
 *in [Lib.io.posistage](README.md)*
 

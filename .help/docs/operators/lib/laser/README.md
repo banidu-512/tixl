@@ -2,6 +2,7 @@
 
 ## Sub-namespaces
 
+- [Lib.laser.calibrator](calibrator/README.md)
 - [Lib.laser.camera](camera/README.md)
 - [Lib.laser.convert](convert/README.md)
 - [Lib.laser.input](input/README.md)

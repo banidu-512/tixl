@@ -1,4 +1,4 @@
-﻿# WebServer
+# WebServer
 
 *in [Lib.io.http](README.md)*
 

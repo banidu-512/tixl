@@ -1,4 +1,4 @@
-﻿# OnvifCamera
+# OnvifCamera
 
 *in [Lib.io.ptz](README.md)*
 

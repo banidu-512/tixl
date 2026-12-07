@@ -2,7 +2,6 @@
 
 ## Operators
 
-- [**AssimpExport**](AssimpExport.md) — Writes a mesh, a polygon geometry or a point cloud to a 3D file with Assimp.
 - [**FilesInFolder**](FilesInFolder.md) — Scans a folder for all existing files and outputs them as a string list that can be used with [PickStringFromList].
 - [**ReadFile**](ReadFile.md) — Reads a file on the local disk and outputs the content as a string.
 - [**WriteObj**](WriteObj.md) — Exports the connected mesh as a Wavefront .obj file.

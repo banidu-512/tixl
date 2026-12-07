@@ -22,10 +22,9 @@ Tips:
 |---|---|
 | **Connect** (Boolean) | Starts or stops pulling the stream from `Url`. While on, a lost stream is reconnected automatically. |
 | **Reconnect** (Boolean) | A trigger that drops the current connection and connects again immediately. |
-| **RtmpPort** (Int32) | The TCP port the built-in RTMP server listens on. Default is 1935, the standard RTMP port. Changing it restarts the server. |
 | **Url** (String) | The URL of the network video stream (e.g. rtsp://192.168.1.100/stream1, rtmp://server/app/stream or http://camera/video.mjpg). Changing it reconnects. Ignored while `RtmpServer` is enabled. |
 | **RtmpServer** (Boolean) | Enables the built-in RTMP server. It listens on `RtmpPort` and waits for a publisher (e.g. OBS); the address to push to is shown in `Status`. A publisher that disconnects can reconnect at any time. Disable it to stop the server. |
-
+| **RtmpPort** (Int32) | The TCP port the built-in RTMP server listens on. Default is 1935, the standard RTMP port. Changing it restarts the server. |
 
 ## Outputs
 | Name | Type |
@@ -33,3 +32,4 @@ Tips:
 | **Texture** | T3.Core.DataTypes.Texture2D |
 | **Resolution** | T3.Core.DataTypes.Vector.Int2 |
 | **Status** | System.String |
+

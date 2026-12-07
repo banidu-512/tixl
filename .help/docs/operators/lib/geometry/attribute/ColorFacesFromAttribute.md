@@ -12,7 +12,7 @@ AKA: palette, tint chunks, color by id, ColorFromAttribute
 | Name (Relevancy & Type) | Description |
 |---|---|
 | **Geometry** (Geometry Required) | — |
-| **Colors** (List`1 Required) | List of colors to pick from. |
+| **Colors** (List`1) | List of colors to pick from. |
 | **Attribute** (String) | Attribute used as index into the color list. |
 | **Wrap** (Int32) | Repeat: indices beyond the list start over. Clamp: they use the last color. |
 | **OnlySelected** (Boolean) | Only colors faces with a Selection attribute above 0.5. |

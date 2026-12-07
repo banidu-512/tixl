@@ -12,7 +12,6 @@
 - [**FractalSDF**](FractalSDF.md) — Generates a Mandelbox fractal as an SDF.
 - [**HeightMapSdf**](HeightMapSdf.md) — Generates a terrain-like SDF from a height map texture.
 - [**Image2dSDF**](Image2dSDF.md) — Uses the grayscale of a texture as distance data, projected onto the XY plane and extruded infinitely along Z.
-- [**MeshToSDF**](MeshToSDF.md) — Bakes a signed distance field volume from a triangle mesh.
 - [**OctahedronSDF**](OctahedronSDF.md) — Generates an octahedron as an SDF.
 - [**PlaneSDF**](PlaneSDF.md) — Generates an infinite flat plane as an SDF.
 - [**PrismSDF**](PrismSDF.md) — Generates a 3- or 6-sided prism as an SDF.

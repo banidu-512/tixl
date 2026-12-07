@@ -2,7 +2,6 @@
 
 ## Operators
 
-- [**AssimpImport**](AssimpImport.md) — Loads a 3D model file with Assimp as mesh, points, polygon geometry and skeleton with animations.
 - [**CubeMesh**](CubeMesh.md) — Generates a box mesh with configurable subdivisions and UV layouts.
 - [**CylinderMesh**](CylinderMesh.md) — Generates a cylinder or cone mesh with optional caps.
 - [**DelaunayMesh**](DelaunayMesh.md) — Generates a flat mesh by constrained Delaunay triangulation of a closed boundary outline on the XY plane. The boundary points become constraint edges, so concave outlines are filled correctly.

@@ -1,4 +1,4 @@
-﻿# FreeDInput
+# FreeDInput
 
 *in [Lib.io.freed](README.md)*
 

@@ -19,13 +19,13 @@ Also check out the [HowToDrawThings] tutorial.
 |---|---|
 | **SubTree** (Command Required) | — |
 | **Texture** (Texture2D Relevant) | Equirectangular image or cube map. If not connected, the Fallback environment is used. |
-| **UpdateLive** (Boolean) | Recomputes the prefiltered environment when the image or exposure changes. This allows animated Exposure values and live images but can significantly decrease rendering performance. |
-| **Exposure** (Single) | Brightness with which the scene is lit by the environment.<br/><br/>Changes are only applied while UpdateLive is enabled. |
+| **UpdateLive** (Boolean) | Recomputes the prefiltered environment every frame, which can significantly decrease rendering performance.<br/><br/>Changes to the Texture, Orientation, Exposure or QualityFactor are applied without it. Only enable it for a texture whose content changes without the graph noticing, e.g. a render target that another part of the graph draws into. |
+| **Exposure** (Single) | Brightness with which the scene is lit by the environment.<br/><br/>Changing it prefilters the environment again, so animating it costs as much as UpdateLive. |
 | **RenderBackground** (Boolean) | If turned on the environment will be visible to the camera by being mapped on a sphere mesh around the scene. |
 | **BackgroundBlur** (Single) | Defines how much the image on the sphere in the background is blurred.<br/> |
 | **BackgroundColor** (Vector4) | Tints the background with the selected color.<br/><br/>Does not affect the color of the light and/or reflection. |
 | **BackgroundDistance** (Single) | Sets the radius for the sphere mesh that surrounds the scene.<br/><br/>ProTip: Clipping of the background can be prevented either by this setting or by the "NearFarClip" settings in the used camera. |
-| **QualityFactor** (Single) | Factor applied to the sample count used for prefiltering the roughness levels.<br/>With UpdateLive enabled this has a significant impact on performance, so reduce it until artifacts become visible. |
+| **QualityFactor** (Single) | Factor applied to the sample count used for prefiltering the roughness levels.<br/>Higher values cost more each time the environment is prefiltered. With UpdateLive enabled this has a significant impact on performance, so reduce it until artifacts become visible. |
 | **Orientation** (Single) | Rotates an equirectangular Texture around the vertical axis. |
 | **Fallback** (Int32) | Environment used if no Texture is connected: 0 = studio, 1 = church interior, 2 = black. |
 

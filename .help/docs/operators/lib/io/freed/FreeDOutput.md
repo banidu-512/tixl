@@ -1,4 +1,4 @@
-﻿# FreeDOutput
+# FreeDOutput
 
 *in [Lib.io.freed](README.md)*
 

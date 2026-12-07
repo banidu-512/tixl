@@ -1,4 +1,4 @@
-﻿# WebSocketServer
+# WebSocketServer
 
 *in [Lib.io.websocket](README.md)*
 

@@ -1,4 +1,4 @@
-﻿# ArtnetInput
+# ArtnetInput
 
 *in [Lib.io.dmx](README.md)*
 
@@ -7,7 +7,7 @@ Receives DMX data over the network using the Art-Net protocol.
 This operator listens for Art-Net packets on the local network, allowing you to receive DMX data from lighting consoles, media servers, or other Art-Net-enabled devices. It can listen to multiple DMX universes simultaneously.
 
 Tips:
-- Pick the bind adapter on the Settings window's Networking page (per machine).
+- Pick the adapter for ArtNet in Settings → Networking (bindings are per machine).
 - `StartUniverse` and `NumUniverses` define the range of DMX universes to listen to.
 - The output is a list of lists. The outer list corresponds to the universes, and each inner list contains the 512 channel values for that universe.
 

@@ -1,4 +1,4 @@
-﻿# SacnOutput
+# SacnOutput
 
 *in [Lib.io.dmx](README.md)*
 

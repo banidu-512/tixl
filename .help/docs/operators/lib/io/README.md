@@ -2,7 +2,6 @@
 
 ## Sub-namespaces
 
-- [Lib.io.ai](ai/README.md)
 - [Lib.io.audio](audio/README.md)
 - [Lib.io.data](data/README.md)
 - [Lib.io.dmx](dmx/README.md)

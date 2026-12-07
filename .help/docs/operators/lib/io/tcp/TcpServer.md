@@ -1,4 +1,4 @@
-﻿# TcpServer
+# TcpServer
 
 *in [Lib.io.tcp](README.md)*
 
