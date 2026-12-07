@@ -333,3 +333,6 @@ shadertoolsconfig.json
 result
 result-*
 Installer/dependencies/downloads/*.exe
+
+# Local relay builds / editor relay test artifacts (never shipped)
+deploy-out/
