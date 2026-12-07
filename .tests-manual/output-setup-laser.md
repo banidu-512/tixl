@@ -74,6 +74,20 @@ Select the [LaserCamera] in the flow outliner's CONTENT column, untick **Update*
 - The residual is small (a few pixels) when the entered field positions match where the beam actually landed.
 - **Clear Solve** returns to the manual aim at once, and the points stay in the list. `Ctrl+Z` restores the solve, another `Ctrl+Z` clears it again.
 
+## Step: The [LaserCalibrator] walks a camera calibration end to end
+
+**Action:**
+1. Point the scanner camera at the laser's projection surface and feed it into the graph as a [VideoStreamInput].
+2. Add a [LaserCalibrator], wire the camera into its texture input, set **OutputRef** to the laser output and **Model Name** to that output's model, and turn **Capture** on.
+3. Follow the **Guidance** line — and the guided view when **Show Debug** is on — through the stages: aim and threshold check, the scan-rate search, the grid sweep, colour timing, diode balance, and the verify pass.
+4. Leave **Capture** on until the guidance reports completion, then turn it off and open the output's setup card.
+
+**Expected:**
+- The **Guidance** output names exactly one thing to do next at every stage; the guided view shows the camera image with the threshold cut, accepted and rejected blobs, and the precondition checklist.
+- The scan-rate stage probes the real device and settles on a rate; a measured rate only replaces the configured one when it beat the current setting's cut ratio.
+- The sweep, colour and balance stages each report their measurement on the calibrator's outputs; with **Save On Success** on, the measured warp, colour shifts and diode gains are stored for the **Model Name** in the device database.
+- The output card's **Device calibration (camera)** row then shows the stored dots and error summary for that model, and ticking it re-aims every outgoing point through the measured warp. Turning **Capture** off hands the beam back to the normal output.
+
 ## Step: Device settings apply while streaming
 
 **Action:**
