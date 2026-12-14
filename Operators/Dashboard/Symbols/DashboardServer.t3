@@ -1,0 +1,24 @@
+{
+  "FormatVersion": 3,
+  "Id": "7a2f4c8e-9b1d-4e3f-a5c6-2d8e9f0a1b2c"/*DashboardServer*/,
+  "Inputs": [
+    {
+      "Id": "b3c4d5e6-f7a8-4b9c-8d1e-0f2a3b4c5d6e"/*Enabled*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "c5d6e7f8-a9b0-4c1d-9e2f-3a4b5c6d7e8f"/*Port*/,
+      "DefaultValue": 44101
+    },
+    {
+      "Id": "d7e8f9a0-b1c2-4d3e-8f4a-5b6c7d8e9f0a"/*AllowLan*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "e9f0a1b2-c3d4-4e5f-9a6b-7c8d9e0f1a2b"/*Token*/,
+      "DefaultValue": ""
+    }
+  ],
+  "Children": [],
+  "Connections": []
+}
