@@ -13,6 +13,7 @@ using ImGuiNET;
 using NAudio.Midi;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using T3.Editor.ControlSurfaces;
 using T3.Editor.Gui.Interaction.Timing;
 using T3.Core.Animation;
 using T3.Core.IO;
