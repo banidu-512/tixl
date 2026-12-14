@@ -29,6 +29,8 @@ using T3.Editor.UiModel.Commands.Graph;
 using T3.Editor.UiModel.Modification;
 using T3.Editor.UiModel.ProjectHandling;
 using T3.Editor.Gui.InputUi.SimpleInputUis;
+using T3.Editor.ControlSurfaces;
+using T3.Core.Logging;
 using T3.Editor.UiModel.Selection;
 using T3.Serialization;
 
@@ -613,7 +615,17 @@ public abstract class InputValueUi<T> : IInputUi
                          SnapshotControlView.DrawSnapshotActionMenuItems(compositionSymbol, symbolChildUi, input, reserveCheckmarkColumn: true);
                      }
 
-                     CustomComponents.SeparatorLine();
+                     
+                     if (CustomComponents.DrawMenuItem(_addToDashboardItemId, Icon.None, "Add to dashboard",
+                                                       isEnabled: inputSlot.Input.Value is InputValue<float> dashboardValue && float.IsFinite(dashboardValue.Value)))
+                     {
+                         if (ProjectView.Focused?.CompositionInstance is { } dashboardComposition
+                             && dashboardComposition.Children.TryGetChildInstance(symbolChildUi.Id, out var dashboardParameter))
+                         {
+                             Log.Debug(ControlSurfaceQuickAdd.AddParameterToDashboard(dashboardComposition, dashboardParameter, input.Id));
+                         }
+                     }
+CustomComponents.SeparatorLine();
                      CustomComponents.DrawMenuGroupLabel("Symbol");
 
                      if (CustomComponents.DrawMenuItem(_setAsDefaultItemId, Icon.Pin, "Set as Default",
@@ -746,6 +758,7 @@ public abstract class InputValueUi<T> : IInputUi
     private static readonly int _renameItemId = "renameParam".GetHashCode();
     private static readonly int _inputSettingsItemId = "paramInputSettings".GetHashCode();
     private static readonly int _publishAsInputItemId = "publishAsInput".GetHashCode();
+    private static readonly int _addToDashboardItemId = "addToDashboardParam".GetHashCode();
     private static readonly int _jumpToPreviousKeyframeItemId = "jumpToPreviousKeyframe".GetHashCode();
     private static readonly int _jumpToNextKeyframeItemId = "jumpToNextKeyframe".GetHashCode();
     private static readonly int _removeKeyframeItemId = "removeKeyframe".GetHashCode();

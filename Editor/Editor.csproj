@@ -88,6 +88,7 @@
 
     <!-- ======================= Project References =========================== -->
     <ItemGroup>
+        <FrameworkReference Include="Microsoft.AspNetCore.App" />
         <ProjectReference Include="..\Core\Core.csproj" />
     <ProjectReference Include="..\Graphics\Graphics.csproj" />
     <ProjectReference Include="..\Graphics.D3D11\Graphics.D3D11.csproj" />
@@ -95,6 +96,7 @@
     <ProjectReference Include="..\Graphics.Compat\Graphics.Compat.csproj" />
     <ProjectReference Include="..\SdlPlatform\SdlPlatform.csproj" />
         <ProjectReference Include="..\IoServices\IoServices.csproj" />
+        <ProjectReference Include="..\EditorControlSurfaces\EditorControlSurfaces.csproj" />
         <ProjectReference Include="..\OperatorCompiler\OperatorCompiler.csproj" />
         <ProjectReference Include="..\Logging\Logging.csproj" />
         <ProjectReference Include="..\SilkWindows\SilkWindows.csproj" />

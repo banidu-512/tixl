@@ -332,6 +332,40 @@ public sealed class UserSettings : Settings<UserSettings.ConfigData>
         /// migrated into the per-service fields on load and kept only so older files load cleanly.</summary>
         public string NetworkInterface = "";
 
+        /// <summary>Preferred HTTP port of the Control Surfaces browser dashboard (Settings → Dashboard).</summary>
+        public int ControlSurfaceDashboardPort = 44100;
+
+        /// <summary>Bind the Control Surfaces browser dashboard to all network interfaces (Settings → Dashboard).
+        /// LAN access requires the generated token.</summary>
+        public bool ControlSurfaceAllowLanClients;
+
+        /// <summary>Enlarge the Control Surfaces' hit targets (bigger grips and handles) for touch screens.</summary>
+        public bool ControlSurfaceTouchMode;
+
+        /// <summary>How the dashboard authenticates clients (Settings → Dashboard): "None" (open),
+        /// "Generated" (6-digit pairing code), or "Custom" (a user-set password).</summary>
+        public string ControlSurfaceTokenMode = "Generated";
+
+        /// <summary>Custom dashboard access password used when ControlSurfaceTokenMode is "Custom".</summary>
+        public string ControlSurfaceCustomToken = "";
+
+        /// <summary>Streams dashboard values over the WebRTC data channel for lowest latency.
+        /// Off by default: the native datachannel library has crashed (access violation), and
+        /// HTTP polling is the stable fallback.</summary>
+        public bool ControlSurfaceUseWebRtc = false;
+
+        /// <summary>Local UDP port used by Control Surfaces OSC input mappings.</summary>
+        public int ControlSurfaceOscInputPort = 9000;
+
+        /// <summary>
+        /// Destination host for Control Surfaces OSC feedback. Machine-local so a layout can move
+        /// between machines without carrying a show network address. Empty falls back to loopback.
+        /// </summary>
+        public string ControlSurfaceOscOutputHost = "127.0.0.1";
+
+        /// <summary>Destination UDP port for Control Surfaces OSC feedback. Zero disables feedback.</summary>
+        public int ControlSurfaceOscOutputPort;
+
         /// <summary>The adapter boygroup hosting and LAN discovery bind to (Settings → Networking).
         /// Empty = all interfaces.</summary>
         public string BoygroupInterface = "";

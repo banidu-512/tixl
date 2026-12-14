@@ -312,7 +312,50 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         lock (_contextLock)
         {
             PrepareData(drawData);
-            DrawData(drawData);
+
+            // Native detach spike: render the main view without the control-surface window's list,
+            // then render just that list into the detached second window.
+            var detachedWindow = ControlSurfaceNativeWindow.NativeWindow;
+            if (detachedWindow == null)
+            {
+                DrawData(drawData, drawData.DisplayPos, drawData.DisplaySize, _ => true);
+                return;
+            }
+
+            var capturedPos = ControlSurfaceNativeWindow.CapturedPos;
+            var capturedSize = ControlSurfaceNativeWindow.CapturedSize;
+
+            // The surface's lists (its window plus registered child panes) are captured by pointer.
+            // Popups and tooltips spawned by detached content cannot be identified exactly (ImGui.NET
+            // exposes no owner metadata), so they render over the hidden ghost slot in the main view —
+            // a small cosmetic gap. Any rect-based heuristic leaks main-view windows instead, which is
+            // far worse.
+            unsafe bool BelongsToSurface(ImDrawListPtr list)
+                => ControlSurfaceNativeWindow.IsOwnList((IntPtr)list.NativePtr) || list.CmdBuffer.Size == 0;
+
+            DrawData(drawData, drawData.DisplayPos, drawData.DisplaySize, list => !BelongsToSurface(list));
+
+            detachedWindow.PrepareRenderingFrame();
+            // Scale to fit when the second window is smaller than the captured surface, but
+            // never zoom past 1:1: enlarging the window keeps the widgets at their native size
+            // (matching the editor and the fixed-grid surface) instead of blowing them up, and
+            // spare space collects at the bottom/right like the in-editor top-left anchoring.
+            var windowSize = new Vector2(detachedWindow.Width, detachedWindow.Height);
+            var surfaceScale = capturedSize.X > 0 && capturedSize.Y > 0
+                ? MathF.Min(1f, MathF.Min(windowSize.X / capturedSize.X, windowSize.Y / capturedSize.Y))
+                : 1f;
+            // Shrink-to-fit centers (small windows read as a filled dashboard); native size pins
+            // the surface to the window's top-left corner.
+            var viewportOrigin = surfaceScale < 1f
+                ? (windowSize - capturedSize * surfaceScale) * 0.5f
+                : Vector2.Zero;
+            DrawData(drawData,
+                     capturedPos,
+                     capturedSize,
+                     BelongsToSurface,
+                     viewportOrigin,
+                     surfaceScale);
+            detachedWindow.SwapChain.Present(0);
         }
     }
 
@@ -367,12 +410,12 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
     //Note : mrvux : unless you use multi viewport, you can set to 1, I leave 16 for safety here since it's only called once per frame, better than accumulating GC
     private readonly T3.Graphics.Viewport[] _prevViewports = new T3.Graphics.Viewport[16];
 
-    private void DrawData(ImDrawDataPtr drawData)
+    private void DrawData(ImDrawDataPtr drawData, Vector2 renderOrigin, Vector2 renderSize, Func<ImDrawListPtr, bool> listFilter,
+                          Vector2 viewportOrigin = default, float scale = 1f)
     {
         // Setup orthographic projection matrix into our constant buffer
-        // Our visible imgui space lies from draw_data->DisplayPos (top left) to draw_data->DisplayPos+data_data->DisplaySize (bottom right). 
-        var imGuiIO = ImGui.GetIO();
-        var projectionMatrix = Matrix4x4.CreateOrthographicOffCenter(0.0f, imGuiIO.DisplaySize.X, imGuiIO.DisplaySize.Y, 0.0f, -1.0f, 1.0f);
+        // Our visible imgui space lies from renderOrigin (top left) to renderOrigin+renderSize (bottom right).
+        var projectionMatrix = Matrix4x4.CreateOrthographicOffCenter(renderOrigin.X, renderOrigin.X + renderSize.X, renderOrigin.Y + renderSize.Y, renderOrigin.Y, -1.0f, 1.0f);
 
         ResourceUtils.WriteDynamicBufferData<Matrix4x4>(_deviceContext, _vertexConstantBuffer, projectionMatrix);
 
@@ -380,8 +423,8 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         // dozen reads from the driver, which is a thing Vulkan cannot do at all.
         _deviceContext.PushState(StateGroups.All);
 
-        // Setup viewport
-        _deviceContext.Rasterizer.SetViewport(0, 0, drawData.DisplaySize.X, drawData.DisplaySize.Y);
+        // Setup viewport (origin + scale place the projection, e.g. letterboxed in the detached window)
+        _deviceContext.Rasterizer.SetViewport(viewportOrigin.X, viewportOrigin.Y, renderSize.X * scale, renderSize.Y * scale);
 
         // Bind shader and vertex buffers
         int stride = Unsafe.SizeOf<ImDrawVert>();
@@ -409,13 +452,17 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         // Render command lists
         int vtxOffset = 0;
         int idxOffset = 0;
-        Vector2 pos = drawData.DisplayPos;
+        Vector2 pos = renderOrigin;
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
             var cmdList = drawData.CmdLists[n];
+            var renderList = listFilter(cmdList);
             for (int cmdI = 0; cmdI < cmdList.CmdBuffer.Size; cmdI++)
             {
                 var cmd = cmdList.CmdBuffer[cmdI];
+                if (!renderList)
+                    continue;
+
                 if (cmd.UserCallback != IntPtr.Zero)
                 {
                     // Markers rather than functions: the sampler switch is the only callback the editor emits.
@@ -434,8 +481,10 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
                 }
                 else
                 {
-                    _deviceContext.Rasterizer.SetScissorRectangle((int)(cmd.ClipRect.X - pos.X), (int)(cmd.ClipRect.Y - pos.Y),
-                                                                  (int)(cmd.ClipRect.Z - pos.X), (int)(cmd.ClipRect.W - pos.Y));
+                    var scissorMin = (new Vector2(cmd.ClipRect.X, cmd.ClipRect.Y) - pos) * scale + viewportOrigin;
+                    var scissorMax = (new Vector2(cmd.ClipRect.Z, cmd.ClipRect.W) - pos) * scale + viewportOrigin;
+                    _deviceContext.Rasterizer.SetScissorRectangle((int)scissorMin.X, (int)scissorMin.Y,
+                                                                  (int)scissorMax.X, (int)scissorMax.Y);
 
                     //This set native pointer without using QueryInterface or new, which allows a "GC free" cast
 

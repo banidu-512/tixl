@@ -10,6 +10,7 @@ using T3.Core.IO;
 using T3.Core.Logging;
 using T3.Serialization;
 using T3.Core.Resource;
+using T3.Core.Settings.ControlSurfaces;
 using T3.Core.Video;
 
 namespace T3.Core.Settings;
@@ -37,6 +38,7 @@ public sealed class CompositionSettings
     public AudioMixConfig Audio { get; init; } = new();
     public ExportConfig Export { get; init; } = new();
     public ProxyConfig Proxy { get; init; } = new();
+    public List<ControlSurfaceLayout> ControlSurfaces { get; set; } = [];
 
     public bool TryGetMainSoundtrack(IResourceConsumer? instance, [NotNullWhen(true)] out AudioClipResourceHandle? soundtrack)
     {
@@ -228,7 +230,7 @@ public sealed class CompositionSettings
         // Disabled settings are dropped on save so cleaned-up ops don't keep carrying a stale block.
         // Un-migrated legacy clips are kept regardless: they are content awaiting conversion to [AudioClip] ops.
         // A non-default proxy keeps the block too - the codec choice travels with the project either way.
-        var hasSettings = Enabled || Playback.AudioClips.Count > 0 || Proxy.HasNonDefaults;
+        var hasSettings = Enabled || Playback.AudioClips.Count > 0 || Proxy.HasNonDefaults || ControlSurfaces.Count > 0;
         if (!hasSettings)
             return;
 
@@ -267,6 +269,20 @@ public sealed class CompositionSettings
                 }
             }
             writer.WriteEndObject();
+
+            if (ControlSurfaces.Count > 0)
+            {
+                writer.WritePropertyName(nameof(ControlSurfaces));
+                writer.WriteStartArray();
+                foreach (var layout in ControlSurfaces)
+                {
+                    if (layout == null)
+                        writer.WriteNull();
+                    else
+                        JToken.FromObject(layout).WriteTo(writer);
+                }
+                writer.WriteEndArray();
+            }
 
             // Audio mix section
             writer.WritePropertyName("Audio");
@@ -342,6 +358,7 @@ public sealed class CompositionSettings
         var settings = new CompositionSettings
                        {
                            Enabled = JsonUtils.ReadValueSafe(settingsToken, nameof(Enabled), false),
+                           ControlSurfaces = ReadControlSurfaces(settingsToken),
                            Playback = new PlaybackConfig
                                       {
                                           AudioClips = clips,
@@ -405,6 +422,7 @@ public sealed class CompositionSettings
         var settings = new CompositionSettings
                        {
                            Enabled = JsonUtils.ReadValueSafe(settingsToken, nameof(Enabled), false),
+                           ControlSurfaces = ReadControlSurfaces(settingsToken),
                            Playback = new PlaybackConfig
                                       {
                                           AudioClips = clips,
@@ -435,6 +453,28 @@ public sealed class CompositionSettings
         }
 
         return settings;
+    }
+
+    private static List<ControlSurfaceLayout> ReadControlSurfaces(JObject settingsToken)
+    {
+        if (settingsToken[nameof(ControlSurfaces)] is not JArray layoutsToken)
+            return [];
+
+        var layouts = new List<ControlSurfaceLayout>(layoutsToken.Count);
+        foreach (var layoutToken in layoutsToken)
+        {
+            try
+            {
+                if (layoutToken.ToObject<ControlSurfaceLayout>() is { } layout)
+                    layouts.Add(layout);
+            }
+            catch (JsonException exception)
+            {
+                Log.Warning($"Skipping unreadable control-surface layout: {exception.Message}");
+            }
+        }
+
+        return layouts;
     }
 
     private static IEnumerable<TimelineAudioClip> GetClips(JToken token)

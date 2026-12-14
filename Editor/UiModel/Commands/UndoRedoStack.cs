@@ -54,7 +54,16 @@ public static class UndoRedoStack
         {
             Clear();
         }
+
+        CommandAdded?.Invoke(command);
     }
+
+    /// <summary>
+    /// Fired after every locally added command, before it executes. Control-surface learn mode
+    /// uses this to capture the next parameter edit the user touches anywhere in the project.
+    /// Remote collab edits bypass Add() and never raise this.
+    /// </summary>
+    internal static event Action<ICommand>? CommandAdded;
 
     internal static string? GetNextUndoTitle()
     {

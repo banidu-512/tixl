@@ -27,6 +27,7 @@ using T3.Editor.Gui.Windows.Analyze;
 using T3.Editor.Gui.Windows.Layouts;
 using T3.Core.Logging;
 using T3.IoServices;
+using T3.IoServices.Midi;
 using T3.Core.Model;
 using T3.Core.Operator;
 using T3.Core.Resource.ShaderCompiling;
@@ -479,6 +480,55 @@ internal static partial class DebugServer
                 HandleOpenWindow(request, context);
                 break;
 
+            case "scrollControlSurface":
+                HandleScrollControlSurface(request, context);
+                break;
+
+            case "setControlSurfaceMode":
+                HandleSetControlSurfaceMode(request, context);
+                break;
+
+            case "openWidgetSearch":
+                HandleOpenWidgetSearch(request, context);
+                break;
+
+            case "openWidgetPalette":
+                HandleOpenWidgetPalette(request, context);
+                break;
+
+            case "addControlSurfaceWidget":
+                HandleAddControlSurfaceWidget(request, context);
+                break;
+
+            case "getControlSurfaceInfo":
+                HandleGetControlSurfaceInfo(request, context);
+                break;
+
+            case "setControlSurfaceWidgetState":
+                HandleSetControlSurfaceWidgetState(request, context);
+                break;
+
+            case "quickAddControlSurfaceParameter":
+                HandleQuickAddControlSurfaceParameter(request, context);
+                break;
+            case "quickAddOperatorsToDashboard": HandleQuickAddOperatorsToDashboard(request, context); break;
+
+            case "arrangeControlSurface":
+                HandleArrangeControlSurface(request, context);
+                break;
+
+            case "openDashboardAppWindow":
+                HandleOpenDashboardAppWindow(context);
+                break;
+
+            case "getDashboardInfo":
+                HandleGetDashboardInfo(context);
+                break;
+
+            case "toggleNativeDashboardWindow":
+                HandleToggleNativeDashboardWindow(context);
+                break;
+
             case "select":
             {
                 var view = ProjectView.Focused;
@@ -506,6 +556,18 @@ internal static partial class DebugServer
 
             case "setInput":
                 HandleSetInput(request, context);
+                break;
+
+            case "startControlSurfaceIntegrationTest":
+                HandleStartControlSurfaceIntegrationTest(request, context);
+                break;
+
+            case "stopControlSurfaceIntegrationTest":
+                HandleStopControlSurfaceIntegrationTest(request, context);
+                break;
+
+            case "sendControlSurfaceTestMidi":
+                HandleSendControlSurfaceTestMidi(request, context);
                 break;
 
             case "getOutput":
@@ -2935,6 +2997,261 @@ internal static partial class DebugServer
         context.SendError("NOT_FOUND", $"No window of type '{name}'");
     }
 
+    /// <summary>
+    /// Scrolls the Control Surface window to a vertical offset so its lower sections can be captured.
+    /// The offset is applied by the window on its next frame.
+    /// </summary>
+    private static void HandleScrollControlSurface(JObject request, RequestContext context)
+    {
+        var y = request["y"]?.Value<float?>();
+        if (y == null || y < 0)
+        {
+            context.SendError("MISSING_PARAM", "scrollControlSurface requires a non-negative 'y'");
+            return;
+        }
+
+        ControlSurfaceWindow.PendingScrollY = y.Value;
+        context.SendOk(new JObject { ["y"] = y.Value });
+    }
+
+    /// <summary>
+    /// Forces the control-surface window's Operate (true) or Edit (false) mode on its next frame.
+    /// </summary>
+    private static void HandleSetControlSurfaceMode(JObject request, RequestContext context)
+    {
+        var operate = request["operate"]?.Value<bool?>();
+        if (operate == null)
+        {
+            context.SendError("MISSING_PARAM", "setControlSurfaceMode requires a boolean 'operate'");
+            return;
+        }
+
+        ControlSurfaceWindow.PendingOperateMode = operate.Value;
+        context.SendOk(new JObject { ["operate"] = operate.Value });
+    }
+
+    /// <summary>
+    /// Reflows the control-surface window's selected page into a tight grid on its next frame
+    /// (debug helper for the Arrange widgets button).
+    /// </summary>
+    private static void HandleArrangeControlSurface(JObject request, RequestContext context)
+    {
+        ControlSurfaceWindow.PendingArrangePage = true;
+        context.SendOk(new JObject());
+    }
+
+    /// <summary>
+    /// Opens the dashboard in a separate chromium app window (debug helper for the Detach button).
+    /// </summary>
+    private static void HandleOpenDashboardAppWindow(RequestContext context)
+    {
+        var dashboard = WindowManager.ControlSurfaceWindow;
+        if (!dashboard.DashboardIsRunning)
+        {
+            context.SendError("NOT_RUNNING", "The control-surface dashboard is not running");
+            return;
+        }
+
+        var url = $"http://127.0.0.1:{dashboard.DashboardPort}/";
+        if (!T3.Editor.ControlSurfaces.ControlSurfaceAppWindow.TryOpenInAppWindow(url, out var error))
+        {
+            context.SendError("NO_APP_WINDOW", error);
+            return;
+        }
+
+        context.SendOk(new JObject { ["url"] = url });
+    }
+
+    /// <summary>
+    /// Reports the dashboard server state: running flag, port, bind mode and (for LAN sessions)
+    /// the access token browsers must enter. The debug server only accepts loopback connections.
+    /// </summary>
+    private static void HandleGetDashboardInfo(RequestContext context)
+    {
+        var dashboard = WindowManager.ControlSurfaceWindow;
+        context.SendOk(new JObject
+        {
+            ["isRunning"] = dashboard.DashboardIsRunning,
+            ["port"] = dashboard.DashboardPort,
+            ["allowLan"] = dashboard.DashboardAllowLanClients,
+            ["token"] = dashboard.DashboardAccessToken ?? "",
+        });
+    }
+
+    /// <summary>
+    /// Opens the control-surface widget search popup on its next frame (debug capture helper for
+    /// the Tab-key search).
+    /// </summary>
+    private static void HandleOpenWidgetSearch(JObject request, RequestContext context)
+    {
+        ControlSurfaceWindow.PendingSearchOpen = true;
+        context.SendOk(new JObject());
+    }
+
+    /// <summary>
+    /// Opens the "+ Add widget" catalogue popup on its next frame (debug capture helper).
+    /// </summary>
+    private static void HandleOpenWidgetPalette(JObject request, RequestContext context)
+    {
+        ControlSurfaceWindow.PendingPaletteOpen = true;
+        context.SendOk(new JObject());
+    }
+
+    /// <summary>
+    /// Debug helper: runs the parameter context menu's "Add to dashboard" action
+    /// (<see cref="T3.Editor.ControlSurfaces.ControlSurfaceQuickAdd.AddParameterToDashboard"/>)
+    /// against the focused composition, so the shared quick-add path can be exercised
+    /// without a synthetic right-click.
+    /// </summary>
+    private static void HandleQuickAddControlSurfaceParameter(JObject request, RequestContext context)
+    {
+        var composition = ProjectView.Focused?.CompositionInstance;
+        if (composition == null)
+        {
+            context.SendError("NO_COMPOSITION", "No composition focused");
+            return;
+        }
+
+        if (!Guid.TryParse(request["childId"]?.Value<string>(), out var childId)
+            || !Guid.TryParse(request["inputId"]?.Value<string>(), out var inputId))
+        {
+            context.SendError("INVALID_PARAM", "childId and inputId must be valid GUIDs");
+            return;
+        }
+
+        if (!composition.Children.TryGetChildInstance(childId, out var child))
+        {
+            context.SendError("NO_CHILD", "The requested child is not in the focused composition");
+            return;
+        }
+
+        var result = T3.Editor.ControlSurfaces.ControlSurfaceQuickAdd.AddParameterToDashboard(composition, child, inputId);
+        context.SendOk(new JObject { ["result"] = result });
+    }
+
+        /// <summary>
+        /// Runs the graph context menu's "Add to dashboard" over the given operator instances
+        /// (debug helper for scripted verification).
+        /// </summary>
+        private static void HandleQuickAddOperatorsToDashboard(JObject request, RequestContext context)
+        {
+            var composition = ProjectView.Focused?.CompositionInstance;
+            if (composition == null)
+            {
+                context.SendError("NO_COMPOSITION", "No focused composition.");
+                return;
+            }
+
+            var childIdsToken = request["childIds"];
+            if (childIdsToken is not JArray childIds || childIds.Count == 0)
+            {
+                context.SendError("INVALID_PARAM", "childIds array is required.");
+                return;
+            }
+
+            var instances = new List<Instance>();
+            foreach (var token in childIds)
+            {
+                if (!Guid.TryParse(token.Value<string>(), out var childId)
+                    || !composition.Children.TryGetChildInstance(childId, out var instance, allowCreate: false))
+                {
+                    context.SendError("NO_CHILD", $"No child instance {token.Value<string>()}.");
+                    return;
+                }
+
+                instances.Add(instance);
+            }
+
+            var result = ControlSurfaceQuickAdd.AddInstancesToDashboard(composition, instances);
+            context.SendOk(new JObject { ["result"] = result });
+        }
+
+    /// <summary>
+    /// Toggles the native detachable control-surface window on its next drawn frame (debug helper
+    /// for the Detach/Attach pill button).
+    /// </summary>
+    private static void HandleToggleNativeDashboardWindow(RequestContext context)
+    {
+        T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.PendingToggleDetach = true;
+        context.SendOk(new JObject());
+    }
+
+    /// <summary>
+    /// Adds a control-surface widget by type name on the next drawn frame (debug helper).
+    /// </summary>
+    /// <summary>
+    /// Dumps the focused composition's control-surface layout (pages, control types and bounds)
+    /// so tooling can verify that widget adds persisted.
+    /// </summary>
+    private static void HandleSetControlSurfaceWidgetState(JObject request, RequestContext context)
+    {
+        var index = request["index"]?.Value<int?>();
+        if (index is not { } controlIndex)
+        {
+            context.SendError("MISSING_PARAM", "setControlSurfaceWidgetState requires an 'index'");
+            return;
+        }
+
+        ControlSurfaceWindow.PendingWidgetState =
+            (controlIndex, request["locked"]?.Value<bool>() ?? false, request["visible"]?.Value<bool>() ?? true);
+        context.SendOk(new JObject());
+    }
+
+    private static void HandleGetControlSurfaceInfo(JObject request, RequestContext context)
+    {
+        var composition = ProjectView.Focused?.CompositionInstance;
+        var layout = composition?.Symbol.CompositionSettings?.ControlSurfaces?.FirstOrDefault();
+        if (composition == null || layout == null)
+        {
+            context.SendError("NO_LAYOUT", "The focused composition has no control-surface layout");
+            return;
+        }
+
+        var controls = new JArray();
+        foreach (var page in layout.Pages)
+        {
+            foreach (var control in page.Controls)
+            {
+                if (control == null)
+                    continue;
+
+                controls.Add(new JObject
+                                 {
+                                     ["page"] = page.Name,
+                                     ["type"] = control.Type.ToString(),
+                                     ["label"] = control.Label,
+                                     ["x"] = control.X,
+                                     ["y"] = control.Y,
+                                     ["width"] = control.Width,
+                                     ["height"] = control.Height,
+                                     ["bound"] = control.Binding != null
+                                                 || control.XBinding != null
+                                                 || control.Channels.Any(channel => channel?.Binding != null),
+                                 });
+            }
+        }
+
+        context.SendOk(new JObject
+                           {
+                               ["layoutId"] = layout.Id,
+                               ["pages"] = layout.Pages.Count,
+                               ["controls"] = controls,
+                           });
+    }
+
+    private static void HandleAddControlSurfaceWidget(JObject request, RequestContext context)
+    {
+        var type = request["type"]?.Value<string>();
+        if (string.IsNullOrWhiteSpace(type))
+        {
+            context.SendError("MISSING_PARAM", "addControlSurfaceWidget requires a 'type' (widget type name)");
+            return;
+        }
+
+        ControlSurfaceWindow.PendingWidgetAdd = type;
+        context.SendOk(new JObject());
+    }
+
     private static void HandleScreenshotWindow(JObject request, RequestContext context)
     {
         var path = request["path"]?.Value<string>();
@@ -2955,9 +3272,33 @@ internal static partial class DebugServer
             crop = new System.Drawing.Rectangle((int)canvas.WindowPos.X, (int)canvas.WindowPos.Y,
                                                 (int)canvas.WindowSize.X, (int)canvas.WindowSize.Y);
         }
+        else if (region == "control-surface")
+        {
+            var position = ControlSurfaceWindow.LastWindowPosition;
+            var size = ControlSurfaceWindow.LastWindowSize;
+            if (size.X < 1 || size.Y < 1)
+            {
+                context.SendError("WINDOW_NOT_OPEN", "The control surface window has not been drawn yet - open it first");
+                return;
+            }
+
+            crop = new System.Drawing.Rectangle((int)position.X, (int)position.Y, (int)size.X, (int)size.Y);
+        }
+        else if (region == "settings")
+        {
+            var position = SettingsWindow.LastWindowPosition;
+            var size = SettingsWindow.LastWindowSize;
+            if (size.X < 1 || size.Y < 1)
+            {
+                context.SendError("WINDOW_NOT_OPEN", "The settings window has not been drawn yet - open it first");
+                return;
+            }
+
+            crop = new System.Drawing.Rectangle((int)position.X, (int)position.Y, (int)size.X, (int)size.Y);
+        }
         else if (!string.IsNullOrEmpty(region))
         {
-            context.SendError("INVALID_PARAM", $"Unknown region '{region}' - supported: \"graph\"");
+            context.SendError("INVALID_PARAM", $"Unknown region '{region}' - supported: \"graph\", \"control-surface\", \"settings\"");
             return;
         }
 
@@ -3205,6 +3546,113 @@ internal static partial class DebugServer
                            {
                                ["level"] = statusProvider.GetStatusLevel().ToString(),
                                ["message"] = statusProvider.GetStatusMessage() ?? string.Empty,
+                           });
+    }
+
+    private static void HandleStartControlSurfaceIntegrationTest(JObject request, RequestContext context)
+    {
+        if (!Guid.TryParse(request["childId"]?.Value<string>(), out var childId)
+            || !Guid.TryParse(request["inputId"]?.Value<string>(), out var inputId))
+        {
+            context.SendError("INVALID_PARAM", "childId and inputId must be valid GUIDs");
+            return;
+        }
+
+        Guid? secondInputId = null;
+        if (request["secondInputId"] is { } secondInputToken)
+        {
+            if (!Guid.TryParse(secondInputToken.Value<string>(), out var parsedSecondInputId))
+            {
+                context.SendError("INVALID_PARAM", "secondInputId must be a valid GUID");
+                return;
+            }
+
+            secondInputId = parsedSecondInputId;
+        }
+
+        var port = request["port"]?.Value<int>() ?? 0;
+        var oscAddress = request["oscAddress"]?.Value<string>();
+        var oscPort = request["oscPort"]?.Value<int>() ?? 0;
+        var oscFeedbackAddress = request["oscFeedbackAddress"]?.Value<string>();
+        var oscFeedbackPort = request["oscFeedbackPort"]?.Value<int>() ?? 0;
+        var composite = request["composite"]?.Value<bool>() ?? false;
+        var pads = request["pads"]?.Value<bool>() ?? false;
+        var midi = request["midi"]?.Value<bool>() ?? false;
+        var widgetTypes = request["widgetTypes"]?.Value<string>();
+        if (!WindowManager.ControlSurfaceWindow.StartIntegrationTestDashboard(childId,
+                                                                              inputId,
+                                                                              port,
+                                                                              out var layoutId,
+                                                                              out var controlId,
+                                                                              out var error,
+                                                                              secondInputId,
+                                                                              oscAddress,
+                                                                              oscPort,
+                                                                              oscFeedbackAddress,
+                                                                              oscFeedbackPort,
+                                                                              composite,
+                                                                              pads,
+                                                                              midi,
+                                                                              widgetTypes))
+        {
+            context.SendError("CONTROL_SURFACE_START_FAILED", error);
+            return;
+        }
+
+        context.SendOk(new JObject
+                           {
+                               ["layoutId"] = layoutId.ToString(),
+                               ["controlId"] = controlId.ToString(),
+                               ["port"] = port,
+                               ["oscPort"] = oscPort,
+                               ["oscFeedbackPort"] = oscFeedbackPort,
+                               ["composite"] = composite,
+                               ["pads"] = pads,
+                               ["midi"] = midi,
+                           });
+    }
+
+    private static void HandleStopControlSurfaceIntegrationTest(JObject request, RequestContext context)
+    {
+        if (!Guid.TryParse(request["layoutId"]?.Value<string>(), out var layoutId))
+        {
+            context.SendError("INVALID_PARAM", "layoutId must be a valid GUID");
+            return;
+        }
+
+        WindowManager.ControlSurfaceWindow.StopIntegrationTestDashboard(layoutId, request["keepLayout"]?.Value<bool>() ?? false);
+        context.SendOk(new JObject { ["stopped"] = true });
+    }
+
+    private static TestMidiDeviceProvider? _testMidiProvider;
+
+    private static void HandleSendControlSurfaceTestMidi(JObject request, RequestContext context)
+    {
+        var controller = request["controller"]?.Value<int>() ?? ControlSurfaceWindow.IntegrationTestMidiController;
+        var value = request["value"]?.Value<int>() ?? 0;
+        var channel = request["channel"]?.Value<int>() ?? 0;
+        if (controller is < 0 or > 127 || value is < 0 or > 127 || channel is < 0 or > 15)
+        {
+            context.SendError("INVALID_PARAM", "controller and value must be 0..127, channel 0..15");
+            return;
+        }
+
+        if (_testMidiProvider == null)
+        {
+            _testMidiProvider = new TestMidiDeviceProvider();
+            MidiDeviceProvider.UseProviderForTesting(_testMidiProvider);
+            // Swap the platform backend for the scripted port and resubscribe every consumer,
+            // including the control-surface router, to it.
+            MidiConnectionManager.Rescan();
+        }
+
+        _testMidiProvider.Device.FireControlChange(controller, value, channel);
+        context.SendOk(new JObject
+                           {
+                               ["sent"] = true,
+                               ["controller"] = controller,
+                               ["value"] = value,
+                               ["channel"] = channel,
                            });
     }
 
@@ -4345,6 +4793,8 @@ internal static partial class DebugServer
             "getContext", "getGraphState", "getMetrics", "probePull", "getUpdateStats", "getShaderErrors",
             "getFrameSamples", "screenshot", "screenshotWindow", "openProject", "openWindow", "select",
             "getGraphView", "setGraphView", "focusGraphView", "setInput", "getOutput", "pumpFrames",
+            "startControlSurfaceIntegrationTest", "stopControlSurfaceIntegrationTest",
+            "sendControlSurfaceTestMidi",
             "newProject", "addOp", "getAudioInputs", "setAudioInput", "startAudioRecording",
             "stopAudioRecording", "startRender", "getRenderStatus", "cancelRender", "connect", "disconnect", "deleteOp",
             "pin", "setBypass", "outputSetup", "resetView", "reload", "stallMainThread", "setVSync", "setLaserAim", "setLaserTestScreen", "setLaserOptimizer", "setLaserContent", "setLaserDebug", "setLaserWarp", "setLaserContentPattern", "getLaserPipeline",

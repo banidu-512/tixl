@@ -8,6 +8,7 @@ using T3.Core.Operator;
 using T3.Core.Operator.Slots;
 using T3.Core.SystemUi;
 using T3.Editor.App;
+using T3.Editor.ControlSurfaces;
 using T3.Editor.Gui.Graph.Dialogs;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.Interaction;
@@ -1026,6 +1027,26 @@ internal sealed class ParameterWindow : Window
                 ImGui.BeginDisabled();
 
             var editState = inputUi.DrawParameterEdit(inputSlot, compositionSymbolUi, symbolChildUi, hideNonEssentials: hideNonEssentials, skipIfDefault);
+
+            // Right-click context menu for the parameter line.
+            CustomComponents.ContextMenuForItem(() =>
+                                                {
+                                                    ImGui.BeginDisabled(inputSlot.Input.Value is not InputValue<float>);
+                                                    if (ImGui.MenuItem("Add to dashboard"))
+                                                    {
+                                                        if (instance.Parent is { } compositionOp)
+                                                        {
+                                                            var result = ControlSurfaceQuickAdd.AddParameterToDashboard(compositionOp,
+                                                                                                                       instance,
+                                                                                                                       inputSlot.Input.Id);
+                                                            Log.Debug(result);
+                                                        }
+                                                    }
+
+                                                    ImGui.EndDisabled();
+                                                },
+                                                title: null,
+                                                id: "##paramContextMenu");
 
             if (lockedByPeer)
             {

@@ -36,6 +36,7 @@ internal sealed partial class SettingsWindow : Window
         Interface,
         Theme,
         Networking,
+        Dashboard,
         Projects,
         AiModels,
         Rendering,
@@ -50,6 +51,13 @@ internal sealed partial class SettingsWindow : Window
     private Categories _activeCategory;
     /** All categories share one content panel, so its scroll offset would otherwise carry over. */
     private bool _scrollContentToTop;
+
+    /// <summary>
+    /// Last drawn window bounds in ImGui screen coordinates. The debug screenshot region
+    /// "settings" crops to these so tooling can capture this window in isolation.
+    /// </summary>
+    internal static Vector2 LastWindowPosition;
+    internal static Vector2 LastWindowSize;
 
     /// <summary>Selects a category by its enum name; used by the debug bridge.</summary>
     internal bool TrySelectCategory(string name)
@@ -74,6 +82,14 @@ internal sealed partial class SettingsWindow : Window
     {
         Config.Visible = true;
         SelectCategory(Categories.Extensions);
+        RequestWindowFocus();
+    }
+
+    /// <summary>Shows the window on the Dashboard category, e.g. from the Control Surfaces window.</summary>
+    internal void ShowDashboardCategory()
+    {
+        Config.Visible = true;
+        SelectCategory(Categories.Dashboard);
         RequestWindowFocus();
     }
 
@@ -122,6 +138,9 @@ internal sealed partial class SettingsWindow : Window
 
     protected override void DrawContent()
     {
+        LastWindowPosition = ImGui.GetWindowPos();
+        LastWindowSize = ImGui.GetWindowSize();
+
         var changed = false;
         var projectSettingsChanged = false;
 
@@ -403,6 +422,10 @@ internal sealed partial class SettingsWindow : Window
 
                 case Categories.Networking:
                     DrawNetworkingPanel(ref changed);
+                    break;
+
+                case Categories.Dashboard:
+                    DrawDashboardPanel(ref changed);
                     break;
 
                 case Categories.AiModels:
@@ -989,6 +1012,7 @@ internal sealed partial class SettingsWindow : Window
                                                                         Categories.Interface  => "User Interface",
                                                                         Categories.Theme      => "Color Theme",
                                                                         Categories.Networking => "Networking",
+                                                                        Categories.Dashboard  => "Dashboard",
                                                                         Categories.Projects   => "Project specific settings",
                                                                         Categories.AiModels   => "AI Models",
                                                                                                                                                                                                                                                                                                 Categories.Rendering  => "Rendering and frame rate",

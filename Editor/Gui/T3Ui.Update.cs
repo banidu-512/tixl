@@ -37,6 +37,7 @@ public static partial class T3Ui
     internal static void ProcessFrame()
     {
         Profiling.KeepFrameData();
+        WindowManager.ControlSurfaceWindow.ProcessPendingChanges();
         App.DebugProtocol.DebugServer.ProcessMainThreadQueue();
         // Reused instance: this runs every frame, and the arbiter only copies what actually changed.
         _failoverConfig.Enabled = UserSettings.Config.FailoverEnabled;

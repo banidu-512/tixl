@@ -73,6 +73,7 @@ internal static partial class WindowManager
     internal static readonly SymbolLibrary SymbolLibrary = new();
     internal static readonly SettingsWindow SettingsWindow = new();
     internal static readonly CompositionSettingsWindow CompositionSettingsWindow = new();
+    internal static readonly ControlSurfaceWindow ControlSurfaceWindow = new();
     internal static readonly UtilitiesWindow UtilitiesWindow = new();
     internal static readonly SnixlWindow SnixlWindow = new();
     internal static readonly GuidedFeatureTestsWindow GuidedFeatureTestsWindow = new();
@@ -109,6 +110,7 @@ internal static partial class WindowManager
                 new ExplorationWindow(),
                 new RenderWindow(),
                 new IoViewWindow(),
+                ControlSurfaceWindow,
                 new PerformanceWindow(),
                 BenchmarkWindow, // item shown in Help > Development Tools
                 IconViewerWindow, // item shown in Help > Development Tools

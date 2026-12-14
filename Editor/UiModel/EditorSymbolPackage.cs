@@ -357,15 +357,22 @@ internal class EditorSymbolPackage : SymbolPackage
         ShaderLinter.AddPackage(this, sharedShaderPackages);
     }
 
+    private string? _lastLoggedHomeWarning;
+
     internal bool HasHome
     {
         get
         {
-            if (HasHomeSymbol(out var error)) 
+            if (HasHomeSymbol(out var error))
                 return true;
-            
-            if (error != null)
+
+            // This property is polled repeatedly (project scans, per-frame UI); log each
+            // distinct problem once per session instead of spamming every frame.
+            if (error != null && error != _lastLoggedHomeWarning)
+            {
+                _lastLoggedHomeWarning = error;
                 Log.Warning(error);
+            }
 
             return false;
 

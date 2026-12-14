@@ -26,6 +26,21 @@ internal abstract class Window
     /// <summary>Override the window's inner-content backdrop (ImGui ChildBg). Null inherits the shared
     /// Panel Background; set it to give a window its own themeable background (e.g. the graph canvas).</summary>
     protected virtual Color? InnerBackgroundColor => null;
+
+    /// <summary>Flags for the window's outer Begin. Windows can add runtime-conditional flags here,
+    /// e.g. the control-surface window hides its chrome while natively detached.</summary>
+    protected virtual ImGuiWindowFlags BeginWindowFlags => WindowFlags;
+
+    /// <summary>Flags for the inner content child. Independent of <see cref="BeginWindowFlags"/> so a
+    /// window can hide its outer chrome without affecting how its content behaves.</summary>
+    protected virtual ImGuiWindowFlags InnerChildFlags => WindowFlags;
+
+    /// <summary>
+    /// Windows can force their outer position and size on every frame, e.g. the natively detached
+    /// control-surface window tracks the second OS window's size. Null keeps ImGui's own size
+    /// handling. While a value is returned it overrides docking and user dragging.
+    /// </summary>
+    protected virtual (Vector2 Pos, Vector2 Size)? ForcedFrameRect => null;
     protected string? MenuTitle;
 
 
@@ -111,6 +126,14 @@ internal abstract class Window
             ImGui.SetNextWindowFocus();
         }
 
+        // Applied before Begin so per-frame rect overrides win over docking and the one-shot
+        // size path above; null (the default) leaves every other window untouched.
+        if (ForcedFrameRect is { } forcedRect)
+        {
+            ImGui.SetNextWindowPos(forcedRect.Pos, ImGuiCond.Always);
+            ImGui.SetNextWindowSize(forcedRect.Size, ImGuiCond.Always);
+        }
+
         var borderWidthForFloatingWindows = _wasDockedLastFrame ? 0 : 2;
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, borderWidthForFloatingWindows);
@@ -119,8 +142,8 @@ internal abstract class Window
 
         // Draw output window
         var isVisible = mayNotClose
-            ? ImGui.Begin(WindowDisplayTitle, WindowFlags)
-            : ImGui.Begin(WindowDisplayTitle, ref Config.Visible, WindowFlags);
+            ? ImGui.Begin(WindowDisplayTitle, BeginWindowFlags)
+            : ImGui.Begin(WindowDisplayTitle, ref Config.Visible, BeginWindowFlags);
 
         if (isVisible)
         {
@@ -164,7 +187,7 @@ internal abstract class Window
 
                 ImGui.BeginChild("inner", ImGui.GetContentRegionAvail(),
                     ImGuiChildFlags.Borders | ImGuiChildFlags.AlwaysUseWindowPadding,
-                    ImGuiWindowFlags.NoMove | preventMouseScrolling | WindowFlags);
+                    ImGuiWindowFlags.NoMove | preventMouseScrolling | InnerChildFlags);
 
                 var idBefore = ImGui.GetID(0);
 

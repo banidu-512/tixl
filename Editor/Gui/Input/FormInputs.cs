@@ -984,7 +984,9 @@ internal static class FormInputs
     {
         _paramIndent = newIndent;
     }
-    
+
+    public static float GetIndent() => _paramIndent;
+
     public static void Indent(float delta)
     {
         _paramIndent += delta;
