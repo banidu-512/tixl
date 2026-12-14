@@ -3178,9 +3178,6 @@ internal static partial class DebugServer
     }
 
     /// <summary>
-    /// Adds a control-surface widget by type name on the next drawn frame (debug helper).
-    /// </summary>
-    /// <summary>
     /// Dumps the focused composition's control-surface layout (pages, control types and bounds)
     /// so tooling can verify that widget adds persisted.
     /// </summary>
@@ -3240,6 +3237,9 @@ internal static partial class DebugServer
                            });
     }
 
+    /// <summary>
+    /// Adds a control-surface widget by type name on the next drawn frame (debug helper).
+    /// </summary>
     private static void HandleAddControlSurfaceWidget(JObject request, RequestContext context)
     {
         var type = request["type"]?.Value<string>();

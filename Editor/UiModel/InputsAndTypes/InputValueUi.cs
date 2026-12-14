@@ -615,17 +615,20 @@ public abstract class InputValueUi<T> : IInputUi
                          SnapshotControlView.DrawSnapshotActionMenuItems(compositionSymbol, symbolChildUi, input, reserveCheckmarkColumn: true);
                      }
 
-                     
+
                      if (CustomComponents.DrawMenuItem(_addToDashboardItemId, Icon.None, "Add to dashboard",
                                                        isEnabled: inputSlot.Input.Value is InputValue<float> dashboardValue && float.IsFinite(dashboardValue.Value)))
                      {
-                         if (ProjectView.Focused?.CompositionInstance is { } dashboardComposition
+                         // Target the composition that owns this parameter, not whichever view is focused.
+                         var dashboardComposition = compositionSymbol.InstancesOfSelf.FirstOrDefault();
+                         if (dashboardComposition != null
                              && dashboardComposition.Children.TryGetChildInstance(symbolChildUi.Id, out var dashboardParameter))
                          {
                              Log.Debug(ControlSurfaceQuickAdd.AddParameterToDashboard(dashboardComposition, dashboardParameter, input.Id));
                          }
                      }
-CustomComponents.SeparatorLine();
+
+                     CustomComponents.SeparatorLine();
                      CustomComponents.DrawMenuGroupLabel("Symbol");
 
                      if (CustomComponents.DrawMenuItem(_setAsDefaultItemId, Icon.Pin, "Set as Default",

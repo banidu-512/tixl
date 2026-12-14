@@ -50,17 +50,27 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
     {
         ApplyPendingChanges();
 
+        // A finished stop releases the port; the next Update may start again.
+        if (_stoppingServer is { IsCompleted: true })
+            _stoppingServer = null;
+
         var wantRunning = Enabled.GetValue(context);
         var port = Math.Clamp(Port.GetValue(context), 1, 65535);
         var allowLan = AllowLan.GetValue(context);
         var token = Token.GetValue(context)?.Trim() ?? string.Empty;
 
-        if (_server != null && (_activePort != port || _activeLan != allowLan || _activeToken != token))
+        // Config changes restart the server once; a failed start latches until config or
+        // Enabled changes again, so a busy port cannot retry at frame rate.
+        var configKey = (port, allowLan, token, wantRunning);
+        if (configKey != _lastConfigKey)
         {
-            StopServer();
+            _lastConfigKey = configKey;
+            _startFailed = false;
+            if (_server != null)
+                StopServer();
         }
 
-        if (wantRunning && _server == null)
+        if (wantRunning && _server == null && !_startFailed && _stoppingServer is null)
         {
             TryStart(port, allowLan, token);
         }
@@ -69,11 +79,35 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
             StopServer();
         }
 
+        // Finish a pending start: on failure latch it (with a frame-rate-safe message) instead of retrying.
+        if (_startingTask is { IsCompleted: true })
+        {
+            var task = _startingTask;
+            _startingTask = null;
+            if (task.IsFaulted || _server is not { IsRunning: true })
+            {
+                _server = null;
+                _failed = true;
+                _startFailed = true;
+                _status = DescribeStartException(task.Exception?.GetBaseException()
+                                                     ?? new Exception("The dashboard server did not start."));
+            }
+            else
+            {
+                _failed = false;
+                _status = $"Dashboard live at http://127.0.0.1:{_activePort}/";
+            }
+        }
+
         Url.Value = _server is { IsRunning: true } ? $"http://{(allowLan ? LocalAddress() : "127.0.0.1")}:{_activePort}/" : string.Empty;
         Running.Value = _server is { IsRunning: true } ? 1 : 0;
     }
 
     private string _activeToken = string.Empty;
+    private (int Port, bool Lan, string Token, bool Enabled)? _lastConfigKey;
+    private bool _startFailed;
+    private Task _startingTask;
+    private Task _stoppingServer;
 
     private void TryStart(int port, bool allowLan, string token)
     {
@@ -123,42 +157,76 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
                 }
             }
 
-            var startTask = server.StartAsync();
-            if (!startTask.Wait(TimeSpan.FromSeconds(3)) || !server.IsRunning)
-            {
-                _server = null;
-                _failed = true;
-                _status = "Could not bind the port - is a dashboard already running in the Control Surfaces window?";
-                _ = server.DisposeAsync();
-                return;
-            }
-
-            _failed = false;
-            _status = $"Dashboard live at http://127.0.0.1:{port}/";
+            // Non-blocking: the start task completes on a threadpool thread and is polled from Update.
+            _startingTask = server.StartAsync();
         }
         catch (Exception exception)
         {
             _server = null;
             _failed = true;
-            _status = exception.Message.Contains("address")
-                          ? "Could not bind the port - is a dashboard already running in the Control Surfaces window?"
-                          : $"Could not start the dashboard: {exception.Message}";
+            _startFailed = true;
+            _status = DescribeStartException(exception);
             Log.Debug($"{exception.Message}");
         }
     }
 
+    /// <summary>
+    /// Friendly message for a failed start; a busy port retries only after the config changes,
+    /// never at frame rate.
+    /// </summary>
+    private string DescribeStartException(Exception exception)
+    {
+        return exception.Message.Contains("address", StringComparison.OrdinalIgnoreCase)
+                   ? "Could not bind the port - is a dashboard already running in the Control Surfaces window?"
+                   : $"Could not start the dashboard: {exception.Message}";
+    }
+
     private void SeedInitialValue(Instance compositionOp, ControlSurfaceControl control)
     {
-        var binding = control.Binding ?? control.XBinding;
-        if (binding == null)
-            return;
+        foreach (var (binding, axis, channel) in GetControlBindings(control))
+        {
+            if (!compositionOp.Symbol.Children.TryGetValue(binding.CompositionChildId, out var symbolChild)
+                || !symbolChild.Inputs.TryGetValue(binding.InputId, out var input)
+                || input.Value is not InputValue<float> floatValue)
+                continue;
 
-        if (!compositionOp.Symbol.Children.TryGetValue(binding.CompositionChildId, out var symbolChild)
-            || !symbolChild.Inputs.TryGetValue(binding.InputId, out var input)
-            || input.Value is not InputValue<float> floatValue)
-            return;
+            if (channel >= 0)
+                _server?.SetValue(control.Id, channel, floatValue.Value);
+            else
+                _server?.SetValue(control.Id, axis, floatValue.Value);
+        }
+    }
 
-        _server?.SetValue(control.Id, ControlSurfaceAxis.Value, floatValue.Value);
+    private static IEnumerable<(ControlSurfaceBinding Binding, ControlSurfaceAxis Axis, int Channel)> GetControlBindings(ControlSurfaceControl control)
+    {
+        var shape = ControlSurfaceWidgetInfo.TryGet(control.Type, out var widgetInfo)
+                        ? widgetInfo.Shape
+                        : ControlSurfaceComponentShape.Scalar;
+
+        if (shape is ControlSurfaceComponentShape.ChannelList or ControlSurfaceComponentShape.FixedSlots
+            || (control.Channels.Count > 0 && control.Binding == null))
+        {
+            for (var channelIndex = 0; channelIndex < control.Channels.Count; channelIndex++)
+            {
+                var channel = control.Channels[channelIndex];
+                if (channel?.Binding != null)
+                    yield return (channel.Binding, ControlSurfaceAxis.Value, channelIndex);
+            }
+
+            yield break;
+        }
+
+        if (control.Type == ControlSurfaceControlType.XYPad)
+        {
+            if (control.XBinding != null)
+                yield return (control.XBinding, ControlSurfaceAxis.X, -1);
+            if (control.YBinding != null)
+                yield return (control.YBinding, ControlSurfaceAxis.Y, -1);
+        }
+        else if (control.Binding != null)
+        {
+            yield return (control.Binding, ControlSurfaceAxis.Value, -1);
+        }
     }
 
     private void StopServer()
@@ -166,15 +234,14 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
         if (_server == null)
             return;
 
-        try
-        {
-            _server.DisposeAsync().AsTask().Wait(TimeSpan.FromSeconds(2));
-        }
-        catch (Exception exception)
-        {
-            Log.Debug($"Dashboard server did not stop cleanly: {exception.Message}");
-        }
+        var server = _server;
         _server = null;
+        _stoppingServer = server.DisposeAsync().AsTask();
+        _stoppingServer.ContinueWith(t =>
+            {
+                if (t.IsFaulted)
+                    Log.Debug($"Dashboard server did not stop cleanly: {t.Exception?.GetBaseException().Message}");
+            });
         _status = "Dashboard stopped.";
     }
 
@@ -204,7 +271,7 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
             return;
 
         var clamped = change.Value;
-        var binding = FindBinding(change.ControlId, change.Channel >= 0 ? change.Channel : -1);
+        var binding = FindBinding(change.ControlId, change.Axis, change.Channel);
         if (binding != null)
             clamped = Math.Clamp(clamped, binding.Minimum, binding.Maximum);
 
@@ -213,7 +280,7 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
         InvalidateInstances(symbol, symbolChild, input.InputDefinition.Id);
     }
 
-    private ControlSurfaceBinding FindBinding(Guid controlId, int channel)
+    private ControlSurfaceBinding FindBinding(Guid controlId, ControlSurfaceAxis axis, int channel)
     {
         if (_layout == null)
             return null;
@@ -228,7 +295,12 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
                 if (channel >= 0 && channel < control.Channels.Count)
                     return control.Channels[channel].Binding;
 
-                return control.Binding ?? control.XBinding;
+                return axis switch
+                           {
+                               ControlSurfaceAxis.X => control.XBinding ?? control.Binding,
+                               ControlSurfaceAxis.Y => control.YBinding ?? control.Binding,
+                               _ => control.Binding ?? control.XBinding,
+                           };
             }
         }
 
@@ -272,4 +344,16 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
              : IStatusProvider.StatusLevel.Undefined;
 
     public string GetStatusMessage() => _status;
+
+    /// <summary>
+    /// Stops the Kestrel server when the op is deleted, the composition is closed, or the package
+    /// reloads - without this, a deleted-but-serving op would keep the port bound until restart
+    /// (the same trap the WebServer op guards against).
+    /// </summary>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            StopServer();
+        base.Dispose(disposing);
+    }
 }

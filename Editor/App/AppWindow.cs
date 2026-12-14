@@ -260,15 +260,15 @@ internal sealed unsafe class AppWindow
     private nint CreateVulkanSurface(nint instance) => SdlSurface.CreateVulkanSurface(_window, instance);
 
     /// <summary>
-    /// Picks this frame's back buffer, binds it and clears it. Resizes the swap chain first when the window's
-    /// pixel size changed. Safe to call more than once per frame: the image stays the same until it is presented.
-    /// </summary>
-    /// <summary>
     /// Optional clear color for this window's back buffer (e.g. the control-surface stage color for
     /// its detached window). Null falls back to the theme's <see cref="UiColors.WindowBackground"/>.
     /// </summary>
     public System.Numerics.Vector4? ClearColorOverride;
 
+    /// <summary>
+    /// Picks this frame's back buffer, binds it and clears it. Resizes the swap chain first when the window's
+    /// pixel size changed. Safe to call more than once per frame: the image stays the same until it is presented.
+    /// </summary>
     internal void PrepareRenderingFrame()
     {
         EnsureBackBufferSize();

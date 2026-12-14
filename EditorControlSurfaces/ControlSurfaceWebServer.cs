@@ -142,10 +142,18 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
     public bool IsRunning => _application != null;
 
+    /// <summary>The in-flight start, so <see cref="StopAsync"/> can wait out a start that is still binding.</summary>
+    private Task _startTask;
+
     public async Task StartAsync(CancellationToken cancellationToken = default)
     {
         if (_application != null)
             throw new InvalidOperationException("The control-surface server is already running.");
+
+        // Capture this attempt so a concurrent StopAsync cannot return early while the app is
+        // still starting; otherwise the late finish would orphan a listening Kestrel instance.
+        var startCompletion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _startTask = startCompletion.Task;
 
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
         {
@@ -221,8 +229,11 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             _oscOutput?.Dispose();
             _oscOutput = null;
             await app.DisposeAsync();
+            startCompletion.TrySetResult();
             throw;
         }
+
+        startCompletion.TrySetResult();
     }
 
     /// <summary>Update feedback state from the editor thread; the browser polls this cache.</summary>
@@ -334,7 +345,31 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
         var app = Interlocked.Exchange(ref _application, null);
         if (app == null)
-            return;
+        {
+            // A start may still be in flight (its _application assignment happens only once the
+            // Kestrel start completes) - wait it out, then stop whatever it produced.
+            var pendingStart = Interlocked.Exchange(ref _startTask, null);
+            if (pendingStart != null)
+            {
+                try
+                {
+                    await pendingStart;
+                }
+                catch
+                {
+                    // A failed start cleans up after itself; nothing to stop.
+                    return;
+                }
+
+                app = Interlocked.Exchange(ref _application, null);
+                if (app == null)
+                    return;
+            }
+            else
+            {
+                return;
+            }
+        }
 
         _textureFrames.Clear();
         _textureFrameVersions.Clear();
@@ -474,6 +509,14 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
     /// instead of deriving semantics in JavaScript.
     /// </summary>
     private JToken BuildLayoutPayload()
+    {
+        lock (_layoutSync)
+        {
+            return BuildLayoutPayloadLocked();
+        }
+    }
+
+    private JToken BuildLayoutPayloadLocked()
     {
         RefreshControls();
         var token = JToken.FromObject(_layout);
@@ -645,9 +688,12 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             InputMaximum = messageType == ControlSurfaceMidiMessageType.PitchBend ? 16383 : 127,
             TargetBinding = Newtonsoft.Json.Linq.JObject.FromObject(target).ToObject<ControlSurfaceBinding>()!,
         };
-        _layout.InputMappings.Add(mapping);
-        _options.LayoutModified?.Invoke();
-        RefreshControls();
+        lock (_layoutSync)
+        {
+            _layout.InputMappings.Add(mapping);
+            _options.LayoutModified?.Invoke();
+            RefreshControls();
+        }
         return Results.Ok(new { name = mapping.Name });
     }
 
@@ -678,9 +724,12 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
         if (control.Type is not (ControlSurfaceControlType.Header or ControlSurfaceControlType.Timeline))
             return Results.BadRequest(new { error = "Only header and timeline cards can collapse." });
 
-        control.Collapsed = request.Collapsed;
-        _options.LayoutModified?.Invoke();
-        RefreshControls();
+        lock (_layoutSync)
+        {
+            control.Collapsed = request.Collapsed;
+            _options.LayoutModified?.Invoke();
+            RefreshControls();
+        }
         return Results.Ok(new { collapsed = control.Collapsed });
     }
 
@@ -769,22 +818,34 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
     /// </summary>
     private void RefreshControls()
     {
-        _controls = _layout.Pages
-                           .SelectMany(page => page.Controls)
-                           .ToDictionary(control => control.Id);
-
-        foreach (var control in _controls.Values)
+        lock (_layoutSync)
         {
-            if (control.Binding != null)
-                _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.Value), control.Binding.Minimum);
-            if (control.XBinding != null)
-                _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.X), control.XBinding.Minimum);
-            if (control.YBinding != null)
-                _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.Y), control.YBinding.Minimum);
-            for (var channelIndex = 0; channelIndex < control.Channels.Count; channelIndex++)
-                _values.TryAdd(ChannelKey(control.Id, channelIndex), control.Channels[channelIndex].Binding.Minimum);
+            _controls = _layout.Pages
+                               .SelectMany(page => page.Controls)
+                               .ToDictionary(control => control.Id);
+
+            foreach (var control in _controls.Values)
+            {
+                if (control.Binding != null)
+                    _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.Value), control.Binding.Minimum);
+                if (control.XBinding != null)
+                    _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.X), control.XBinding.Minimum);
+                if (control.YBinding != null)
+                    _values.TryAdd(StateKey(control.Id, ControlSurfaceAxis.Y), control.YBinding.Minimum);
+                for (var channelIndex = 0; channelIndex < control.Channels.Count; channelIndex++)
+                    _values.TryAdd(ChannelKey(control.Id, channelIndex), control.Channels[channelIndex].Binding.Minimum);
+            }
         }
     }
+
+    /// <summary>
+    /// Serializes the layout registry rebuilds, payload serialization and the browser-driven
+    /// mapping/collapse mutations against each other. The editor thread mutates the same layout
+    /// through undoable commands without taking this lock - cross-thread consistency between the
+    /// editor UI and live HTTP traffic is an accepted trade-off of the live-read design, see the
+    /// host window's notes.
+    /// </summary>
+    private readonly object _layoutSync = new();
 
     private bool RefreshAndTryGetTextureControl(Guid controlId, out ControlSurfaceControl control)
     {

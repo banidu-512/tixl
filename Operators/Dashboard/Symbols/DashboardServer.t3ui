@@ -1,10 +1,11 @@
 {
   "FormatVersion": 3,
   "Id": "7a2f4c8e-9b1d-4e3f-a5c6-2d8e9f0a1b2c"/*DashboardServer*/,
-  "Description": "",
+  "Description": "Serves this composition's Control Surfaces layout as a browser dashboard. Phones, tablets and desktop browsers can then drive the layout's bound inputs. The Control Surfaces window designs pages and bindings; this op starts and stops the same layout from the graph.",
   "InputUis": [
     {
       "InputId": "b3c4d5e6-f7a8-4b9c-8d1e-0f2a3b4c5d6e"/*Enabled*/,
+      "Description": "Starts and stops the web server for this composition's layout.",
       "Position": {
         "X": -200.0,
         "Y": 0.0
@@ -12,6 +13,7 @@
     },
     {
       "InputId": "c5d6e7f8-a9b0-4c1d-9e2f-3a4b5c6d7e8f"/*Port*/,
+      "Description": "HTTP port of the dashboard. Default 44101. Must differ from a dashboard started in the Control Surfaces window (default 44100).",
       "Position": {
         "X": -200.0,
         "Y": 75.0
@@ -19,6 +21,7 @@
     },
     {
       "InputId": "d7e8f9a0-b1c2-4d3e-8f4a-5b6c7d8e9f0a"/*AllowLan*/,
+      "Description": "Serve on all network interfaces so phones and tablets can connect. Requires a token of at least 6 characters.",
       "Position": {
         "X": -200.0,
         "Y": 150.0
@@ -26,6 +29,7 @@
     },
     {
       "InputId": "e9f0a1b2-c3d4-4e5f-9a6b-7c8d9e0f1a2b"/*Token*/,
+      "Description": "Access token for LAN clients, 6+ characters. Ignored for loopback-only dashboards.",
       "Position": {
         "X": -200.0,
         "Y": 225.0

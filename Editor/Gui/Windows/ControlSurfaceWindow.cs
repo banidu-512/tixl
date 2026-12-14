@@ -4924,9 +4924,30 @@ internal sealed partial class ControlSurfaceWindow : Window
         _pendingChanges.Clear();
         _inputRouter?.Dispose();
         _inputRouter = null;
+        ReleaseRealtimeTransport();
         _isStopping = true;
         _status = status;
         _serverTransition = server.StopAsync();
+    }
+
+    /// <summary>
+    /// Disposes the WebRTC data-channel transport created for the last dashboard session so the
+    /// native peer connection and its ICE sockets never outlive the dashboard.
+    /// </summary>
+    private void ReleaseRealtimeTransport()
+    {
+        if (_realtimeTransport == null)
+            return;
+
+        try
+        {
+            _realtimeTransport.Dispose();
+        }
+        catch (Exception exception)
+        {
+            Log.Debug($"Control-surface realtime transport did not close cleanly: {exception.Message}");
+        }
+        _realtimeTransport = null;
     }
 
     private void CompleteServerTransition()
