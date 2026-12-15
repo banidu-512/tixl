@@ -40,11 +40,6 @@ public static class UndoRedoStack
 
     public static void Add(ICommand command)
     {
-        // Broadcasts the edit to the collab session when one is active. Remote edits never pass
-        // through here (they call command.Do() directly), so there is no echo loop. The manager
-        // early-outs on a state check when no session is running.
-        T3.Editor.Collab.CollabManager.Instance.OnLocalCommandAdded(command);
-
         if (command.IsUndoable)
         {
             UndoStack.Push(command);
@@ -54,16 +49,7 @@ public static class UndoRedoStack
         {
             Clear();
         }
-
-        CommandAdded?.Invoke(command);
     }
-
-    /// <summary>
-    /// Fired after every locally added command, before it executes. Control-surface learn mode
-    /// uses this to capture the next parameter edit the user touches anywhere in the project.
-    /// Remote collab edits bypass Add() and never raise this.
-    /// </summary>
-    internal static event Action<ICommand>? CommandAdded;
 
     internal static string? GetNextUndoTitle()
     {
@@ -72,10 +58,6 @@ public static class UndoRedoStack
 
     internal static void Undo()
     {
-        // While a collab session is running, undo is session-wide and host-authoritative.
-        if (T3.Editor.Collab.CollabManager.Instance.TryRouteGlobalUndo())
-            return;
-
         if (CanUndo)
         {
             var command = UndoStack.Pop();
@@ -88,9 +70,6 @@ public static class UndoRedoStack
 
     internal static void Redo()
     {
-        if (T3.Editor.Collab.CollabManager.Instance.TryRouteGlobalRedo())
-            return;
-
         if (CanRedo)
         {
             var command = RedoStack.Pop();

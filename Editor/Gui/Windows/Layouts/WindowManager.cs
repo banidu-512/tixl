@@ -43,14 +43,6 @@ internal static partial class WindowManager
             ToggleWindowTypeVisibility<ConsoleLogWindow>();
         }
 
-        if (UserActions.OpenSettings.Triggered())
-        {
-            // Opens rather than toggles: a settings window that is already docked behind another tab
-            // comes to the front instead of disappearing.
-            SettingsWindow.Config.Visible = true;
-            SettingsWindow.RequestWindowFocus();
-        }
-
         LayoutHandling.KeepLayoutProportionsOnResize();
 
         foreach (var windowType in _windows)
@@ -60,8 +52,6 @@ internal static partial class WindowManager
 
         // Draw SNiXL window separately (easter egg - not in main windows list)
         SnixlWindow.Draw();
-
-        CameraSettingsDialog.Draw();
 
         if (DemoWindowVisible)
             ImGui.ShowDemoWindow(ref DemoWindowVisible);
@@ -73,12 +63,9 @@ internal static partial class WindowManager
     internal static readonly SymbolLibrary SymbolLibrary = new();
     internal static readonly SettingsWindow SettingsWindow = new();
     internal static readonly CompositionSettingsWindow CompositionSettingsWindow = new();
-    internal static readonly ControlSurfaceWindow ControlSurfaceWindow = new();
     internal static readonly UtilitiesWindow UtilitiesWindow = new();
     internal static readonly SnixlWindow SnixlWindow = new();
     internal static readonly GuidedFeatureTestsWindow GuidedFeatureTestsWindow = new();
-    internal static readonly CollabWindow CollabWindow = new();
-    internal static readonly CollabJoinRequestWindow CollabJoinRequestWindow = new();
     internal static readonly Analyze.Benchmark.BenchmarkWindow BenchmarkWindow = new();
     internal static readonly IconViewerWindow IconViewerWindow = new();
 
@@ -110,7 +97,6 @@ internal static partial class WindowManager
                 new ExplorationWindow(),
                 new RenderWindow(),
                 new IoViewWindow(),
-                ControlSurfaceWindow,
                 new PerformanceWindow(),
                 BenchmarkWindow, // item shown in Help > Development Tools
                 IconViewerWindow, // item shown in Help > Development Tools
@@ -121,8 +107,6 @@ internal static partial class WindowManager
                 SettingsWindow, // item shown in TiXL menu
                 CompositionSettingsWindow, // item shown in TiXL menu
                 WelcomeWindow, // opened from Help → Welcome / the version-welcome trigger
-                CollabWindow, // item shown in Window menu
-                CollabJoinRequestWindow, // popup only; not in the menus
             ];
 
 

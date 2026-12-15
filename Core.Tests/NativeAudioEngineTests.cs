@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Threading;
 using System.Numerics;
 using T3.Core.Audio;
 using T3.Core.Audio.Native;
@@ -42,7 +41,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -65,7 +64,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -99,7 +98,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -134,7 +133,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -164,7 +163,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -192,7 +191,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -263,7 +262,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -301,7 +300,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -332,7 +331,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -356,7 +355,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -529,7 +528,7 @@ public class NativeAudioEngineTests
         }
         finally
         {
-            DeleteRenderFile(path);
+            File.Delete(path);
         }
     }
 
@@ -544,28 +543,6 @@ public class NativeAudioEngineTests
         var source = engine.LoadFile(path);
         Assert.True(engine.Route(source, bus));
         return (engine, bus, source, path);
-    }
-
-
-    /// <summary>
-    /// The offline engine keeps its output .wav open until it is disposed - which for the using-var
-    /// tests happens after the finally that wants to clean up. Retry briefly for a released handle
-    /// (indexers can lag), then leave the file to %TEMP% instead of failing the test over cleanup.
-    /// </summary>
-    private static void DeleteRenderFile(string path)
-    {
-        for (var attempt = 0; attempt < 20; attempt++)
-        {
-            try
-            {
-                File.Delete(path);
-                return;
-            }
-            catch (IOException)
-            {
-                Thread.Sleep(100);
-            }
-        }
     }
 
     private static float[] RenderFrames(NativeAudioEngine engine, int frames)
@@ -604,7 +581,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -628,7 +606,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -653,7 +632,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -673,7 +653,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -701,7 +682,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -731,7 +713,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -769,7 +752,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -806,7 +790,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -832,7 +817,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -863,7 +849,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }
@@ -892,7 +879,8 @@ public class NativeAudioEngineTests
             }
             finally
             {
-                DeleteRenderFile(path);
+                engine.Dispose(); // Windows can't delete a file the engine still has open
+                File.Delete(path);
             }
         }
     }

@@ -50,7 +50,7 @@ public sealed class GuidInputUi : SingleControlInputUi<Guid>
         ImGui.SetNextItemWidth(-1);
         if (ImGui.BeginCombo("##guidRef", GetDisplayLabel(value), ImGuiComboFlags.HeightLargest))
         {
-            if (CustomComponents.DrawMenuItem(0, NoneLabel + "##none", isChecked: value == Guid.Empty))
+            if (CustomComponents.DrawMenuItem(0, NoneLabel, isChecked: value == Guid.Empty))
             {
                 value = Guid.Empty;
                 modified = true;
@@ -135,12 +135,7 @@ public sealed class GuidInputUi : SingleControlInputUi<Guid>
         {
             var id = getId(entity);
             var entityName = getName(entity);
-            // The entity's guid rides after ## so it shapes the id without showing: int ids alone
-            // can collapse to 0 (the DrawMenuItem hot-reload trap), and two entities with the same
-            // display name would alias their label-seeded ids - the menu then flagged every
-            // following parameter row as conflicting.
-            if (CustomComponents.DrawMenuItem(itemId++,
-                                              (string.IsNullOrEmpty(entityName) ? "untitled" : entityName) + "##" + id,
+            if (CustomComponents.DrawMenuItem(itemId++, string.IsNullOrEmpty(entityName) ? "untitled" : entityName,
                                               isChecked: id == value))
             {
                 value = id;

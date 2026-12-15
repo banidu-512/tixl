@@ -1,9 +1,7 @@
-﻿#nullable enable
-using System.IO;
+#nullable enable
 using System.Net.NetworkInformation;
 using System.Net.WebSockets;
 using System.Threading;
-using T3.Core.Utils;
 using System.Text.Json; // Added for JSON parsing
 using System.Globalization; // Added for CultureInfo.InvariantCulture
 
@@ -14,8 +12,6 @@ namespace Lib.io.websocket
     [Guid("9B4E3C2D-A1F0-4567-89BC-DEF012345678")] // Updated GUID
     public sealed class WebSocketServer : Instance<WebSocketServer>, IStatusProvider, ICustomDropdownHolder, IDisposable
     {
-        /** Longest accepted message; larger ones are dropped instead of queued. */
-        private const int MaxMessageBytes = 1 << 20;
         [Output(Guid = "2A4C9B5E-3D7F-41B0-80F5-1F92D7E0B4C8")]
         public readonly Slot<Command> Result = new();
 
@@ -85,7 +81,7 @@ namespace Lib.io.websocket
             var shouldListen = Listen.GetValue(context);
             var port = Port.GetValue(context);
             var path = Path.GetValue(context);
-            var localIp = ProtocolInterfaces.ResolveAddressString(ProtocolInterfaces.Keys.WebSocket);
+            var localIp = LocalIpAddress.GetValue(context);
 
             // New inputs for client message parsing
             var clientParsingMode = (MessageParsingMode)ClientMessageParsingMode.GetValue(context);
@@ -99,7 +95,7 @@ namespace Lib.io.websocket
                 if (shouldListen)
                 {
                     var host = localIp;
-                    if (string.IsNullOrEmpty(host) || host.Equals("0.0.0.0"))
+                    if (string.IsNullOrEmpty(host) || host.Equals("0.0.0.0") || host.Equals("0.0.0.0 (Listen on all interfaces)"))
                     {
                         host = "+";
                     }
@@ -336,9 +332,6 @@ namespace Lib.io.websocket
         private async Task HandleClient(Guid clientId, WebSocket webSocket)
         {
             var buffer = new byte[8192];
-            // A message larger than one read arrives as several fragments: accumulate until
-            // EndOfMessage, or a >8 KB payload would surface as one truncated + one bogus message.
-            var message = new MemoryStream();
             try
             {
                 while (webSocket.State == WebSocketState.Open && !_cancellationTokenSource!.IsCancellationRequested)
@@ -350,36 +343,20 @@ namespace Lib.io.websocket
                         break;
                     }
 
-                    message.Write(buffer, 0, result.Count);
-                    if (!result.EndOfMessage)
+                    if (result.MessageType == WebSocketMessageType.Text)
                     {
-                        // A message larger than the read buffer: drop it once it passes the cap.
-                        if (message.Length > MaxMessageBytes)
+                        var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                        if (_printToLog)
                         {
-                            Log.Warning($"WS Server: dropped a message over {MaxMessageBytes / 1024} KiB from client {clientId}", this);
-                            message.SetLength(0);
+                            Log.Debug($"WS Server ← '{message}' from client {clientId}", this);
                         }
-
-                        continue;
+                        _receivedClientQueue.Enqueue(message);
+                        LastReceivedClientString.DirtyFlag.Invalidate();
+                        LastReceivedClientParts.DirtyFlag.Invalidate();
+                        LastReceivedClientDictionary.DirtyFlag.Invalidate();
+                        ClientMessageWasTrigger.DirtyFlag.Invalidate();
+                        // ExtractedFloat.DirtyFlag.Invalidate(); // Removed
                     }
-
-                    // Complete message: publish text, discard anything else (binary etc.).
-                    var text = result.MessageType == WebSocketMessageType.Text && message.Length <= MaxMessageBytes
-                                   ? Encoding.UTF8.GetString(message.ToArray())
-                                   : null;
-                    message.SetLength(0);
-                    if (text == null)
-                        continue;
-                    if (_printToLog)
-                    {
-                        Log.Debug($"WS Server ← '{text}' from client {clientId}", this);
-                    }
-                    _receivedClientQueue.Enqueue(text);
-                    LastReceivedClientString.DirtyFlag.Invalidate();
-                    LastReceivedClientParts.DirtyFlag.Invalidate();
-                    LastReceivedClientDictionary.DirtyFlag.Invalidate();
-                    ClientMessageWasTrigger.DirtyFlag.Invalidate();
-                    // ExtractedFloat.DirtyFlag.Invalidate(); // Removed
                 }
             }
             catch (OperationCanceledException) { }
@@ -416,19 +393,16 @@ namespace Lib.io.websocket
 
             foreach (var client in clientsToBroadcast)
             {
-                if (client.State != WebSocketState.Open)
-                    continue;
-
-                try
+                if (client.State == WebSocketState.Open)
                 {
-                    // A stalled client must not hold the broadcast — and every later one — hostage;
-                    // the send gets 5 s, then the client fails like any other.
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                    await client.SendAsync(messageBuffer, WebSocketMessageType.Text, true, timeout.Token);
-                }
-                catch (Exception e)
-                {
-                    Log.Warning($"WS Server: Failed to send message to a client: {e.Message}", this);
+                    try
+                    {
+                        await client.SendAsync(messageBuffer, WebSocketMessageType.Text, true, CancellationToken.None);
+                    }
+                    catch (Exception e)
+                    {
+                        Log.Warning($"WS Server: Failed to send message to a client: {e.Message}", this);
+                    }
                 }
             }
         }
@@ -472,16 +446,6 @@ namespace Lib.io.websocket
             _listener?.Close();
         }
 
-        /** The operator delete path only calls this override, never IDisposable.Dispose —
-            without it a deleted-but-listening op would keep the port bound until restart. */
-        protected override void Dispose(bool disposing)
-        {
-            if (!disposing)
-                return;
-
-            Dispose();
-        }
-
         public IStatusProvider.StatusLevel GetStatusLevel() => _statusLevel;
         public string GetStatusMessage() => _statusMessage;
         private void SetStatus(string message, IStatusProvider.StatusLevel level)
@@ -493,6 +457,10 @@ namespace Lib.io.websocket
         #region ICustomDropdownHolder Implementation
         string ICustomDropdownHolder.GetValueForInput(Guid id)
         {
+            if (id == LocalIpAddress.Id)
+            {
+                return LocalIpAddress.Value;
+            }
             if (id == ClientMessageParsingMode.Id)
             {
                 return ((MessageParsingMode)ClientMessageParsingMode.Value).ToString();
@@ -502,6 +470,10 @@ namespace Lib.io.websocket
 
         IEnumerable<string> ICustomDropdownHolder.GetOptionsForInput(Guid id)
         {
+            if (id == LocalIpAddress.Id)
+            {
+                return GetLocalIPv4Addresses();
+            }
             if (id == ClientMessageParsingMode.Id)
             {
                 return Enum.GetNames(typeof(MessageParsingMode));
@@ -513,7 +485,11 @@ namespace Lib.io.websocket
         {
             if (string.IsNullOrEmpty(s) || !isAListItem) return;
 
-            if (id == ClientMessageParsingMode.Id)
+            if (id == LocalIpAddress.Id)
+            {
+                LocalIpAddress.SetTypedInputValue(s.Split(' ')[0]);
+            }
+            else if (id == ClientMessageParsingMode.Id)
             {
                 if (Enum.TryParse(s, out MessageParsingMode mode))
                 {
@@ -561,6 +537,9 @@ namespace Lib.io.websocket
 
         [Input(Guid = "4D3C2B1A-0F9E-4876-5432-10FEDCBA9876")]
         public readonly InputSlot<bool> SendTrigger = new();
+
+        [Input(Guid = "73B1F8C9-9A2E-47C0-B1C8-29C34A2E7D01")]
+        public readonly InputSlot<string> LocalIpAddress = new("0.0.0.0 (Listen on all interfaces)");
 
         [Input(Guid = "2E725916-4143-4759-8651-E12185C658D3")]
         public readonly InputSlot<bool> PrintToLog = new();

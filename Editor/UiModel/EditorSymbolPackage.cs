@@ -289,7 +289,7 @@ internal class EditorSymbolPackage : SymbolPackage
 
             if (guid == Guid.Empty)
             {
-                if (IsInSymbolsFolder(file))
+                if (IsInOperatorFolder(file))
                     Log.Warning($"{DisplayName}: \"{file}\" defines no operator ([Guid] missing). Shared helper classes belong in the package's Utils/ folder, not in Symbols/.");
 
                 return;
@@ -303,17 +303,12 @@ internal class EditorSymbolPackage : SymbolPackage
         }
     }
 
-    /// <summary>
-    /// Only a helper inside Symbols/ is misplaced: Utils/ and the package root are for shared
-    /// classes by design. Deployed packages flatten everything into SourceCode/, so the shipped
-    /// path can't tell a helper from a broken operator - and every healthy Utils/ class would be
-    /// flagged. A symbol whose source never showed up is reported separately when the symbol is
-    /// opened (see EditableSymbolProject.Recompilation), which is the case this warning existed for.
-    /// </summary>
-    private static bool IsInSymbolsFolder(string file)
+    /// <summary>Operators live in Symbols/ (shipped as SourceCode/); helpers elsewhere in the package are fine.</summary>
+    private static bool IsInOperatorFolder(string file)
     {
         var normalized = file.Replace('\\', '/');
-        return normalized.Contains('/' + FileLocations.SymbolsSubfolder + '/', StringComparison.Ordinal);
+        return normalized.Contains('/' + FileLocations.SymbolsSubfolder + '/', StringComparison.Ordinal)
+               || normalized.Contains('/' + FileLocations.SourceCodeSubFolder + '/', StringComparison.Ordinal);
     }
 
     public bool TryGetSymbolFilePath(Symbol symbol, [NotNullWhen(true)] out string? path)
@@ -357,22 +352,15 @@ internal class EditorSymbolPackage : SymbolPackage
         ShaderLinter.AddPackage(this, sharedShaderPackages);
     }
 
-    private string? _lastLoggedHomeWarning;
-
     internal bool HasHome
     {
         get
         {
-            if (HasHomeSymbol(out var error))
+            if (HasHomeSymbol(out var error)) 
                 return true;
-
-            // This property is polled repeatedly (project scans, per-frame UI); log each
-            // distinct problem once per session instead of spamming every frame.
-            if (error != null && error != _lastLoggedHomeWarning)
-            {
-                _lastLoggedHomeWarning = error;
+            
+            if (error != null)
                 Log.Warning(error);
-            }
 
             return false;
 

@@ -20,10 +20,6 @@ namespace Core.Tests;
 /// (s/b/t/u at 0/16/32/160, offset by <see cref="ShaderSlots.BaseOf"/> per stage). They are embedded so the
 /// test needs no compiler.
 /// </remarks>
-// Every test here creates a real VulkanBackend, like the shader tests that share this collection.
-// Only one of them may hold a device at a time: on a machine with several ICDs installed, the
-// loader calls a null ICD entry point when devices are created concurrently and takes the test
-// host down with it.
 [Collection("Vulkan")]
 public class VulkanBackendTests(ITestOutputHelper output)
 {

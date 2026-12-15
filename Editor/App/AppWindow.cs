@@ -44,21 +44,6 @@ internal sealed unsafe class AppWindow
         }
     }
 
-    /// <summary>The window's top-left corner on the desktop, in the screen coordinates SDL reports positions in.</summary>
-    internal System.Numerics.Vector2 ScreenPosition
-    {
-        get
-        {
-            int x = 0, y = 0;
-            unsafe
-            {
-                SDL_GetWindowPosition(_window, &x, &y);
-            }
-
-            return new System.Numerics.Vector2(x, y);
-        }
-    }
-
     internal SwapChain SwapChain => _swapChain;
     internal RenderTargetView RenderTargetView => _renderTargetView;
 
@@ -138,10 +123,6 @@ internal sealed unsafe class AppWindow
         SetBorderStyleSizable();
     }
 
-    /// <summary>Confines the pointer to this window so a drag that started inside it keeps reporting while
-    /// the pointer moves past the window edge (control-surface widgets are small drag targets).</summary>
-    public void SetMouseCapture(bool capture) => SDL_SetWindowMouseGrab(_window, capture);
-
     public void Show()
     {
         // A window hidden while fullscreen would come back on whichever display the compositor picks: SDL's
@@ -157,18 +138,6 @@ internal sealed unsafe class AppWindow
         // requested in pixels can be met.
         if (_requestedPixelSize is { } requested && !IsFullScreen && !IsMaximized && GetPixelSize() != requested)
             SetSize(requested.X, requested.Y);
-    }
-
-    /// <summary>
-    /// Brings the window to the front and restores it if minimized — e.g. the detached
-    /// control-surface window raises itself when a quick-add lands a new widget on it.
-    /// </summary>
-    public void Raise()
-    {
-        if (IsMinimized)
-            SDL_RestoreWindow(_window);
-
-        SDL_RaiseWindow(_window);
     }
 
     public Vector2 GetDpi()
@@ -260,12 +229,6 @@ internal sealed unsafe class AppWindow
     private nint CreateVulkanSurface(nint instance) => SdlSurface.CreateVulkanSurface(_window, instance);
 
     /// <summary>
-    /// Optional clear color for this window's back buffer (e.g. the control-surface stage color for
-    /// its detached window). Null falls back to the theme's <see cref="UiColors.WindowBackground"/>.
-    /// </summary>
-    public System.Numerics.Vector4? ClearColorOverride;
-
-    /// <summary>
     /// Picks this frame's back buffer, binds it and clears it. Resizes the swap chain first when the window's
     /// pixel size changed. Safe to call more than once per frame: the image stays the same until it is presented.
     /// </summary>
@@ -282,7 +245,7 @@ internal sealed unsafe class AppWindow
 
         // Opaque even where the theme's background is translucent: the window ignores alpha, but the UI frame
         // copied from this buffer is composited as content, where alpha counts.
-        var clearColor = ClearColorOverride ?? UiColors.WindowBackground.Rgba;
+        var clearColor = UiColors.WindowBackground.Rgba;
         clearColor.W = 1;
         _deviceContext.ClearRenderTargetView(_renderTargetView, clearColor);
     }
@@ -304,8 +267,6 @@ internal sealed unsafe class AppWindow
         SDL_AddEventWatch(&RenderDuringLiveResize, IntPtr.Zero);
 
         IsLoopRunning = true;
-        const int maxConsecutiveFrameFailures = 10;
-        var consecutiveFrameFailures = 0;
         SDL_Event sdlEvent;
         while (!_exitRequested)
         {
@@ -324,29 +285,7 @@ internal sealed unsafe class AppWindow
             if (_exitRequested)
                 break;
 
-            // A failed frame must not unwind out of the loop and kill the process: one-off graph or
-            // graphics errors (e.g. a driver reset reporting DeviceLost) would otherwise lose the whole
-            // session. Ride out sporadic failures; exit through the normal shutdown path (which saves
-            // the session) when rendering keeps failing every frame.
-            try
-            {
-                RenderFrame();
-                consecutiveFrameFailures = 0;
-            }
-            catch (Exception e)
-            {
-                consecutiveFrameFailures++;
-                if (consecutiveFrameFailures >= maxConsecutiveFrameFailures)
-                {
-                    Log.Error($"Rendering failed {consecutiveFrameFailures} frames in a row; exiting " +
-                              $"through the normal shutdown to save the session. Last error: {e.Message}");
-                    RequestExit();
-                }
-                else
-                {
-                    Log.Error($"Skipping a failed frame ({consecutiveFrameFailures}/{maxConsecutiveFrameFailures}): {e.Message}");
-                }
-            }
+            RenderFrame();
         }
 
         IsLoopRunning = false;
@@ -439,8 +378,6 @@ internal sealed unsafe class AppWindow
             case SDL_EventType.SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 if (sdlEvent.window.windowID == Id)
                     RequestClose();
-                else
-                    CloseRequestedForWindow?.Invoke(sdlEvent.window.windowID);
 
                 break;
 
@@ -573,13 +510,6 @@ internal sealed unsafe class AppWindow
 
     private readonly SDL_Window* _window;
     private readonly bool _disableClose;
-
-    /// <summary>
-    /// Invoked for a close request on ANY of the app's windows: the main window closes itself,
-    /// and listeners (e.g. the detached control-surface window) pick their own id out of the rest.
-    /// Only the main window runs the SDL loop, so close requests from other windows arrive here.
-    /// </summary>
-    internal static Action<SDL_WindowID>? CloseRequestedForWindow;
     private readonly Dictionary<Texture2D, RenderTargetView> _viewsPerBackBuffer = [];
     private bool _hasSetDevice;
     private Device _device = null!;

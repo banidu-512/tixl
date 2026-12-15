@@ -48,14 +48,6 @@ internal static partial class Program
             if (output == null || !output.IsSending)
                 continue;
 
-            // Laser outputs are vector streams, not display composites. Exported Player builds do
-            // not run the laser pump; a stale display binding must never claim a screen.
-            if (output.Kind == OutputDefinition.Kinds.Laser)
-            {
-                Log.Warning($"Output \"{output.Name}\" is a laser output - exported Player builds do not stream lasers. Use the editor for live laser output.");
-                continue;
-            }
-
             if (binding.DisplayIndex < 0 || binding.DisplayIndex >= displays.Count)
             {
                 Log.Warning($"Output \"{output.Name}\" is bound to display {binding.DisplayIndex + 1}, "

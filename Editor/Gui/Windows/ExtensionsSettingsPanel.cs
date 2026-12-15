@@ -88,17 +88,10 @@ internal static class ExtensionsSettingsPanel
         {
             CustomComponents.StylizedText(catalog.Note, Fonts.FontSmall, UiColors.TextMuted);
         }
-        else if (catalog.SourceErrors != null)
-        {
-            foreach (var sourceError in catalog.SourceErrors)
-                CustomComponents.StylizedText(sourceError, Fonts.FontSmall, UiColors.TextMuted);
-        }
 
         for (var index = 0; index < _rows.Count; index++)
             DrawRow(_rows[index]);
 
-        FormInputs.AddVerticalSpace();
-        DrawFeeds();
         FormInputs.AddVerticalSpace();
         DrawActions();
         DrawPublishingSettings();
@@ -279,12 +272,9 @@ internal static class ExtensionsSettingsPanel
 
         var wantedInstalls = new List<string>();
         var wantedFromSource = new List<string>();
-        var knownNames = new List<string>();
         var hasInstallChanges = false;
         foreach (var row in _rows)
         {
-            knownNames.Add(row.Name);
-
             if (row.IsFromSource)
             {
                 if (row.IsWanted)
@@ -309,7 +299,7 @@ internal static class ExtensionsSettingsPanel
         }
 
         if (hasInstallChanges)
-            ExtensionCatalog.StageChangesAsync(wantedInstalls, knownNames).ContinueWith(task => _restartRequested = task.Result);
+            ExtensionCatalog.StageChangesAsync(wantedInstalls).ContinueWith(task => _restartRequested = task.Result);
         else
             _restartRequested = true;
     }
@@ -330,55 +320,6 @@ internal static class ExtensionsSettingsPanel
         }
 
         ExtensionCatalog.StageFromFileAsync(picker.FileName);
-    }
-
-    /** Draws the built-in feed and the custom feeds of <see cref="FeedSettings"/>, with an input to add more. */
-    private static void DrawFeeds()
-    {
-        FormInputs.AddSectionSubHeader("Package feeds");
-        ImGui.PushFont(Fonts.FontSmall);
-        ImGui.TextUnformatted("nuget.org (built-in)");
-        ImGui.PopFont();
-
-        var feeds = FeedSettings.Config.Feeds;
-        for (var index = 0; index < feeds.Count; index++)
-        {
-            ImGui.PushID($"feed{index}");
-            ImGui.TextUnformatted(feeds[index]);
-            ImGui.SameLine();
-            if (ImGui.SmallButton("Remove"))
-            {
-                feeds.RemoveAt(index);
-                FeedSettings.Save();
-                ExtensionCatalog.Reload();
-            }
-            ImGui.PopID();
-        }
-
-        ImGui.SetNextItemWidth(300);
-        ImGui.InputText("##feedUrl", ref _newFeedUrl, 512);
-        ImGui.SameLine();
-        if (ImGui.SmallButton("Add feed") && IsValidFeedLocation(_newFeedUrl))
-        {
-            FeedSettings.Config.Feeds.Add(_newFeedUrl.Trim());
-            FeedSettings.Save();
-            ExtensionCatalog.Reload();
-            _newFeedUrl = "";
-        }
-        else if (ImGui.IsItemHovered() && !IsValidFeedLocation(_newFeedUrl))
-        {
-            CustomComponents.TooltipForLastItem("A NuGet v3 service index URL (https://...) or an existing folder path.");
-        }
-    }
-
-    /** True when the entry can be used as a feed: a v3 service index URL or an existing local folder. */
-    private static bool IsValidFeedLocation(string location)
-    {
-        if (string.IsNullOrWhiteSpace(location))
-            return false;
-
-        return Uri.TryCreate(location.Trim(), UriKind.Absolute, out var uri) && !uri.IsFile
-               || Directory.Exists(location.Trim());
     }
 
     /** Rebuilds the rows when the catalog was (re)loaded or an install operation finished. */
@@ -412,17 +353,15 @@ internal static class ExtensionsSettingsPanel
             }
 
             installed.TryGetValue(extension.Name, out var installedExtension);
-            var details = extension.Source == null
-                              ? extension.IsCommunity
-                                    ? $"{extension.Version} · {DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
-                                    : $"{DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
-                              : $"{extension.Source} · {DisplayLicence(extension.Licence)} · v{extension.Version}";
+            var details = extension.IsCommunity
+                              ? $"{extension.Version} · {DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}"
+                              : $"{DisplayLicence(extension.Licence)} · {FormatSize(extension.Size)}";
             var description = extension.IsCommunity
                                   ? $"{extension.Description}\nBy {extension.Author ?? "an unknown author"}, not maintained by the TiXL team."
                                   : extension.Description;
             _rows.Add(CreateRow(extension.Name, extension.Title, description, details,
                                 extension.IsAvailableHere, installedExtension != null, pending,
-                                needsUpdate: installedExtension != null && !ExtensionCatalog.IsInstalledCurrent(extension, installedExtension),
+                                needsUpdate: installedExtension != null && installedExtension.Sha256 != extension.Sha256,
                                 loadedFrom: FindLoadedSource(extension),
                                 installedVersion: installedExtension?.Version, listedVersion: extension.Version));
         }
@@ -440,10 +379,7 @@ internal static class ExtensionsSettingsPanel
             if (_rows.Any(r => r.Name == name))
                 continue;
 
-            var description = string.IsNullOrWhiteSpace(extension.Description)
-                                  ? $"Version {extension.Version}"
-                                  : extension.Description;
-            _rows.Add(CreateRow(name, extension.Title, description, "", true, installed.ContainsKey(name), pending, false));
+            _rows.Add(CreateRow(name, extension.Title, $"Version {extension.Version}", "", true, installed.ContainsKey(name), pending, false));
         }
     }
 
@@ -550,6 +486,5 @@ internal static class ExtensionsSettingsPanel
     private static bool _hasStagedChanges;
     private static volatile bool _restartRequested;
     private static bool _restartFailed;
-    private static string _newFeedUrl = "";
     private static int _lastDrawnFrame = -2;
 }

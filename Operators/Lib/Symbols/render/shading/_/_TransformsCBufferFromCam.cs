@@ -6,19 +6,6 @@ namespace Lib.render.shading.@_;
 
 [Guid("843c9378-6836-4f39-b676-06fd2828af3e")]
 internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFromCam>, IStatusProvider{
-    private static readonly System.Collections.Generic.List<_TransformsCBufferFromCam> _liveInstances = new();
-
-    /// <summary>See _TransformsCBuffer.ForceAllDirty - the laser offscreen depth pass re-fills
-    /// these buffers with the laser camera's context matrices.</summary>
-    internal static void ForceAllDirty()
-    {
-        foreach (var instance in _liveInstances)
-        {
-            instance.Buffer.DirtyFlag.ForceInvalidate();
-            instance.PreviousBuffer.DirtyFlag.ForceInvalidate();
-        }
-    }
-
     [Output(Guid = "FB108D2D-04B0-427D-888D-79EB7EBF1E96", DirtyFlagTrigger = DirtyFlagTrigger.Always)]
     public readonly Slot<Buffer> Buffer = new();
 
@@ -33,9 +20,6 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
     private void Update(EvaluationContext context)
     {
         
-        if (!_liveInstances.Contains(this))
-            _liveInstances.Add(this);
-
         if (_previousBufferInitialized)
         {
             ResourceManager.SetupConstBuffer(_bufferContent, ref PreviousBuffer.Value);
@@ -61,12 +45,6 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
     private bool TryGetCamera(EvaluationContext context, [NotNullWhen(true)] out ICameraPropertiesProvider? camera)
     {
         camera = null;
-        // The laser offscreen depth pass pins the view to the laser camera's context matrices;
-        // a wired CameraReference (e.g. the template demo's orbit camera) would rasterize the
-        // pass from the wrong viewpoint.
-        if (Lib.render._dx11.api.Draw.SuppressCameraReference)
-            return false;
-
         if (!CameraReference.HasInputConnections)
         {
             CameraReference.DirtyFlag.Clear();
@@ -90,12 +68,8 @@ internal sealed class _TransformsCBufferFromCam :Instance<_TransformsCBufferFrom
         _lastErrorMessage = string.Empty;
         return true;
     }
-
-    protected override void Dispose(bool disposing)
-    {
-        if (!disposing) return;
-        _liveInstances.Remove(this);
-    }
+    
+    
 
     [Input(Guid = "A3190889-5473-4870-97CF-93E6CF94132B")]
     public readonly InputSlot<Object> CameraReference = new();

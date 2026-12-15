@@ -12,6 +12,15 @@
       "Description": "Starts or stops the TCP server from listening for new connections."
     },
     {
+      "InputId": "a0b1c2d3-e4f5-4678-9012-3456789abcde"/*LocalIpAddress*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 75.0
+      },
+      "Description": "The local IP address for the server to listen on. A dropdown shows available addresses. Using '0.0.0.0' will make the server listen on all available network interfaces.",
+      "Usage": "CustomDropdown"
+    },
+    {
       "InputId": "b1c2d3e4-f5a6-4789-0123-456789abcdef"/*Port*/,
       "Position": {
         "X": -200.0,

@@ -8,7 +8,7 @@
     },
     {
       "Id": "443aae80-dff3-49bf-bfa9-82f33ccaaa2d"/*Path*/,
-      "DefaultValue": "Lib:mesh/animations/Fox.gltf"
+      "DefaultValue": "pixtur.Playground:mesh/animations/Fox.gltf"
     },
     {
       "Id": "b9ee9f01-0c73-45c7-a72d-5ce28cb56e3c"/*ClipIndex*/,
@@ -24,7 +24,7 @@
         {
           "Id": "292e80cf-ba31-4a50-9bf4-83712430f811"/*Path*/,
           "Type": "System.String",
-          "Value": "Lib:mesh/animations/Fox.gltf"
+          "Value": "pixtur.Playground:mesh/animations/Fox.gltf"
         },
         {
           "Id": "57f129ae-0b2e-465d-8c0e-f6259fdd37ce"/*CombineBuffer*/,
