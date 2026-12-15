@@ -3,64 +3,132 @@
   "Id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"/*DataPointConverter*/,
   "Inputs": [
     {
-      "Id": "1a2b3c4d-5e6f-4a1b-8c9d-1e2f3a4b5c6d"/*FilePath*/,
-      "DefaultValue": ""
-    },
-    {
-      "Id": "2b3c4d5e-6f7a-4b1c-9d8e-2f3a4b5c6d7e"/*ExportFilePath*/,
-      "DefaultValue": "Lib:pointexport.json"
-    },
-    {
-      "Id": "3c4d5e6f-7a8b-4c1d-8e9f-3a4b5c6d7e8f"/*Convert*/,
+      "Id": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
       "DefaultValue": false
     },
     {
-      "Id": "4c7e6d5a-8f9b-4c1d-9e2a-3b4c5d6e7f8a"/*CsvPosXMapping*/,
-      "DefaultValue": "Position X"
-    },
-    {
-      "Id": "4d5e6f7a-8b9c-4d1e-9f8a-4b5c6d7e8f9a"/*Export*/,
-      "DefaultValue": false
-    },
-    {
-      "Id": "5d6f7a8b-9c1d-4e2f-8a3b-5c4d6e7f8a9b"/*CsvPosYMapping*/,
-      "DefaultValue": "Position Y"
-    },
-    {
-      "Id": "6e5a4b3c-9d2e-4f3a-8b4c-5d6e7f8a9b1c"/*CsvPosZMapping*/,
-      "DefaultValue": "Position Z"
-    },
-    {
-      "Id": "7f4b5c6d-8e3f-4a1b-9c2d-3e4f5a6b7c8d"/*CsvRotXMapping*/,
-      "DefaultValue": "Rotation X"
-    },
-    {
-      "Id": "8a3c2d1e-9f4a-4b5c-d6e7-f8a9b0c1d2e3"/*CsvRotYMapping*/,
-      "DefaultValue": "Rotation Y"
-    },
-    {
-      "Id": "9b2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"/*CsvRotZMapping*/,
+      "Id": "074a03c5-08a8-4edc-9906-edef98dbb754"/*RotationZ*/,
       "DefaultValue": "Rotation Z"
     },
     {
-      "Id": "a2c1e3d4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"/*CsvScaleXMapping*/,
+      "Id": "1074083c-0ede-4821-9a64-381fc19502dc"/*PositionY*/,
+      "DefaultValue": "Position Y"
+    },
+    {
+      "Id": "1ad9c3d6-5497-4be4-8f3d-ed935ca7e1ae"/*ColorA*/,
+      "DefaultValue": "Color A"
+    },
+    {
+      "Id": "1b668fd3-5ad8-4e50-8ad3-359d3de9b404"/*PositionX*/,
+      "DefaultValue": "Position X"
+    },
+    {
+      "Id": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "2b3c4d5e-6f7a-4b1c-9d8e-2f3a4b5c6d7e"/*Export*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "2d59cb93-d544-42c9-ade4-2f871110ca0d"/*F2*/,
+      "DefaultValue": "F2"
+    },
+    {
+      "Id": "4cf2dead-6843-4ec6-a8b7-a639b4bb63f4"/*ColorB*/,
+      "DefaultValue": "Color B"
+    },
+    {
+      "Id": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "4d5e6f7a-8b9c-4d1e-9f8a-4b5c6d7e8f9a"/*Convert*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "537605b3-5d85-4989-bf95-3324107b34c7"/*FilePath*/,
       "DefaultValue": ""
     },
     {
-      "Id": "b3d4e5f6-a7b8-4c9d-2e1f-0a9b8c7d6e5f"/*CsvScaleYMapping*/,
+      "Id": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c"/*ExportFilePath*/,
       "DefaultValue": ""
     },
     {
-      "Id": "c4e5f6a7-b8c9-4d0e-8f2a-9b8c7d6e5f4c"/*CsvScaleZMapping*/,
+      "Id": "723a2460-2db4-485d-9763-42f00c987350"/*ColorG*/,
+      "DefaultValue": "Color G"
+    },
+    {
+      "Id": "73b148ac-4669-4738-b18d-4790adf174ba"/*ScaleZ*/,
+      "DefaultValue": "Scale Z"
+    },
+    {
+      "Id": "7854f719-d7a4-42c5-b52d-22ae1f0e76b1"/*ColorR*/,
+      "DefaultValue": "Color R"
+    },
+    {
+      "Id": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
+    },
+    {
+      "Id": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
+      "DefaultValue": {
+        "X": 0.0,
+        "Y": 0.0,
+        "Z": 0.0
+      }
+    },
+    {
+      "Id": "a1037cf2-10db-432e-a65d-526e2cd58583"/*RotationY*/,
+      "DefaultValue": "Rotation Y"
+    },
+    {
+      "Id": "ba625921-0efd-49f9-b7f5-b335bb39c6c3"/*PositionZ*/,
+      "DefaultValue": "Position Z"
+    },
+    {
+      "Id": "bd3a1311-caee-4283-83a4-59b93a971d38"/*ScaleX*/,
+      "DefaultValue": "Scale X"
+    },
+    {
+      "Id": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "c2d008e4-5553-465c-a9fc-b8c7d41f2296"/*ColorIs0To255*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "cc323942-e0e7-4a66-84d3-066fa23c3ed7"/*ScaleY*/,
+      "DefaultValue": "Scale Y"
+    },
+    {
+      "Id": "d8311eeb-ab1e-4d51-bb6c-3a416868a4a5"/*Reload*/,
+      "DefaultValue": false
+    },
+    {
+      "Id": "dce9bb44-a12e-4c28-876d-d6fd7c19af16"/*RotationW*/,
       "DefaultValue": ""
     },
     {
-      "Id": "c4e5f6a7-b8c9-4d0e-8f2a-9b8c7d6e5f4d"/*CsvRotWMapping*/,
-      "DefaultValue": ""
+      "Id": "e03929c8-b50f-4c46-b283-74b76d1fcc58"/*RotationX*/,
+      "DefaultValue": "Rotation X"
     },
     {
-      "Id": "d5f6a7b8-c9d0-4e1f-2a3b-8c7d6e5f4a3b"/*CsvF1Mapping*/,
-      "DefaultValue": ""
+      "Id": "eaefda89-f7ad-4456-be37-ed9d4e6b0245"/*F1*/,
+      "DefaultValue": "F1"
+    },
+    {
+      "Id": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
+      "DefaultValue": false
     }
   ],
   "Children": [],

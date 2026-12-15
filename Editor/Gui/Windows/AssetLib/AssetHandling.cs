@@ -161,8 +161,8 @@ internal static class AssetHandling
                                        IconId = (uint)Icon.FileDocument,
                                        Subfolders = ["json", "data"],
                                    });
-        // CSV files land as data assets and spawn a CsvToPoints op, which maps their columns
-        // onto point attributes (see Lib/point/io/CsvToPoints.cs).
+        // CSV files land as data assets and spawn a DataPointConverter op, which maps their columns
+        // onto point attributes (see Lib/point/io/DataPointConverter.cs).
         AssetType.RegisterType(new AssetType("CSV",
                                    [
                                        FileExtensionRegistry.GetUniqueId("csv"),
@@ -171,7 +171,7 @@ internal static class AssetHandling
                                    {
                                        PrimaryOperators =
                                            [
-                                               new Guid("3e2b155e-52cd-4a58-9b7c-602d7a36e19c"), // CsvToPoints
+                                               new Guid("a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"), // DataPointConverter
                                            ],
                                        Color = UiColors.ColorForString,
                                        IconId = (uint)Icon.FileDocument,
