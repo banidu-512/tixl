@@ -1,4 +1,5 @@
 #nullable enable
+using System;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -44,7 +45,7 @@ public sealed class LocalAdapterResolver
         _isExact = adapter != null;
         adapter ??= FindInSubnetOf(adapters, configured)
                     ?? FindInSubnetOf(adapters, target)
-                    ?? adapters.FirstOrDefault(a => !IPAddress.IsLoopback(a.Ip));
+                    ?? PickLastResort(adapters);
         if (adapter == null)
             return;
 
@@ -76,6 +77,50 @@ public sealed class LocalAdapterResolver
         return null;
     }
 
+    /// <summary>
+    /// The fallback of last resort, reached when neither the stored address nor the target's subnet
+    /// matches any adapter here. A virtual adapter (WSL, Hyper-V, VMware, VPN taps) cannot reach the
+    /// show network, so a plausible physical NIC wins; the plain first-usable pick remains the
+    /// answer when only virtual adapters exist.
+    /// </summary>
+    internal static Adapter? PickLastResort(Adapter[] adapters)
+    {
+        return adapters.FirstOrDefault(a => !IPAddress.IsLoopback(a.Ip) && !IsLikelyVirtualAdapter(a.Name, a.Description))
+               ?? adapters.FirstOrDefault(a => !IPAddress.IsLoopback(a.Ip));
+    }
+
+    /// <summary>
+    /// Name/description markers of virtual network adapters. Only the fallback of last resort
+    /// consults this: an adapter in the target's subnet is always the right pick, virtual or not.
+    /// </summary>
+    internal static bool IsLikelyVirtualAdapter(string name, string description)
+    {
+        var haystack = $"{name} {description}";
+        foreach (var marker in VirtualAdapterMarkers)
+        {
+            if (haystack.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static readonly string[] VirtualAdapterMarkers =
+    [
+        "vEthernet",
+        "Hyper-V",
+        "WSL",
+        "VMware",
+        "VirtualBox",
+        "Virtual Adapter",
+        "Virtual Ethernet",
+        "TAP-",
+        "TAP Adapter",
+        "OpenVPN",
+        "WireGuard",
+        "VPN",
+    ];
+
     private static Adapter[] ListAdapters()
     {
         try
@@ -85,17 +130,17 @@ public sealed class LocalAdapterResolver
             // enumerating adapters with GetIPProperties stalls for hundreds of milliseconds — too
             // much for a per-frame path (the direct call used to hitch the frame every 2 s).
             return ProtocolInterfaces.CachedUsableInterfaces()
-                                    .Select(i => new Adapter(i.Address, i.SubnetMask ?? IPAddress.Parse("255.255.255.255")))
-                                    .Prepend(new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0")))
+                                    .Select(i => new Adapter(i.Address, i.SubnetMask ?? IPAddress.Parse("255.255.255.255"), i.Name, i.Description))
+                                    .Prepend(new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), "Loopback", "Loopback"))
                                     .ToArray();
         }
         catch
         {
-            return [new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"))];
+            return [new Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), "Loopback", "Loopback")];
         }
     }
 
-    private sealed record Adapter(IPAddress Ip, IPAddress Mask);
+    internal sealed record Adapter(IPAddress Ip, IPAddress Mask, string Name, string Description);
 
     private const double RetryIntervalSeconds = 2.0;
     private string? _configured;

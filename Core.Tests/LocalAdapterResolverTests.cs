@@ -82,6 +82,52 @@ public class LocalAdapterResolverTests
         Assert.Equal(own.ToString(), resolver.EffectiveIp);
     }
 
+    [Fact]
+    public void LastResortPrefersAPlausiblePhysicalAdapterOverAVirtualOne()
+    {
+        var adapters = new[]
+                           {
+                               new LocalAdapterResolver.Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), "Loopback", "Loopback"),
+                               new LocalAdapterResolver.Adapter(IPAddress.Parse("172.28.64.1"), IPAddress.Parse("255.255.240.0"),
+                                                                "vEthernet (WSL (Hyper-V hypervisor))", "Hyper-V Virtual Ethernet Adapter"),
+                               new LocalAdapterResolver.Adapter(IPAddress.Parse("10.0.0.233"), IPAddress.Parse("255.255.255.0"),
+                                                                "Ethernet", "Realtek PCIe GbE Family Controller"),
+                           };
+
+        var pick = LocalAdapterResolver.PickLastResort(adapters);
+
+        Assert.NotNull(pick);
+        Assert.Equal(IPAddress.Parse("10.0.0.233"), pick!.Ip);
+    }
+
+    [Fact]
+    public void LastResortKeepsTheFirstUsablePickWhenOnlyVirtualAdaptersExist()
+    {
+        var adapters = new[]
+                           {
+                               new LocalAdapterResolver.Adapter(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), "Loopback", "Loopback"),
+                               new LocalAdapterResolver.Adapter(IPAddress.Parse("172.28.64.1"), IPAddress.Parse("255.255.240.0"),
+                                                                "vEthernet (WSL (Hyper-V hypervisor))", "Hyper-V Virtual Ethernet Adapter"),
+                           };
+
+        var pick = LocalAdapterResolver.PickLastResort(adapters);
+
+        Assert.NotNull(pick);
+        Assert.Equal(IPAddress.Parse("172.28.64.1"), pick!.Ip);
+    }
+
+    [Fact]
+    public void VirtualAdapterMarkersAreRecognized()
+    {
+        Assert.True(LocalAdapterResolver.IsLikelyVirtualAdapter("vEthernet (Default Switch)", "Hyper-V Virtual Ethernet Adapter"));
+        Assert.True(LocalAdapterResolver.IsLikelyVirtualAdapter("Ethernet 2", "VMware Virtual Ethernet Adapter for VMnet8"));
+        Assert.True(LocalAdapterResolver.IsLikelyVirtualAdapter("OpenVPN Wintun", "Wintun Userspace Tunnel"));
+
+        Assert.False(LocalAdapterResolver.IsLikelyVirtualAdapter("Ethernet", "Realtek PCIe GbE Family Controller"));
+        Assert.False(LocalAdapterResolver.IsLikelyVirtualAdapter("Wi-Fi", "Intel(R) Wi-Fi 6 AX200 160MHz"));
+        Assert.False(LocalAdapterResolver.IsLikelyVirtualAdapter("Ethernet 2", "Intel(R) I211 Gigabit Network Connection"));
+    }
+
     private static IPAddress? FirstOwnAddress() => OwnAddresses().FirstOrDefault();
 
     // Only /24 or wider-prefix adapters make the neighbour test meaningful, so keep to ordinary LAN adapters.
