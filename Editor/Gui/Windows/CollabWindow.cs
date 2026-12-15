@@ -616,7 +616,10 @@ internal sealed class CollabWindow : Window
         if (_renameInput.Length == 0)
             _renameInput = device.Name;
 
-        ImGui.OpenPopup("Rename computer");
+        // Re-issuing OpenPopup on an open popup starves the input widget's edit state (the same
+        // hazard DrawOperateValueEditPopup documents): only open it once.
+        if (!ImGui.IsPopupOpen("Rename computer"))
+            ImGui.OpenPopup("Rename computer");
         if (!ImGui.BeginPopup("Rename computer"))
             return;
 
