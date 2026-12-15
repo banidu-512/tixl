@@ -136,6 +136,11 @@ internal sealed partial class ControlSurfaceWindow : Window
         CompleteServerTransition();
         StopIfBindingContextChanged();
 
+        // Consumed here rather than only in DrawContent: with the window hidden the dock tab stops
+        // drawing entirely, and an unconsumed toggle would leave a detached second window as a
+        // frozen zombie that can neither close nor reattach.
+        ControlSurfaceNativeWindow.HandlePendingToggle();
+
         // The LAN toggle stops a running dashboard; restart it once the port is released.
         if (_pendingLanRestart && !DashboardIsRunning)
         {
@@ -2950,7 +2955,11 @@ internal sealed partial class ControlSurfaceWindow : Window
             return;
 
         var now = DateTime.UtcNow;
-        foreach (var key in _highlightUntil.Keys)
+        // Enumerate a snapshot: removing inside a live Keys enumeration throws
+        // InvalidOperationException on the next MoveNext, which unwinds the frame and — with
+        // several highlights expiring together (quick-add) — trips the render loop's
+        // consecutive-failure shutdown.
+        foreach (var key in _highlightUntil.Keys.ToArray())
         {
             if (_highlightUntil[key] < now)
                 _highlightUntil.Remove(key);
@@ -5101,6 +5110,15 @@ internal sealed partial class ControlSurfaceWindow : Window
 
         ControlSurfaceBinding? binding = null;
         var isControl = _controlsById.TryGetValue(change.ControlId, out var control);
+        if (!isControl)
+        {
+            // The caches only refresh on layout-object swaps, but the editor mutates the layout in
+            // place (widget add/delete and their undos): a browser that reloads after such a change
+            // would find its new widget unaddressable forever. Refresh once and retry before
+            // treating the id as unknown.
+            RefreshLookupCaches();
+            isControl = _controlsById.TryGetValue(change.ControlId, out control);
+        }
         if (isControl && control!.Type == ControlSurfaceControlType.NavigationLink)
         {
             // Navigation links carry no binding: a press navigates instead of writing a value.
