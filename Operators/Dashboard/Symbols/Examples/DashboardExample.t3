@@ -1,0 +1,153 @@
+{
+  "FormatVersion": 3,
+  "Id": "703c22e8-8619-4aea-926a-1c9535fb5152",
+  "Inputs": [],
+  "Children": [
+    {
+      "Id": "143e065d-fe37-40ca-8ddc-73214f658b01",
+      "SymbolId": "27b0e1af-cb2e-4603-83f9-5c9b042d87e6",
+      "SymbolName": "Lib.image.generate.basic.Blob",
+      "InputValues": [],
+      "Outputs": []
+    },
+    {
+      "Id": "222d897e-3eea-4b5e-a7da-87f317639d45",
+      "SymbolId": "7a2f4c8e-9b1d-4e3f-a5c6-2d8e9f0a1b2c",
+      "SymbolName": "Dashboard.DashboardServer",
+      "InputValues": [],
+      "Outputs": []
+    }
+  ],
+  "Connections": [
+    {
+      "SourceParentOrChildId": "143e065d-fe37-40ca-8ddc-73214f658b01",
+      "SourceSlotId": "b882de23-5b94-4791-af13-e195211cffb3",
+      "TargetParentOrChildId": "00000000-0000-0000-0000-000000000000",
+      "TargetSlotId": "1e85da55-62ba-42e4-b2a9-5233d7fa12a4"
+    }
+  ],
+  "ProjectSettings": {
+    "Enabled": false,
+    "ControlSurfaces": [
+      {
+        "SchemaVersion": 1,
+        "Id": "ba70c341-fa6a-4622-b7b2-3cc364486793",
+        "Name": "Example Dashboard",
+        "Pages": [
+          {
+            "Id": "45689d62-cbe6-48d8-a185-1cd68260b466",
+            "Name": "Main",
+            "GridColumns": 6,
+            "GridRows": 8,
+            "CellSize": 0.75,
+            "Controls": [
+              {
+                "Id": "25d64f9a-e5ec-4a3e-b868-cd05d17409af",
+                "Label": "Scale",
+                "Type": "Fader",
+                "X": 0,
+                "Y": 0,
+                "Width": 3,
+                "Height": 2,
+                "Bounds": null,
+                "Binding": {
+                  "CompositionChildId": "143e065d-fe37-40ca-8ddc-73214f658b01",
+                  "InputId": "33f31c62-b0ea-42f9-a226-d0f5154731ee",
+                  "ComponentIndex": -1,
+                  "Mode": "Continuous",
+                  "Curve": "Linear",
+                  "TakeoverMode": "Latest",
+                  "Minimum": 0.05,
+                  "Maximum": 1.0,
+                  "Step": 0.0,
+                  "Invert": false,
+                  "OscOutputAddress": null
+                },
+                "XBinding": null,
+                "YBinding": null,
+                "Channels": [],
+                "Columns": 4,
+                "StepsPerBeat": 4,
+                "SyncToTransport": false,
+                "Link": "",
+                "Locked": false,
+                "Visible": true,
+                "Collapsed": false,
+                "Options": []
+              },
+              {
+                "Id": "b6d07813-3ddb-4da9-bcd2-1b39951b39ba",
+                "Label": "Feather",
+                "Type": "Fader",
+                "X": 3,
+                "Y": 0,
+                "Width": 3,
+                "Height": 2,
+                "Bounds": null,
+                "Binding": {
+                  "CompositionChildId": "143e065d-fe37-40ca-8ddc-73214f658b01",
+                  "InputId": "f0c128b1-27a1-42e0-a8a4-6fd94d527c05",
+                  "ComponentIndex": -1,
+                  "Mode": "Continuous",
+                  "Curve": "Linear",
+                  "TakeoverMode": "Latest",
+                  "Minimum": 0.0,
+                  "Maximum": 1.0,
+                  "Step": 0.0,
+                  "Invert": false,
+                  "OscOutputAddress": null
+                },
+                "XBinding": null,
+                "YBinding": null,
+                "Channels": [],
+                "Columns": 4,
+                "StepsPerBeat": 4,
+                "SyncToTransport": false,
+                "Link": "",
+                "Locked": false,
+                "Visible": true,
+                "Collapsed": false,
+                "Options": []
+              },
+              {
+                "Id": "fa50a318-1f55-4aea-9f71-521027b7c35c",
+                "Label": "Rotate",
+                "Type": "Knob",
+                "X": 0,
+                "Y": 2,
+                "Width": 2,
+                "Height": 2,
+                "Bounds": null,
+                "Binding": {
+                  "CompositionChildId": "143e065d-fe37-40ca-8ddc-73214f658b01",
+                  "InputId": "77544b82-e897-4e69-bfaf-e861891d1fd4",
+                  "ComponentIndex": -1,
+                  "Mode": "Continuous",
+                  "Curve": "Linear",
+                  "TakeoverMode": "Latest",
+                  "Minimum": 0.0,
+                  "Maximum": 6.283185,
+                  "Step": 0.0,
+                  "Invert": false,
+                  "OscOutputAddress": null
+                },
+                "XBinding": null,
+                "YBinding": null,
+                "Channels": [],
+                "Columns": 4,
+                "StepsPerBeat": 4,
+                "SyncToTransport": false,
+                "Link": "",
+                "Locked": false,
+                "Visible": true,
+                "Collapsed": false,
+                "Options": []
+              }
+            ]
+          }
+        ],
+        "InputMappings": []
+      }
+    ]
+  }
+}

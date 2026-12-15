@@ -1,0 +1,54 @@
+{
+  "FormatVersion": 3,
+  "Id": "703c22e8-8619-4aea-926a-1c9535fb5152",
+  "Description": "Serves a browser dashboard for this composition's parameters. The Control Surfaces layout binds two faders and a knob to the Blob's Scale, Feather and Rotate inputs; the DashboardServer op publishes the layout over HTTP.",
+  "InputUis": [],
+  "SymbolChildUis": [
+    {
+      "ChildId": "143e065d-fe37-40ca-8ddc-73214f658b01",
+      "SymbolName": "Lib.image.generate.basic.Blob",
+      "Position": {
+        "X": -640.0,
+        "Y": 0.0
+      }
+    },
+    {
+      "ChildId": "222d897e-3eea-4b5e-a7da-87f317639d45",
+      "SymbolName": "Dashboard.DashboardServer",
+      "Position": {
+        "X": -640.0,
+        "Y": 240.0
+      }
+    }
+  ],
+  "OutputUis": [
+    {
+      "OutputId": "1e85da55-62ba-42e4-b2a9-5233d7fa12a4",
+      "Position": {
+        "X": -100.0,
+        "Y": 0.0
+      }
+    }
+  ],
+  "Sections": [
+    {
+      "Id": "967b2ab4-8a09-4f18-985e-a43a17afdd01",
+      "Title": "How to use this example\n\n1. View this op's Texture output in a renderer (or with a preview)\n2. Tick [Enabled] on the DashboardServer op - the Status line shows the URL when it runs\n3. Open http://127.0.0.1:44101/ in any browser on this machine; for phones, enable [Allow Lan] and set a Token of 6+ characters, then open the LAN address the Url output shows\n4. Move the faders and knob on the phone or in the browser - the Blob's Scale, Feather and Rotate change live, and OSC/MIDI mappings from the Control Surfaces window apply here too\n\nIn your own composition, open the Control Surfaces window to design pages and bind widgets to any parameter, then drop a DashboardServer op next to your content.",
+      "Label": "How to use this example",
+      "Color": {
+        "X": 0.6,
+        "Y": 0.6,
+        "Z": 0.6,
+        "W": 1.0
+      },
+      "Position": {
+        "X": -1060.0,
+        "Y": -350.0
+      },
+      "Size": {
+        "X": 440.0,
+        "Y": 380.0
+      }
+    }
+  ]
+}
