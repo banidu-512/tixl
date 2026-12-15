@@ -410,6 +410,25 @@ public sealed class ControlSurfaceWebServerTests
     }
 
     [Fact]
+    public async Task Server_AppliesResponseCurveToCompositionFeedback()
+    {
+        var layout = CreateLayout();
+        var control = layout.Pages[0].Controls[0];
+        control.Binding!.Curve = ControlSurfaceResponseCurve.EaseIn;
+
+        await using var server = StartServer(layout, out var client);
+
+        // The editor pushes the composition value (0.25); the browser must see the widget position
+        // that produces it (sqrt(0.25) = 0.5 for EaseIn), not the raw composition value - otherwise
+        // the thumb disagrees with the editor and repeated edits ratchet toward the minimum.
+        server.SetValue(control.Id, 0.25f);
+
+        var state = await client.GetFromJsonAsync<Dictionary<string, float>>("/api/state");
+        Assert.NotNull(state);
+        Assert.Equal(0.5f, state[$"{control.Id}"], 4);
+    }
+
+    [Fact]
     public async Task Server_ServesSlotWidgetChannelsInLayoutPayload()
     {
         var layout = CreateLayout();
