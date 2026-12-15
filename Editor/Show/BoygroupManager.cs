@@ -271,12 +271,12 @@ internal sealed class BoygroupManager
                              throw new ArgumentException($"'{host}' is not a valid address");
 
                          transport = BoygroupClientTransport.Connect(new IPEndPoint(address, port));
-                         _pendingJoinCompletion = new PendingJoin(attempt, host, group, transport, null);
+                         _pendingJoinCompletions.Enqueue(new PendingJoin(attempt, host, group, transport, null));
                      }
                      catch (Exception e)
                      {
                          transport?.Dispose();
-                         _pendingJoinCompletion = new PendingJoin(attempt, host, group, null, e.Message);
+                         _pendingJoinCompletions.Enqueue(new PendingJoin(attempt, host, group, null, e.Message));
                      }
                  });
     }
@@ -284,11 +284,12 @@ internal sealed class BoygroupManager
     private sealed record PendingJoin(int Attempt, string Host, string Group, BoygroupClientTransport? Transport, string? Error);
 
     /// <summary>
-    /// The result of a join dial: written by its worker thread, completed on the update thread, so
-    /// the DNS resolve and the TCP connect (up to ConnectTimeoutMs on a dead host) cannot freeze
-    /// the frame thread.
+    /// Join dial results: written by worker threads, drained on the update thread, so the DNS
+    /// resolve and the TCP connect (up to ConnectTimeoutMs on a dead host) cannot freeze the frame
+    /// thread. A queue rather than a single slot: a cancelled dial can still be in flight when a
+    /// newer attempt publishes, and a slot would let the stale one overwrite the live completion.
     /// </summary>
-    private volatile PendingJoin? _pendingJoinCompletion;
+    private readonly ConcurrentQueue<PendingJoin> _pendingJoinCompletions = new();
 
     /// <summary>Bumped by every new join, Leave and StartServer; a completion from an older attempt is dropped.</summary>
     private int _joinAttemptId;
@@ -307,41 +308,41 @@ internal sealed class BoygroupManager
     /// </summary>
     private void CompletePendingJoin()
     {
-        var completion = _pendingJoinCompletion;
-        if (completion == null)
-            return;
-
-        _pendingJoinCompletion = null;
-        if (completion.Attempt != _joinAttemptId)
+        while (_pendingJoinCompletions.TryDequeue(out var completion))
         {
-            // A stale dial: Leave, a newer join or a started server superseded it.
-            completion.Transport?.Dispose();
-            return;
-        }
+            if (completion.Attempt != _joinAttemptId)
+            {
+                // A stale dial: Leave, a newer join or a started server superseded it. Its
+                // transport (on a stale success) is disposed instead of leaking.
+                completion.Transport?.Dispose();
+                continue;
+            }
 
-        _joinInFlight = false;
-        if (completion.Error != null)
-        {
-            ErrorText = $"Boygroup join failed: {completion.Error}";
-            StatusText = "Boygrouping is off";
-            return;
-        }
+            // The current attempt's verdict - everything still queued behind it is stale.
+            _joinInFlight = false;
+            if (completion.Error != null)
+            {
+                ErrorText = $"Boygroup join failed: {completion.Error}";
+                StatusText = "Boygrouping is off";
+                continue;
+            }
 
-        var transport = completion.Transport!;
-        _transport = transport;
-        transport.PeerDisconnected += OnPeerDisconnected;
-        State = BoygroupState.Client;
-        // Subscribe first, then start reading: a link that dies right now must report.
-        transport.StartReading();
-        SendJson(transport.ServerPeer,
-                 new
-                 {
-                     t = "hello",
-                     name = ClientDisplayName(),
-                     completion.Group,
-                 });
-        PersistJoinTarget(completion.Host, completion.Group);
-        StopDiscovery(); // joined: no need to keep probing (the wait loop restarts it if we drop)
+            var transport = completion.Transport!;
+            _transport = transport;
+            transport.PeerDisconnected += OnPeerDisconnected;
+            State = BoygroupState.Client;
+            // Subscribe first, then start reading: a link that dies right now must report.
+            transport.StartReading();
+            SendJson(transport.ServerPeer,
+                     new
+                     {
+                         t = "hello",
+                         name = ClientDisplayName(),
+                         completion.Group,
+                     });
+            PersistJoinTarget(completion.Host, completion.Group);
+            StopDiscovery(); // joined: no need to keep probing (the wait loop restarts it if we drop)
+        }
     }
 
     /// <summary>
@@ -425,7 +426,12 @@ internal sealed class BoygroupManager
         if (!config.BoygroupEnabled)
         {
             if (_joinInFlight)
+            {
                 CancelPendingJoin();
+                // Leave() is skipped while Off (a dial does not own a transport), so the
+                // "Joining..." status JoinServer wrote must be reset here.
+                StatusText = "Boygrouping is off";
+            }
             if (State != BoygroupState.Off)
                 Leave();
             StopDiscovery();
