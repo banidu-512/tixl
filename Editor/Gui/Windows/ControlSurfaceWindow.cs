@@ -5174,9 +5174,13 @@ internal sealed partial class ControlSurfaceWindow : Window
             if (binding.TakeoverMode != ControlSurfaceTakeoverMode.Latest)
             {
                 var slot = GetSlotState((change.ControlId, change.Axis, change.Channel));
+                // The documented Catch contract: a drag that starts on the displayed position
+                // catches immediately. A slot with no drag history has no displayed position, so
+                // the first move competes against the live value itself.
+                var previousRaw = slot.HasWidgetValue ? slot.LastWidgetValue : ReadBoundValue(composition, binding);
                 var filtered = ControlSurfaceTakeover.FilterWrite(binding.TakeoverMode,
                                                                   caught: false,
-                                                                  slot.LastWidgetValue,
+                                                                  previousRaw,
                                                                   clampedValue,
                                                                   ReadBoundValue(composition, binding));
                 if (filtered is not { } writeValue)
@@ -5185,6 +5189,7 @@ internal sealed partial class ControlSurfaceWindow : Window
                 clampedValue = writeValue;
                 slot.Caught = true;
                 slot.LastWidgetValue = clampedValue;
+                slot.HasWidgetValue = true;
             }
 
             var newValue = binding.ComponentIndex >= 0 && input.Value is not InputValue<float>

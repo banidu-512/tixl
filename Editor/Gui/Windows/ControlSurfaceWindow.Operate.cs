@@ -69,6 +69,10 @@ internal sealed partial class ControlSurfaceWindow
         public bool Caught;
         public bool OverrideActive;
         public float LastWidgetValue;
+
+        /// <summary>False until a write (editor or browser) has stored a widget value: a Catch
+        /// slot with no drag history competes against the live value itself.</summary>
+        public bool HasWidgetValue;
     }
 
     private Guid _layoutDragControlId;
@@ -3007,6 +3011,7 @@ internal sealed partial class ControlSurfaceWindow
 
         var state = GetSlotState(key);
         state.LastWidgetValue = value;
+        state.HasWidgetValue = true;
         if (binding.TakeoverMode == ControlSurfaceTakeoverMode.Override)
             state.OverrideActive = true;
 
@@ -3071,6 +3076,7 @@ internal sealed partial class ControlSurfaceWindow
 
         state.Caught = true;
         state.LastWidgetValue = raw;
+        state.HasWidgetValue = true;
 
         if (!_operateCommands.TryGetValue(key, out var command))
         {
