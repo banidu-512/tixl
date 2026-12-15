@@ -502,7 +502,7 @@ internal sealed class SymbolBrowser
             if (hasExamples)
             {
                 ImGui.Dummy(new Vector2(10, 10));
-                ListExampleOperators(examplesIds, _selectedSymbolUi);
+                ListExampleOperators(examplesIds);
             }
 
             ImGui.EndChild();
@@ -533,7 +533,7 @@ internal sealed class SymbolBrowser
         return true;
     }
 
-    private static void ListExampleOperators(IEnumerable<Guid> exampleIds, SymbolUi parentUi)
+    private static void ListExampleOperators(IEnumerable<Guid> exampleIds)
     {
         ImGui.PushStyleVar(ImGuiStyleVar.Alpha, 0.5f * ImGui.GetStyle().Alpha);
         foreach (var guid in exampleIds)
@@ -541,7 +541,7 @@ internal sealed class SymbolBrowser
             if (!SymbolUiRegistry.TryGetSymbolUi(guid, out var symbolUi))
                 return;
             
-            var label = UiElements.GetExampleButtonLabel(symbolUi, parentUi);
+            const string label = "Example";
             UiElements.DrawExampleOperator(symbolUi, label);
         }
 

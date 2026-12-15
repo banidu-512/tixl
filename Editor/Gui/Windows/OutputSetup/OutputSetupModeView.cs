@@ -68,7 +68,6 @@ internal sealed class OutputSetupModeView
         _drawGrip ??= DrawOutlinerGrip;
         _drawHostedHeader ??= _outputView.DrawHostedHeader;
         _leaveSetup ??= () => _viewMode = ViewModes.Operator;
-        HandleDuplicateKey();
         _outliner.Draw(_entitySelection, _toggleOutlinerCollapse, !_outlinerCollapsed, _drawGrip, _drawHostedHeader, _leaveSetup, _outputView.VisibleBoardCentre);
         ImGui.EndChild();
         ImGui.PopStyleColor();
@@ -94,7 +93,6 @@ internal sealed class OutputSetupModeView
         FollowGraphFocus();
         _outputView.IsHeaderHostedByStrip = IsSetupMode;
         HandleRenameKey();
-        HandleDuplicateKey();
 
         var shown = ResolveShownView(focusedInstance);
         return Draw(shown);
@@ -113,57 +111,6 @@ internal sealed class OutputSetupModeView
         var canRename = target.Kind == SetupEntityKinds.Plug ? SetupActions.CanRenamePlug(target.EntityId) : SetupActions.CanRename(target.Kind);
         if (canRename)
             OutlinerItem.BeginRename(_entitySelection, target.Kind, target.EntityId, SetupLabels.NameForEntity(target.Kind, target.EntityId));
-    }
-
-    /** The frame in which the duplicate key was last processed. Shared by all Output windows, so the strip
-        and canvas regions — and several output windows — never act on one press twice. */
-    private static int _lastDuplicateFrame = -1;
-
-    /// <summary>
-    /// Ctrl+D duplicates the setup selection, single or multi, wherever the Output window has the focus —
-    /// the keyboard form of the context menu's Duplicate. The key is tested directly rather than through
-    /// <see cref="UserActions.Duplicate"/>, whose binding repeats while held (a held press then duplicates
-    /// more than once); a setup duplicate is one gesture, one copy. Runs from both the strip and the canvas;
-    /// the frame guard makes the first region that sees the press win. Only the Output window's focus scope
-    /// is accepted, so the graph keeps its own Ctrl+D.
-    /// </summary>
-    private void HandleDuplicateKey()
-    {
-        var io = ImGui.GetIO();
-        if (!IsSetupMode
-            || !ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)
-            || io.WantTextInput || ImGui.IsAnyItemActive()
-            || !io.KeyCtrl || !ImGui.IsKeyPressed(ImGuiKey.D, repeat: false)
-            || _lastDuplicateFrame == ImGui.GetFrameCount())
-            return;
-
-        if (!OutputSetupHandling.TryGetActiveSetup(out var setup, out var machineConfig))
-            return;
-
-        _lastDuplicateFrame = ImGui.GetFrameCount();
-        if (_entitySelection.Count == 1)
-        {
-            var target = _entitySelection.Targets[0];
-            if (target.Kind == SetupEntityKinds.Plug)
-            {
-                if (!SetupActions.CanDuplicatePlug(machineConfig, target.EntityId))
-                    return;
-
-                var copyId = SetupActions.DuplicatePlug(machineConfig, target.EntityId);
-                if (copyId != Guid.Empty)
-                    _entitySelection.Select(SetupEntityKinds.Plug, copyId);
-
-                return;
-            }
-
-            if (SetupActions.CanDuplicate(target.Kind))
-                SetupActions.DuplicateEntity(_entitySelection, setup, target.Kind, target.EntityId);
-
-            return;
-        }
-
-        if (_entitySelection.Count > 1 && SetupActions.CountDuplicable(_entitySelection, machineConfig) > 0)
-            SetupActions.DuplicateSelection(_entitySelection, setup, machineConfig);
     }
 
     /// <summary>

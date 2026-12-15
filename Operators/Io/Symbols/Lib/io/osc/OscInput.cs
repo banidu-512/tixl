@@ -26,10 +26,9 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
 
         WasTrigger.UpdateAction += AnimatedUpdate;
 
-        // Receive replayed OSC from SimulateIoData and from a boygroup master. Filtering by port +
-        // address happens inside the handlers so the existing ProcessMessage code path is reused.
+        // Receive replayed OSC from SimulateIoData. Filtering by port + address happens
+        // inside HandleSimulatedOsc so the existing ProcessMessage code path is reused.
         SimulatedIoBus.OscEventReceived += HandleSimulatedOsc;
-        SimulatedIoBus.OscPacketReceived += HandleSimulatedOscPacket;
     }
 
     private void HandleSimulatedOsc(SimulatedIoBus.SimulatedOscEvent ev)
@@ -40,16 +39,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
 
         // Reconstruct an OscMessage and route through the existing handler so the
         // address-prefix filter, key grouping, search regex etc. all behave identically.
-        ProcessMessageCore(new OscMessage(ev.Address, ev.Value));
-    }
-
-    private void HandleSimulatedOscPacket(SimulatedIoBus.SimulatedOscPacket ev)
-    {
-        if (ev.Port != _port)
-            return;
-
-        // The master sends the original packet, so multi-argument messages keep their types.
-        ProcessMessageCore(ev.Message);
+        ProcessMessage(new OscMessage(ev.Address, ev.Value));
     }
 
     private bool _isListening;
@@ -138,10 +128,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
 
         var newPort = Port.GetValue(context);
         var portChanged = newPort != _port;
-        // A re-pinned adapter (Settings → Networking) must reach the live socket too: the manager
-        // rebuilds the port group on the next registration when the binding differs.
-        var bindingChanged = _registeredBindingAddress != OscConnectionManager.CurrentBindingAddress;
-        if (portChanged || isListeningChanged || bindingChanged)
+        if (portChanged || isListeningChanged)
         {
             shouldClear = true;
 
@@ -164,7 +151,6 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
                 // Log.Debug($"Register {newPort}", this);
                 OscConnectionManager.RegisterConsumer(this, newPort);
                 _isConnected = true;
-                _registeredBindingAddress = OscConnectionManager.CurrentBindingAddress;
             }
 
             _port = newPort;
@@ -210,9 +196,9 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
     private void UpdateStatusMessage()
     {
         // Update status message
-        var portIsActive = OscConnectionManager.TryGetScannedAddressesForPort(_port, out var addresses) && addresses is { Count: > 0 };
+        var portIsActive = OscConnectionManager.TryGetScannedAddressesForPort(_port, out var addresses) && addresses.Count > 0;
         var addressIsDefined = !string.IsNullOrEmpty(_address);
-        var addressIsActive = addressIsDefined && portIsActive && addresses!.ContainsKey(_address);
+        var addressIsActive = addressIsDefined && portIsActive && addresses.ContainsKey(_address);
 
         if (addressIsActive)
         {
@@ -244,16 +230,6 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
 
     # region handling async messages from other thread
     public void ProcessMessage(OscMessage msg)
-    {
-        // A boygroup render node takes its input from the master; a local socket on that machine must
-        // not fight it. The simulated path (HandleSimulatedOsc/Packet) bypasses this check.
-        if (RemoteInputBus.IsOscReplayActive)
-            return;
-
-        ProcessMessageCore(msg);
-    }
-
-    private void ProcessMessageCore(OscMessage msg)
     {
         lock (this)
         {
@@ -422,13 +398,8 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
         if (!isDisposing)
             return;
 
-        // An input that never registered (IsListening off, invalid port) must not reach the manager:
-        // unregistering a non-registered consumer logs an error on every project load.
-        if (_isConnected)
-            OscConnectionManager.UnregisterConsumer(this);
-
+        OscConnectionManager.UnregisterConsumer(this);
         SimulatedIoBus.OscEventReceived -= HandleSimulatedOsc;
-        SimulatedIoBus.OscPacketReceived -= HandleSimulatedOscPacket;
     }
 
     private static string GetLocalIpAddress()
@@ -532,7 +503,7 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
             yield break;
         }
 
-        if (!OscConnectionManager.TryGetScannedAddressesForPort(Port.Value, out var addresses) || addresses == null)
+        if (!OscConnectionManager.TryGetScannedAddressesForPort(Port.Value, out var addresses))
         {
             Log.Warning("No addresses found for port " + Port.Value);
             yield break;
@@ -577,7 +548,6 @@ internal sealed class OscInput : Instance<OscInput>, OscConnectionManager.IOscCo
     private const int UndefinedPortId = -1;
     private int _port = UndefinedPortId;
     private string _address;
-    private string _registeredBindingAddress = "";
 
     private bool _printLogMessages;
 

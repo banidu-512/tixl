@@ -15,21 +15,7 @@ namespace T3.IoServices.Midi;
 /// </remarks>
 public abstract class MidiDeviceProvider
 {
-    private static readonly MidiDeviceProvider PlatformProvider = CreateForPlatform();
-
-    private static MidiDeviceProvider? _providerOverrideForTesting;
-
-    /// <summary>The active backend. Tests can swap in a scripted provider through <see cref="UseProviderForTesting"/>.</summary>
-    public static MidiDeviceProvider Current => _providerOverrideForTesting ?? PlatformProvider;
-
-    /// <summary>
-    /// Installs a scripted provider so automated tests can drive the full MIDI path without
-    /// hardware. Pass null to restore the platform backend.
-    /// </summary>
-    public static void UseProviderForTesting(MidiDeviceProvider? provider)
-    {
-        _providerOverrideForTesting = provider;
-    }
+    public static MidiDeviceProvider Current { get; } = CreateForPlatform();
 
     /// <summary>Named in logs so an unexpected set of devices can be traced to the backend that found them.</summary>
     public abstract string Name { get; }

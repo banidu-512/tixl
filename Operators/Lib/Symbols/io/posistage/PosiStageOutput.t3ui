@@ -46,6 +46,15 @@
       "Description": "Initializes or re-initializes the network socket."
     },
     {
+      "InputId": "9e23335a-d63a-4286-930e-c63e86d0e6f0"/*LocalIpAddress*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 75.0
+      },
+      "Description": "The IP address of the network interface to send from. If left empty, the system will choose one automatically.",
+      "Usage": "Default"
+    },
+    {
       "InputId": "b16a0356-ef4a-413a-a656-7497127e31d4"/*SendOnChange*/,
       "Position": {
         "X": -200.0,

@@ -5,7 +5,6 @@ using T3.Core.Operator;
 using T3.Core.Resource;
 using T3.Core.Resource.Assets;
 using T3.Core.SystemUi;
-using T3.Editor.ControlSurfaces;
 using T3.Editor.Gui.Graph.Dialogs;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.Interaction;
@@ -37,7 +36,7 @@ internal static class GraphContextMenu
     {
         Undo = 1,
         SelectMenu, SelectCustomOps, SelectConnected, SelectConnectedInputs,
-        Disabled, Bypassed, Disconnect, ControlSnapshots, AddToDashboard, Rename, AddComment, AlignLeft, LayoutInputs,
+        Disabled, Bypassed, Disconnect, ControlSnapshots, Rename, AddComment, AlignLeft, LayoutInputs,
         DisplayMenu, DisplaySmall, DisplayResizable, DisplayExpanded, DisplayBackground, DisplayPin,
         GenerateProxy,
         Copy, Duplicate, Paste, Delete, DeleteAndDisconnect, RenameOutput,
@@ -141,24 +140,6 @@ internal static class GraphContextMenu
                                                   reserveIconColumn: false, state: snapshotsEnabled ? emphasized : muted))
                 {
                     ToggleSnapshotControlForSelection(context, compositionSymbolUi, selectedChildUis);
-                }
-
-                CustomComponents.DrawMenuGroupLabel("Dashboard");
-                var hasFloatInputs = selectedChildUis.Any(childUi => context.CompositionInstance.Children.TryGetChildInstance(childUi.Id, out var instance)
-                                                                     && ControlSurfaceQuickAdd.HasFloatInputs(instance));
-                if (CustomComponents.DrawMenuItem((int)MenuItemIds.AddToDashboard, Icon.None, "Add to dashboard",
-                                                  null, isChecked: false, isEnabled: hasFloatInputs,
-                                                  reserveIconColumn: false, state: muted))
-                {
-                    var instances = new List<Instance>();
-                    foreach (var childUi in selectedChildUis)
-                    {
-                        if (context.CompositionInstance.Children.TryGetChildInstance(childUi.Id, out var instance)
-                            && ControlSurfaceQuickAdd.HasFloatInputs(instance))
-                            instances.Add(instance);
-                    }
-
-                    ControlSurfaceQuickAdd.AddInstancesToDashboard(context.CompositionInstance, instances);
                 }
             }
 

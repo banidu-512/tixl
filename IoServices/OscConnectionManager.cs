@@ -1,13 +1,9 @@
-﻿#nullable enable
 using System;
 using System.Collections.Generic;
-using System.Net;
 using System.Text;
 using System.Threading.Tasks;
 using Rug.Osc;
-using T3.Core.IO;
 using T3.Core.Logging;
-using T3.Core.Utils;
 
 namespace T3.IoServices;
 
@@ -15,34 +11,8 @@ public static class OscConnectionManager
 {
     public static void RegisterConsumer(IOscConsumer consumer, int port)
     {
-        lock (_groupsByPort)
-        {
-            // A changed adapter binding (Settings → Networking) must reach live sockets: the old
-            // group keeps listening on the address it was built with, so rebuild it in place.
-            if (_groupsByPort.TryGetValue(port, out var existing) && !existing.MatchesCurrentBinding())
-            {
-                _groupsByPort.Remove(port);
-                try
-                {
-                    existing.Stop();
-                }
-                catch (Exception e)
-                {
-                    Log.Debug($"Closing stale OSC port {port} failed: {e.Message}");
-                }
-
-                existing = null;
-            }
-
-            var group = existing ?? CreateOrGetReceiverForPort(port);
-            if (group == null)
-                return;
-
-            lock (group.ConsumersLock)
-            {
-                group.Consumers.Add(consumer);
-            }
-        }
+        var group = CreateOrGetReceiverForPort(port);
+        group?.Consumers.Add(consumer);
     }
 
     public static void UnregisterConsumer(IOscConsumer consumer)
@@ -87,8 +57,7 @@ public static class OscConnectionManager
         }
     }
 
-    /** Caller must hold <see cref="_groupsByPort"/>. */
-    private static PortGroup? CreateOrGetReceiverForPort(int port)
+    private static PortGroup CreateOrGetReceiverForPort(int port)
     {
         if (port < 0 || port > 65535)
             return null;
@@ -106,12 +75,7 @@ public static class OscConnectionManager
         void ProcessMessage(OscMessage msg);
     }
 
-    /// <summary>The adapter address OSC is currently pinned to ("" = none), so consumers can
-    /// notice a Networking-page change without knowing the store's internals.</summary>
-    public static string CurrentBindingAddress =>
-        ProtocolInterfaces.ResolveOptionalAddress(ProtocolInterfaces.Keys.Osc) ?? "";
-
-    public static bool TryGetScannedAddressesForPort(int port, out Dictionary<string, string>? addresses)
+    public static bool TryGetScannedAddressesForPort(int port, out Dictionary<string, string> addresses)
     {
         if (_groupsByPort.TryGetValue(port, out var group))
         {
@@ -130,22 +94,13 @@ public static class OscConnectionManager
         public int Port { get; }
 
         public readonly Dictionary<string, string> ScannedAddresses = new();
-        public readonly object ConsumersLock = new();
         public readonly HashSet<IOscConsumer> Consumers = new();
         private readonly OscReceiver _receiver;
-        private readonly string? _boundAddress;
 
         public PortGroup(int listenPort)
         {
             Port = listenPort;
-
-            // OSC used to bind every adapter. The chosen adapter is per machine (Networking settings),
-            // so a show host with Wi-Fi, VPN and Hyper-V adapters answers only on the show network.
-            _boundAddress = ProtocolInterfaces.ResolveOptionalAddress(ProtocolInterfaces.Keys.Osc);
-            _receiver = _boundAddress == null
-                            ? new OscReceiver(listenPort)
-                            : new OscReceiver(IPAddress.Parse(_boundAddress), listenPort);
-
+            _receiver = new OscReceiver(listenPort);
             try
             {
                 _receiver.Connect();
@@ -157,11 +112,6 @@ public static class OscConnectionManager
                 Stop();
             }
         }
-
-        /// <summary>False when the Networking page meanwhile re-pinned OSC to another adapter, so
-        /// the next consumer registration rebuilds this group on the new address.</summary>
-        public bool MatchesCurrentBinding() =>
-            ProtocolInterfaces.ResolveOptionalAddress(ProtocolInterfaces.Keys.Osc) == _boundAddress;
 
         // Listen for OSC messages asynchronously
         private async void StartListening()
@@ -189,33 +139,24 @@ public static class OscConnectionManager
                 {
                     while (_receiver.TryReceive(out var packet))
                     {
-                        try
+                        switch (packet)
                         {
-                            switch (packet)
-                            {
-                                case OscBundle bundle:
-                                    foreach (var bundleContent in bundle)
-                                    {
-                                        if (bundleContent is not OscMessage bundleMessage)
-                                            continue;
+                            case OscBundle bundle:
+                                foreach (var bundleContent in bundle)
+                                {
+                                    if (bundleContent is not OscMessage bundleMessage)
+                                        continue;
 
-                                        KeepMessageAddress(bundleMessage);
-                                        ForwardMessage(bundleMessage);
-                                    }
+                                    KeepMessageAddress(bundleMessage);
+                                    ForwardMessage(bundleMessage);
+                                }
 
-                                    break;
+                                break;
 
-                                case OscMessage message:
-                                    KeepMessageAddress(message);
-                                    ForwardMessage(message);
-                                    break;
-                            }
-                        }
-                        catch (Exception e)
-                        {
-                            // A malformed packet or consumer error must not end the receive loop:
-                            // it used to die on the first throw and every OscInput on the port went deaf.
-                            Log.Debug($"OSC receive error on port {Port}: {e.Message}");
+                            case OscMessage message:
+                                KeepMessageAddress(message);
+                                ForwardMessage(message);
+                                break;
                         }
                     }
 
@@ -245,31 +186,9 @@ public static class OscConnectionManager
 
         private void ForwardMessage(OscMessage message)
         {
-            // Capture the packet once per port, not once per consumer: the master forwards the original
-            // bytes so every argument type survives on the render node.
-            try
+            foreach (var consumer in Consumers)
             {
-                RemoteInputBus.CaptureOsc(Port, message.ToByteArray());
-            }
-            catch (Exception e)
-            {
-                Log.Debug($"OSC input capture failed on {Port}: {e.Message}");
-            }
-
-            lock (ConsumersLock)
-            {
-                foreach (var consumer in Consumers)
-                {
-                    // One misbehaving consumer must not take the port down for the others.
-                    try
-                    {
-                        consumer.ProcessMessage(message);
-                    }
-                    catch (Exception e)
-                    {
-                        Log.Warning($"OSC consumer error on port {Port}: {e.Message}");
-                    }
-                }
+                consumer.ProcessMessage(message);
             }
         }
 

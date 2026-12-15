@@ -24,7 +24,6 @@ using T3.Editor.Gui.Windows.Analyze;
 using T3.Editor.Gui.Windows.Layouts;
 using T3.Editor.Gui.Windows.RenderExport;
 using T3.Editor.Skills.Ui;
-using T3.Editor.SystemUi;
 using T3.Editor.UiModel;
 using T3.Editor.UiModel.Commands;
 using T3.Editor.UiModel.Exporting;
@@ -63,8 +62,6 @@ internal static class AppMenuBar
 
             DrawMainMenu();
 
-            LaserMasterButton.Draw();
-
             ImGui.PopStyleColor();
             ImGui.PopStyleVar(3);
 
@@ -75,8 +72,6 @@ internal static class AppMenuBar
             Windows.OutputSetup.OutputsIndicator.Draw();
             Interaction.Gamepad.GamepadIndicator.Draw();
             T3Metrics.DrawRenderPerformanceGraph();
-
-            DrawShowControlStatus();
 
             ImGui.SameLine();
 
@@ -102,12 +97,6 @@ internal static class AppMenuBar
         }
 
         ImGui.PopStyleVar(3);
-    }
-
-    /// <summary>The centered show-control LEDs: one per active feature, none in plain editor use; details on hover.</summary>
-    private static void DrawShowControlStatus()
-    {
-        ShowControlBarStatus.DrawMenuBarIndicator();
     }
 
     private static void DrawDebugServerIndicator()
@@ -412,27 +401,13 @@ internal static class AppMenuBar
 
             CustomComponents.SeparatorLine();
 
-            WindowManager.SettingsWindow.DrawMenuItemToggle(UserActions.OpenSettings.ListShortcuts());
-            {
-                var hasSettings = ProjectView.Focused?.CompositionInstance?.Symbol.CompositionSettings is { Enabled: true };
-                var window = WindowManager.CompositionSettingsWindow;
-                if (MenuItem("Composition Settings", isChecked: hasSettings))
-                {
-                    window.Config.Visible = !window.Config.Visible;
-                }
-            }
-
-            if (MenuItem("Edit Output Setup", isEnabled: ProjectView.Focused != null))
-                Windows.Output.OutputWindow.EnterSetupOnPrimaryWindow();
+            WindowManager.SettingsWindow.DrawMenuItemToggle();
 
             CustomComponents.SeparatorLine();
 
             if (MenuItem("Exit", UserActions.Exit.ListShortcuts(), isEnabled: !T3Ui.IsCurrentlySaving))
             {
-                if (UserSettings.Config.ConfirmExitBeforeClosing)
-                    T3Ui.ExitDialog.ShowNextFrame();
-                else
-                    EditorUi.Instance.ExitApplication();
+                T3Ui.ExitDialog.ShowNextFrame();
             }
 
             if (ImGui.IsItemHovered() && T3Ui.IsCurrentlySaving)
@@ -589,11 +564,6 @@ internal static class AppMenuBar
             }
 
             CustomComponents.SeparatorLine();
-
-            if (MenuItem("AI Model Setup..."))
-            {
-                T3Ui.AiModelSetupWizard.ShowNextFrame();
-            }
 
             DrawThirdPartyLicensesItem();
             _licenseLink.DrawMenuItem();

@@ -14,7 +14,6 @@
 
 ## Operators
 
-- [**MeshToGeometry**](MeshToGeometry.md) — Reads a GPU mesh back into a polygon geometry.
 - [**UnwrapGeometry**](UnwrapGeometry.md) — Generates UV coordinates by splitting the polygons of a Geometry into charts at sharp angles and unfolding each chart flat. Curve primitives pass through unchanged.
 
 ---

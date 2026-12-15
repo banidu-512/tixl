@@ -7,6 +7,10 @@
       "DefaultValue": 1
     },
     {
+      "Id": "24b5d450-4e83-49db-88b1-7d688e64585d"/*LocalIpAddress*/,
+      "DefaultValue": "127.0.0.1"
+    },
+    {
       "Id": "2cffbf1c-ce09-4283-a685-5234e4e49fee"/*NumUniverses*/,
       "DefaultValue": 1
     },

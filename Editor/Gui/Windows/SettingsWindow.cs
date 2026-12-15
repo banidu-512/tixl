@@ -1,6 +1,5 @@
 using System.IO;
 using ImGuiNET;
-using T3.Editor.App.Startup;
 using T3.Core.DataTypes.Vector;
 using T3.IoServices;
 using T3.Core.IO;
@@ -24,21 +23,13 @@ internal sealed partial class SettingsWindow : Window
     internal SettingsWindow()
     {
         Config.Title = "Settings";
-
-        // The sidebar plus the 560px content column; tall enough that the Collaboration
-        // participant table (and its per-row actions) and the AI model browser are
-        // visible without manual resizing.
-        WindowSizeOverride = new Vector2(700, 1000);
     }
 
     private enum Categories
     {
         Interface,
         Theme,
-        Networking,
-        Dashboard,
         Projects,
-        AiModels,
         Rendering,
         Audio,
         Midi,
@@ -51,13 +42,6 @@ internal sealed partial class SettingsWindow : Window
     private Categories _activeCategory;
     /** All categories share one content panel, so its scroll offset would otherwise carry over. */
     private bool _scrollContentToTop;
-
-    /// <summary>
-    /// Last drawn window bounds in ImGui screen coordinates. The debug screenshot region
-    /// "settings" crops to these so tooling can capture this window in isolation.
-    /// </summary>
-    internal static Vector2 LastWindowPosition;
-    internal static Vector2 LastWindowSize;
 
     /// <summary>Selects a category by its enum name; used by the debug bridge.</summary>
     internal bool TrySelectCategory(string name)
@@ -82,14 +66,6 @@ internal sealed partial class SettingsWindow : Window
     {
         Config.Visible = true;
         SelectCategory(Categories.Extensions);
-        RequestWindowFocus();
-    }
-
-    /// <summary>Shows the window on the Dashboard category, e.g. from the Control Surfaces window.</summary>
-    internal void ShowDashboardCategory()
-    {
-        Config.Visible = true;
-        SelectCategory(Categories.Dashboard);
         RequestWindowFocus();
     }
 
@@ -138,9 +114,6 @@ internal sealed partial class SettingsWindow : Window
 
     protected override void DrawContent()
     {
-        LastWindowPosition = ImGui.GetWindowPos();
-        LastWindowSize = ImGui.GetWindowSize();
-
         var changed = false;
         var projectSettingsChanged = false;
 
@@ -152,9 +125,7 @@ internal sealed partial class SettingsWindow : Window
             {
                 var name = category == Categories.Midi
                                ? "Midi & OSC"
-                               : category == Categories.AiModels
-                                   ? "AI Models"
-                                   : CustomComponents.HumanReadablePascalCase(Enum.GetName(category));
+                               : CustomComponents.HumanReadablePascalCase(Enum.GetName(category));
                 if (NavigationSidebar.Item(name, _activeCategory == category))
                     SelectCategory(category);
             }
@@ -164,8 +135,7 @@ internal sealed partial class SettingsWindow : Window
         NavigationSidebar.EndColumn();
 
         NavigationSidebar.BeginContentPanel(CategoryTitle(_activeCategory), this,
-                                            _activeCategory == Categories.Extensions ? _drawExtensionsHeaderTools : null,
-                                            alwaysShowScrollbar: true);
+                                            _activeCategory == Categories.Extensions ? _drawExtensionsHeaderTools : null);
         {
             if (_scrollContentToTop)
             {
@@ -174,7 +144,6 @@ internal sealed partial class SettingsWindow : Window
             }
 
             FormInputs.SetIndentToParameters();
-            FormInputs.PushMaxContentWidth(560);
             switch (_activeCategory)
             {
                 case Categories.Interface:
@@ -296,23 +265,6 @@ internal sealed partial class SettingsWindow : Window
                                                       "Short messages in the menu bar that tell what a keyboard shortcut did, and tips about related shortcuts.",
                                                       UserSettings.Defaults.Toasts.Enabled);
 
-                    changed |= FormInputs.AddCheckBox("Ask for confirmation before closing",
-                                                      ref UserSettings.Config.ConfirmExitBeforeClosing,
-                                                      """
-                                                      Ask before quitting, with the choice to save first. Turn this off to close the editor
-                                                      directly - useful for scripted sessions or when the exit dialog gets in the way.
-                                                      Changes not auto-saved yet are dropped in that case.
-                                                      """,
-                                                      UserSettings.Defaults.ConfirmExitBeforeClosing);
-
-                    changed |= FormInputs.AddCheckBox("Show missing symbols warning at startup",
-                                                      ref UserSettings.Config.ShowMissingSymbolsWarningOnStartup,
-                                                      """
-                                                      Warning shown once after startup when symbols use operators that could not be found (missing package or deleted operator).
-                                                      The operators stay in your files and the gaps still show in the graph and the startup log; this only hides the summary.
-                                                      """,
-                                                      UserSettings.Defaults.ShowMissingSymbolsWarningOnStartup);
-
                     FormInputs.ApplyIndent();
                     if (ImGui.Button("Show Tips Again"))
                     {
@@ -420,18 +372,6 @@ internal sealed partial class SettingsWindow : Window
                     ColorThemeEditor.DrawEditor();
                     break;
 
-                case Categories.Networking:
-                    DrawNetworkingPanel(ref changed);
-                    break;
-
-                case Categories.Dashboard:
-                    DrawDashboardPanel(ref changed);
-                    break;
-
-                case Categories.AiModels:
-                    DrawAiModelsPanel(ref changed);
-                    break;
-
                 case Categories.Projects:
                 {
                     CustomComponents
@@ -517,23 +457,6 @@ internal sealed partial class SettingsWindow : Window
                                                       """,
                                                       UserSettings.Defaults.ReopenLastProjectOnStartup
                                                      );
-
-                    FormInputs.AddSectionSubHeader("Crash Protection");
-
-                    changed |= FormInputs.AddCheckBox("Restart automatically after a crash",
-                                                      ref UserSettings.Config.CrashAutoRestart,
-                                                      """
-                                                      A small supervisor process relaunches the editor when it crashes, and the last project reopens on the next start. Normal quits and explicit kills (task manager, kill) are not restarted, and a project that crashes the editor at startup gives up after several attempts.
-                                                      """,
-                                                      false);
-
-                    FormInputs.DrawInputLabel("Watchdog");
-                    FormInputs.SetCursorToParameterEdit();
-                    ImGui.TextDisabled(CrashWatchdog.IsChildProcess
-                                           ? "Active: this instance is supervised."
-                                           : "Becomes active on the next start.");
-
-                    FormInputs.AddVerticalSpace();
 
                     FormInputs.AddSectionSubHeader("Performance");
                     FormInputs.SetIndentToParameters();
@@ -818,8 +741,6 @@ internal sealed partial class SettingsWindow : Window
                 }
             }
 
-            FormInputs.PopMaxContentWidth();
-
             if (changed)
                 UserSettings.Save();
 
@@ -1011,11 +932,8 @@ internal sealed partial class SettingsWindow : Window
                                                                     {
                                                                         Categories.Interface  => "User Interface",
                                                                         Categories.Theme      => "Color Theme",
-                                                                        Categories.Networking => "Networking",
-                                                                        Categories.Dashboard  => "Dashboard",
                                                                         Categories.Projects   => "Project specific settings",
-                                                                        Categories.AiModels   => "AI Models",
-                                                                                                                                                                                                                                                                                                Categories.Rendering  => "Rendering and frame rate",
+                                                                        Categories.Rendering  => "Rendering and frame rate",
                                                                         Categories.Audio      => "Audio System",
                                                                         Categories.Midi       => "Midi & OSC",
                                                                         Categories.InputDevices => "Input Devices",

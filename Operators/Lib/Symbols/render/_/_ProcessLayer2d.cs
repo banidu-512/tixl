@@ -106,12 +106,6 @@ internal sealed class _ProcessLayer2d : Instance<_ProcessLayer2d>
             
 
 
-        if (Lib.render._dx11.api.Draw.LogOffscreenDrawStats && Environment.TickCount64 - _lastOffscreenLogTick > 2000)
-        {
-            _lastOffscreenLogTick = Environment.TickCount64;
-            Log.Debug($"ProcessLayer2d offscreen: scale {scale.X:0.00},{scale.Y:0.00} posZ {posZ:0.00} mode {mode}", this);
-        }
-
         var t = new Vector3(posXy.X, posXy.Y, posZ);
         // The aspect fit shapes the quad around its own center, so the pivot only affects Scale, Stretch and Rotate.
         var fitToObject = Matrix4x4.CreateScale(fitScale.X, fitScale.Y, 1);
@@ -155,8 +149,6 @@ internal sealed class _ProcessLayer2d : Instance<_ProcessLayer2d>
     [Input(Guid = "39122251-DBC0-449E-8A56-5305CBBC3DAA")]
     public readonly InputSlot<Texture2D> ImageTexture = new ();
         
-    private static long _lastOffscreenLogTick = -10000;
-
     public enum ScaleModes
     {
         FitHeight,

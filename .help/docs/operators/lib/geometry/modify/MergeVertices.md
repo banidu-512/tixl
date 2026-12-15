@@ -8,8 +8,6 @@ The position-level counterpart of Blender's merge by distance: duplicated points
 
 A selection scales the tolerance per point, so a soft selection welds tightly in one area and loosely in another; unselected points are kept unchanged and never absorb a selected neighbour.
 
-Vertices are welded within each part only, so parts stay separate meshes. The chunks of a [VoronoiFracture] meet at coincident positions along their cut boundaries; welding across parts would fuse them into one mesh with shared non-manifold edges. A point used by vertices of different parts is left untouched. Turn Keep Parts Separate off to weld across the whole geometry.
-
 Curve control points are welded too: the merged point keeps the handles of the first point, so welding control points that carry different handles changes the curve.
 
 [GeometryToMesh] writes one vertex per face corner, so its mesh can contain duplicate vertices even when the points are already welded. Its Merge Duplicate Vertices option removes those as well.
@@ -26,7 +24,6 @@ Tips
 | **Geometry** (Geometry Required) | — |
 | **Tolerance** (Single) | Maximum distance between points that are merged. 0 merges only exactly coincident points. |
 | **Selection** (String) | Name of a float selection attribute that scales the tolerance per point: two points merge within Tolerance times the smaller of their weights, and points weighted 0 are never merged. Vertex, primitive and part selections apply to their points. Empty uses the Selection from an upstream [SelectGeometry] if there is one, and otherwise welds everything with the full tolerance. <All> ignores any selection. |
-| **KeepPartsSeparate** (Boolean) | Only weld points whose vertices belong to the same part, so parts stay separate meshes. The chunks of a [VoronoiFracture] share their cut boundary positions; without this they fuse into one mesh with shared non-manifold edges. A point used by vertices of different parts is left untouched. Disable to weld across the whole geometry. |
 
 ## Outputs
 | Name | Type |

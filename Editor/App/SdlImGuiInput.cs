@@ -2,7 +2,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using ImGuiNET;
 using SDL;
-using T3.Editor.Gui.Windows;
 using T3.Editor.Gui.UiHelpers;
 using T3.SdlPlatform;
 using T3.SystemUi;
@@ -32,20 +31,9 @@ internal static unsafe class SdlImGuiInput
         switch (sdlEvent.Type)
         {
             case SDL_EventType.SDL_EVENT_MOUSE_MOTION:
-                // Display-only output windows show content but take no pointer input; the detached
-                // control-surface window maps its pointer onto the surface's ImGui rect.
+                // Output windows only show content; pointer input belongs to the main window.
                 if (IsMainWindow(sdlEvent.motion.windowID))
-                {
                     io.MousePos = ToPixels(sdlEvent.motion.x, sdlEvent.motion.y);
-                    ControlSurfaceNativeWindow.KeepFrontmost = false;
-                }
-                else if (ControlSurfaceNativeWindow.TryMapDetachedPoint(sdlEvent.motion.x, sdlEvent.motion.y, out var detachedPos))
-                {
-                    io.MousePos = detachedPos;
-                    // The user is operating the second screen: raise the source window so its
-                    // widgets win hover over the main view it overlaps.
-                    ControlSurfaceNativeWindow.KeepFrontmost = true;
-                }
 
                 break;
 
@@ -53,11 +41,9 @@ internal static unsafe class SdlImGuiInput
             case SDL_EventType.SDL_EVENT_MOUSE_BUTTON_UP:
             {
                 var down = sdlEvent.Type == SDL_EventType.SDL_EVENT_MOUSE_BUTTON_DOWN;
-                var surfacePress = ControlSurfaceNativeWindow.OwnsWindow(sdlEvent.button.windowID);
 
-                // A press in a display-only output window is ignored, a release is not: a drag that ends
-                // over it must still end. Presses on the detached control-surface window operate it.
-                if (down && !IsMainWindow(sdlEvent.button.windowID) && !surfacePress)
+                // A press in an output window is ignored, a release is not: a drag that ends over it must still end.
+                if (down && !IsMainWindow(sdlEvent.button.windowID))
                     break;
 
                 var button = sdlEvent.button.Button switch
@@ -75,46 +61,7 @@ internal static unsafe class SdlImGuiInput
                 // it. A press without a preceding motion - the pointer parked while another application had focus -
                 // would then land nowhere and the whole drag would go unowned.
                 if (down)
-                {
-                    // A press aimed at the detached surface can arrive as a main-window event when the
-                    // main editor is stacked above it: SDL delivers pointer events to the top window.
-                    // Raise the surface and operate it with this same press.
-                    if (!surfacePress
-                        && IsMainWindow(sdlEvent.button.windowID)
-                        && ControlSurfaceNativeWindow.MainPointOverDetachedWindow(
-                               new System.Numerics.Vector2(sdlEvent.button.x, sdlEvent.button.y), out var buriedPos))
-                    {
-                        surfacePress = true;
-                        ControlSurfaceNativeWindow.RaiseDetachedWindow();
-                        // Map through the same transform the renderer uses, so the press lands on
-                        // the widget the user actually aimed at (letterbox scale/offset included).
-                        if (ControlSurfaceNativeWindow.TryMapDetachedPoint(buriedPos.X, buriedPos.Y, out var buriedMapped))
-                            io.MousePos = buriedMapped;
-                        else
-                            io.MousePos = ToPixels(buriedPos.X, buriedPos.Y);
-                        ControlSurfaceNativeWindow.KeepFrontmost = true;
-                    }
-                    else if (surfacePress && ControlSurfaceNativeWindow.TryMapDetachedPoint(sdlEvent.button.x, sdlEvent.button.y, out var pressPos))
-                    {
-                        io.MousePos = pressPos;
-                        ControlSurfaceNativeWindow.KeepFrontmost = true;
-                    }
-                    else
-                    {
-                        io.MousePos = ToPixels(sdlEvent.button.x, sdlEvent.button.y);
-                        if (IsMainWindow(sdlEvent.button.windowID))
-                            ControlSurfaceNativeWindow.KeepFrontmost = false;
-                    }
-                }
-
-                // Keep the pointer confined while a drag from the detached window continues; without it the
-                // motion events stop once the pointer crosses the window edge and the drag stalls. The
-                // confinement must also end for drags that finish over another window: their release event
-                // carries that window's ID, so a press starts it and ANY release clears it.
-                if (surfacePress && down)
-                    ControlSurfaceNativeWindow.SetMouseCapture(true);
-                else if (!down)
-                    ControlSurfaceNativeWindow.SetMouseCapture(false);
+                    io.MousePos = ToPixels(sdlEvent.button.x, sdlEvent.button.y);
 
                 // A touch anywhere ends the glide, as it does on every other trackpad.
                 if (down)
@@ -126,8 +73,6 @@ internal static unsafe class SdlImGuiInput
             case SDL_EventType.SDL_EVENT_MOUSE_WHEEL:
                 if (IsMainWindow(sdlEvent.wheel.windowID))
                     _gestures.ProcessWheel(sdlEvent.wheel, IsCtrlDown(), io);
-                else if (ControlSurfaceNativeWindow.OwnsWindow(sdlEvent.wheel.windowID))
-                    io.AddMouseWheelEvent(sdlEvent.wheel.x, sdlEvent.wheel.y);
 
                 break;
 
@@ -144,10 +89,9 @@ internal static unsafe class SdlImGuiInput
             {
                 var down = sdlEvent.Type == SDL_EventType.SDL_EVENT_KEY_DOWN;
 
-                // The keyboard belongs to the editor even while an output window on a projector has focus;
-                // the detached control-surface window counts as an editor surface. Releases are kept so a
-                // key held while focus moved does not stick.
-                if (down && !IsMainWindow(sdlEvent.key.windowID) && !ControlSurfaceNativeWindow.OwnsWindow(sdlEvent.key.windowID))
+                // The keyboard belongs to the editor even while an output window on a projector has focus; releases are
+                // kept so a key held while focus moved does not stick.
+                if (down && !IsMainWindow(sdlEvent.key.windowID))
                     break;
 
                 var virtualKey = SdlKeyMap.ToVirtualKey(sdlEvent.key.key);

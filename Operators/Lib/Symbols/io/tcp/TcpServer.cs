@@ -1,14 +1,13 @@
-﻿#nullable enable
-using System.Net;
+#nullable enable
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Threading;
-using T3.Core.Utils;
 
 namespace Lib.io.tcp
 {
     [Guid("0F1E2D3C-4B5A-4678-9012-3456789ABCDE")]
     public sealed class TcpServer : Instance<TcpServer>
-                                  , IStatusProvider, IDisposable
+                                  , IStatusProvider, ICustomDropdownHolder, IDisposable
     {
         private readonly ConcurrentDictionary<Guid, System.Net.Sockets.TcpClient> _clients = new();
 
@@ -20,6 +19,9 @@ namespace Lib.io.tcp
 
         [Input(Guid = "9A0B1C2D-3E4F-4567-8901-23456789ABC0")]
         public readonly InputSlot<bool> Listen = new();
+
+        [Input(Guid = "A0B1C2D3-E4F5-4678-9012-3456789ABCDE")]
+        public readonly InputSlot<string> LocalIpAddress = new("0.0.0.0");
 
         [Input(Guid = "C2D3E4F5-A6B7-4890-1234-567890ABCDEF")]
         public readonly InputSlot<string> Message = new();
@@ -41,10 +43,6 @@ namespace Lib.io.tcp
 
         private CancellationTokenSource? _cancellationTokenSource;
         private bool _disposed;
-        private int _broadcastInProgress;
-
-        /** Bounds each per-client broadcast write; a client that stops reading must not hang the next send forever. */
-        private const int SendTimeoutMs = 5000;
 
         private bool _lastListenState;
         private string? _lastLocalIp;
@@ -70,16 +68,6 @@ namespace Lib.io.tcp
             Task.Run(StopListening);
         }
 
-        /** The operator delete path only calls this override, never IDisposable.Dispose —
-            without it a deleted-but-listening op would keep the port bound until restart. */
-        protected override void Dispose(bool disposing)
-        {
-            if (!disposing)
-                return;
-
-            Dispose();
-        }
-
         public IStatusProvider.StatusLevel GetStatusLevel()
         {
             return _statusLevel;
@@ -97,7 +85,7 @@ namespace Lib.io.tcp
 
             _printToLog = PrintToLog.GetValue(context);
             var shouldListen = Listen.GetValue(context);
-            var localIp = ProtocolInterfaces.ResolveAddressString(ProtocolInterfaces.Keys.Tcp);
+            var localIp = LocalIpAddress.GetValue(context);
             var port = Port.GetValue(context);
 
             var settingsChanged = shouldListen != _lastListenState || localIp != _lastLocalIp || port != _lastPort;
@@ -209,8 +197,6 @@ namespace Lib.io.tcp
                     }
 
                     var clientId = Guid.NewGuid();
-                    // A client that stops reading must not hang every later broadcast forever.
-                    client.SendTimeout = SendTimeoutMs;
                     _clients[clientId] = client;
                     ConnectionCount.DirtyFlag.Invalidate();
                     if (_printToLog)
@@ -291,26 +277,20 @@ namespace Lib.io.tcp
 
         private async Task BroadcastMessageAsync(string message)
         {
-            // Skips an overlapping broadcast instead of queueing tasks behind a stalled client;
-            // the next SendTrigger/SendOnChange wins.
-            if (_clients.IsEmpty || Interlocked.CompareExchange(ref _broadcastInProgress, 1, 0) != 0)
-                return;
+            if (_clients.IsEmpty) return;
 
-            try
+            var data = Encoding.UTF8.GetBytes(message);
+            var clientsToBroadcast = _clients.Values.ToList();
+
+            if (_printToLog)
             {
-                var data = Encoding.UTF8.GetBytes(message);
-                var clientsToBroadcast = _clients.Values.ToList();
+                Log.Debug($"TCP Server → Broadcast '{message}' to {clientsToBroadcast.Count} clients", this);
+            }
 
-                if (_printToLog)
+            foreach (var client in clientsToBroadcast)
+            {
+                if (client.Connected)
                 {
-                    Log.Debug($"TCP Server → Broadcast '{message}' to {clientsToBroadcast.Count} clients", this);
-                }
-
-                foreach (var client in clientsToBroadcast)
-                {
-                    if (!client.Connected)
-                        continue;
-
                     try
                     {
                         var stream = client.GetStream();
@@ -324,10 +304,6 @@ namespace Lib.io.tcp
                         Log.Warning($"TCP Server: Failed to send to a client: {e.Message}", this);
                     }
                 }
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _broadcastInProgress, 0);
             }
         }
 
@@ -389,5 +365,54 @@ namespace Lib.io.tcp
             _statusLevel = level;
         }
 
+        #region Network Interface Logic
+        private static List<NetworkAdapterInfo> _networkInterfaces = new();
+
+        private static List<NetworkAdapterInfo> GetNetworkInterfaces()
+        {
+            var list = new List<NetworkAdapterInfo>();
+            list.Add(new NetworkAdapterInfo(IPAddress.Any, IPAddress.Any, "Any"));
+            list.Add(new NetworkAdapterInfo(IPAddress.Loopback, IPAddress.Parse("255.0.0.0"), "Localhost"));
+            
+            try
+            {
+                list.AddRange(from ni in NetworkInterface.GetAllNetworkInterfaces()
+                              where ni.OperationalStatus == OperationalStatus.Up && ni.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                              from ip in ni.GetIPProperties().UnicastAddresses
+                              where ip.Address.AddressFamily == AddressFamily.InterNetwork
+                              select new NetworkAdapterInfo(ip.Address, ip.IPv4Mask, ni.Name));
+            }
+            catch (Exception e)
+            {
+                Log.Warning("Could not enumerate network interfaces: " + e.Message);
+            }
+            return list;
+        }
+
+        private sealed record NetworkAdapterInfo(IPAddress IpAddress, IPAddress SubnetMask, string Name)
+        {
+            public string DisplayName => $"{Name}: {IpAddress}";
+        }
+        #endregion
+
+        #region ICustomDropdownHolder Implementation
+        string ICustomDropdownHolder.GetValueForInput(Guid id) => id == LocalIpAddress.Id ? LocalIpAddress.Value ?? string.Empty : string.Empty;
+        
+        IEnumerable<string> ICustomDropdownHolder.GetOptionsForInput(Guid id)
+        {
+            if (id == LocalIpAddress.Id)
+            {
+                _networkInterfaces = GetNetworkInterfaces();
+                foreach (var adapter in _networkInterfaces) yield return adapter.DisplayName;
+            }
+        }
+
+        void ICustomDropdownHolder.HandleResultForInput(Guid id, string? s, bool i)
+        {
+            if (string.IsNullOrEmpty(s) || !i || id != LocalIpAddress.Id) return;
+            var foundAdapter = _networkInterfaces.FirstOrDefault(adapter => adapter.DisplayName == s);
+            if (foundAdapter != null) LocalIpAddress.SetTypedInputValue(foundAdapter.IpAddress.ToString());
+        }
+        #endregion
     }
 }

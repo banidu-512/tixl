@@ -23,6 +23,10 @@
       "DefaultValue": false
     },
     {
+      "Id": "9e23335a-d63a-4286-930e-c63e86d0e6f0"/*LocalIpAddress*/,
+      "DefaultValue": ""
+    },
+    {
       "Id": "b16a0356-ef4a-413a-a656-7497127e31d4"/*SendOnChange*/,
       "DefaultValue": false
     },

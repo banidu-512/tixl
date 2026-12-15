@@ -3,7 +3,6 @@ using T3.Core.Animation;
 using T3.Core.Audio;
 using T3.Core.Audio.Graph;
 using T3.Core.Resource;
-using T3.Core.Stats;
 using T3.Editor.App;
 using T3.Editor.Gui.Dialog;
 using T3.Editor.Compilation;
@@ -32,27 +31,10 @@ namespace T3.Editor.Gui;
 
 public static partial class T3Ui
 {
-    private static readonly T3.Core.Show.FailoverConfig _failoverConfig = new();
-
     internal static void ProcessFrame()
     {
         Profiling.KeepFrameData();
-        WindowManager.ControlSurfaceWindow.ProcessPendingChanges();
         App.DebugProtocol.DebugServer.ProcessMainThreadQueue();
-        // Reused instance: this runs every frame, and the arbiter only copies what actually changed.
-        _failoverConfig.Enabled = UserSettings.Config.FailoverEnabled;
-        _failoverConfig.ShowId = UserSettings.Config.FailoverShowId;
-        _failoverConfig.Priority = UserSettings.Config.FailoverPriority;
-        _failoverConfig.HeartbeatMs = UserSettings.Config.FailoverHeartbeatMs;
-        _failoverConfig.TimeoutFactor = UserSettings.Config.FailoverTimeoutFactor;
-        _failoverConfig.Preempt = UserSettings.Config.FailoverPreempt;
-        _failoverConfig.NetworkInterfaceName = UserSettings.Config.FailoverInterface;
-        // Advertised so the standby can open the same show; empty while the hub is shown.
-        _failoverConfig.ProjectName = Show.ProjectFollower.OpenProjectName ?? "";
-        T3.Core.Show.FailoverArbiter.ApplyConfig(_failoverConfig);
-        Show.FailoverProjectFollow.Update();
-        Show.BoygroupManager.Instance.Update();
-        Collab.CollabManager.Instance.Update();
         Windows.Analyze.Benchmark.BenchmarkRunner.Update();
         //ImGui.PushStyleColor(ImGuiCol.Text, UiColors.Text.Rgba);
         DragAndDropHandling.Update();
@@ -66,7 +48,6 @@ public static partial class T3Ui
         
         // Prepare the current frame 
         RenderStatsCollector.StartNewFrame();
-        OpTimings.StartNewFrame();
         
         UpdateModifiedProjects();
 
@@ -81,7 +62,7 @@ public static partial class T3Ui
             // the mix only through the implicit default bus, so without this it would be decoded and fed but
             // never routed — silent in the rendered file while audible live. (The collector's own transport
             // gate already treats recording as running, so it expects to be called here.)
-            AudioGraphCollector.CollectLooseSources(ProjectView.Focused.TryGetCompositionInstance());
+            AudioGraphCollector.CollectLooseSources(ProjectView.Focused.CompositionInstance);
         }
 
         ScreenshotWriter.Update();
@@ -162,12 +143,9 @@ public static partial class T3Ui
         _sendCrashReportsDialog.Draw();
         ShareSessionDialog.Draw();
         _userNameDialog.Draw();
-        _collabPasswordDialog.Draw();
         Windows.AssetLib.FolderImportDialog.Instance.Draw();
         AboutDialog.Draw();
         ExitDialog.Draw();
-        LaserArmWarningDialog.Draw();
-        AiModelSetupWizard.Draw();
         OperatorHelp.EditDescriptionDialog.Draw();
         SkillMapPopup.Draw();
 
@@ -182,9 +160,6 @@ public static partial class T3Ui
         // user-name prompt. They must not overlap — the user-name dialog waits until the
         // welcome window is closed (see the IsVisible guard below).
         CheckForVersionWelcome();
-
-        // Once the layout is up, load the project configured in Settings → Startup.
-        App.Startup.StartupProjectLoader.CheckOncePerLaunch();
 
         if (IsWindowLayoutComplete() && _versionWelcomeChecked && !WindowManager.WelcomeWindow.IsVisible)
         {
@@ -203,19 +178,12 @@ public static partial class T3Ui
             else if (!_missingOperatorsChecked && !IsAnyPopupOpen)
             {
                 _missingOperatorsChecked = true;
-                if (UserSettings.Config.ShowMissingSymbolsWarningOnStartup)
-                    _missingOperatorsDialog.ShowIfOperatorsAreMissing();
+                _missingOperatorsDialog.ShowIfOperatorsAreMissing();
             }
             else if (!_crashReportsChecked && !IsAnyPopupOpen)
             {
                 _crashReportsChecked = true;
                 _sendCrashReportsDialog.ShowIfReportsArePending();
-            }
-            else if (!_aiModelSetupChecked && !IsAnyPopupOpen)
-            {
-                // Last in the startup chain: a fresh installation without AI models gets the setup once
-                _aiModelSetupChecked = true;
-                AiModelSetupWizard.ShowOnFirstStartIfNeeded();
             }
         }
 
@@ -234,11 +202,6 @@ public static partial class T3Ui
             return;
 
         CompatibleMidiDeviceHandling.InitializeConnectedDevices();
-
-        // Lasers bind their adapter from the protocol matrix's adapter list; fill it once, off the
-        // render thread, instead of letting the first laser pump do the enumeration.
-        T3.Core.Utils.ProtocolInterfaces.WarmUpAdapters();
-
         _initialed = true;
     }
 
@@ -264,8 +227,6 @@ public static partial class T3Ui
         if (isNewVersion)
             AutoBackup.PreUpgradeSnapshot.CreateForExistingProjects();
 
-        // An OS-autostarted launch is a show machine booting — don't pop the welcome over the
-        // startup project; just record the version as seen.
         if (UserSettings.Config.ShowWelcomeOnStartup || isNewVersion)
             WindowManager.WelcomeWindow.Open();
         else
@@ -277,7 +238,6 @@ public static partial class T3Ui
     private static bool _blockedProjectsChecked;
     private static bool _missingOperatorsChecked;
     private static bool _crashReportsChecked;
-    private static bool _aiModelSetupChecked;
 
     private static void UpdateModifiedProjects()
     {

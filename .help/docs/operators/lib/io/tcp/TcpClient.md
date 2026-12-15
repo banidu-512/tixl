@@ -25,6 +25,7 @@ AKA: tcp, network, socket, client
 | **SendOnChange** (Boolean) | If enabled, a message is sent automatically whenever the content of `MessageParts` changes. |
 | **SendTrigger** (Boolean) | A trigger to manually send the message. The message is sent when this value changes from 0 to 1. |
 | **Separator** (String) | A string used to join the `MessageParts` together before sending. |
+| **LocalIpAddress** (String) | Local network interface used for the connection. A dropdown shows available addresses. 0.0.0.0 lets the system choose. |
 
 ## Outputs
 | Name | Type |

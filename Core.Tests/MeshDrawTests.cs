@@ -20,7 +20,6 @@ namespace Core.Tests;
 /// cube map. The single-triangle tests cover none of that, and a graph that draws a mesh is the first thing
 /// to exercise it.
 /// </summary>
-// Shares the Vulkan collection so it never holds a device while another test does (see VulkanBackendTests).
 [Collection("Vulkan")]
 public class MeshDrawTests(ITestOutputHelper output)
 {

@@ -1,7 +1,6 @@
 #nullable enable
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using T3.Core.Logging;
@@ -284,16 +283,6 @@ internal static class SetupActions
 
     internal static void AddOutput(SetupEntitySelection selection)
     {
-        AddOutput(selection, OutputDefinition.Kinds.Projector, setup => $"P{CountProjectorOutputs(setup) + 1}");
-    }
-
-    internal static void AddLaserOutput(SetupEntitySelection selection)
-    {
-        AddOutput(selection, OutputDefinition.Kinds.Laser, setup => $"L{CountLaserOutputs(setup) + 1}");
-    }
-
-    private static void AddOutput(SetupEntitySelection selection, string kind, Func<Setup, string> nameOf)
-    {
         if (!OutputSetupHandling.TryGetActiveSetup(out var setup, out _))
             return;
 
@@ -301,10 +290,9 @@ internal static class SetupActions
                                                    {
                                                        var output = new OutputDefinition
                                                                         {
-                                                                            Name = nameOf(setup),
-                                                                            Kind = kind,
+                                                                            Name = $"P{CountProjectorOutputs(setup) + 1}",
+                                                                            Kind = OutputDefinition.Kinds.Projector,
                                                                         };
-
                                                        setup.Outputs.Add(output);
                                                        selection.Select(SetupEntityKinds.Output, output.Id);
                                                    });
@@ -858,7 +846,7 @@ internal static class SetupActions
     /// are named by the OS — see <see cref="CanRenamePlug"/>).</summary>
     internal static bool CanRename(SetupEntityKinds kind) => SetupEntityKindInfo.Of(kind).CanRename;
 
-    internal static bool CanRenamePlug(Guid plugId) => !Plugs.TryGetDisplayIndex(plugId, out _) && !Plugs.IsRemoteDisplay(plugId);
+    internal static bool CanRenamePlug(Guid plugId) => !Plugs.TryGetDisplayIndex(plugId, out _);
 
     /// <summary>Renames an entity by kind. A content source has no name of its own — renaming it renames its
     /// op (already undoable as a graph command), which flows back through the sync.</summary>
@@ -883,7 +871,7 @@ internal static class SetupActions
         if (kind == SetupEntityKinds.Plug)
         {
             if (OutputSetupHandling.TryGetActiveSetup(out _, out var machineConfig))
-                Plugs.RenamePlug(machineConfig, id, newName);
+                Plugs.RenameStream(machineConfig, id, newName);
 
             return;
         }
@@ -957,71 +945,6 @@ internal static class SetupActions
     /// <summary>A content source is its op — duplicating it wouldn't carry the feed; everything else clones.</summary>
     internal static bool CanDuplicate(SetupEntityKinds kind) => SetupEntityKindInfo.Of(kind).CanDuplicate;
 
-    /// <summary>How many of the selected entities can be cloned by <see cref="DuplicateSelection"/>: everything
-    /// whose kind duplicates, plus stream/laser plugs; content sources are graph ops and are skipped.</summary>
-    internal static int CountDuplicable(SetupEntitySelection selection, MachineConfig? machineConfig)
-    {
-        var count = 0;
-        for (var i = 0; i < selection.Targets.Count; i++)
-        {
-            var target = selection.Targets[i];
-            if (target.Kind == SetupEntityKinds.Plug)
-            {
-                if (machineConfig != null && CanDuplicatePlug(machineConfig, target.EntityId))
-                    count++;
-            }
-            else if (CanDuplicate(target.Kind))
-            {
-                count++;
-            }
-        }
-
-        return count;
-    }
-
-    /// <summary>
-    /// Duplicates every selected entity that can be cloned — outputs, surfaces, patches, images, plans and
-    /// plugs together — with counted names, and selects the copies. Entities go through the setup's undo;
-    /// plugs are machine-config state managed outside it, like their single duplicate.
-    /// </summary>
-    internal static void DuplicateSelection(SetupEntitySelection selection, Setup setup, MachineConfig? machineConfig)
-    {
-        _duplicateBuffer.Clear();
-        _duplicateBuffer.AddRange(selection.Targets);
-
-        var copies = new List<SelectionTarget>();
-        foreach (var target in _duplicateBuffer)
-        {
-            if (target.Kind == SetupEntityKinds.Plug)
-            {
-                if (machineConfig == null)
-                    continue;
-
-                var newPlugId = DuplicatePlug(machineConfig, target.EntityId);
-                if (newPlugId != Guid.Empty)
-                    copies.Add(new SelectionTarget(SetupEntityKinds.Plug, newPlugId));
-
-                continue;
-            }
-
-            if (!CanDuplicate(target.Kind))
-                continue;
-
-            // The internal clone selects its copy (replacing the selection) — read it back before the
-            // next iteration replaces it again.
-            DuplicateEntityInternal(selection, setup, target.Kind, target.EntityId);
-            if (selection.Targets.Count > 0)
-                copies.Add(selection.Targets[0]);
-        }
-
-        if (copies.Count == 0)
-            return;
-
-        selection.Clear();
-        foreach (var copy in copies)
-            selection.Add(copy.Kind, copy.EntityId);
-    }
-
     internal static void DuplicateEntity(SetupEntitySelection selection, Setup setup, SetupEntityKinds kind, Guid id)
     {
         SetupUndo.RunUndoable("Duplicate", setup, () => DuplicateEntityInternal(selection, setup, kind, id));
@@ -1040,65 +963,6 @@ internal static class SetupActions
         }
 
         return read(JObject.Parse(sb.ToString()));
-    }
-
-    private static readonly Regex TrailingNumber = new(@"^(.*?)(\d+)$", RegexOptions.Compiled);
-
-    /// <summary>
-    /// Name for a duplicate: counts the trailing number up ("Surface 1" → "Surface 2", "L1" → "L2"), or
-    /// appends the first free one ("PONK" → "PONK 2"), instead of stacking " copy" suffixes.
-    /// </summary>
-    internal static string NextCopyName(string name, Func<string, bool> exists)
-    {
-        var match = TrailingNumber.Match(name);
-        var prefix = match.Success ? match.Groups[1].Value : name + " ";
-        var number = match.Success ? int.Parse(match.Groups[2].Value) : 1;
-
-        string candidate;
-        do
-        {
-            number++;
-            candidate = prefix + number;
-        }
-        while (exists(candidate));
-
-        return candidate;
-    }
-
-    /// <summary>True for the plugs that can be cloned: stream senders and laser devices. A display is
-    /// the operating system's, so there is nothing to duplicate.</summary>
-    internal static bool CanDuplicatePlug(MachineConfig machineConfig, Guid plugId)
-        => machineConfig.FindStreamPlug(plugId) != null || machineConfig.FindLaserPlug(plugId) != null;
-
-    /// <summary>Adds a second plug of the same kind and settings, under a counted name. Returns the copy's id,
-    /// or <see cref="Guid.Empty"/> when the plug could not be cloned.</summary>
-    internal static Guid DuplicatePlug(MachineConfig machineConfig, Guid plugId)
-    {
-        if (machineConfig.FindStreamPlug(plugId) is { } stream)
-        {
-            var copy = CloneViaJson(stream.WriteToJson, StreamPlug.ReadFromJson);
-            if (copy == null)
-                return Guid.Empty;
-
-            copy.Id = Guid.NewGuid();
-            copy.Name = NextCopyName(stream.Name, n => machineConfig.StreamPlugs.Exists(s => s.Name == n));
-            machineConfig.StreamPlugs.Add(copy);
-            OutputSetupHandling.SaveActive();
-            return copy.Id;
-        }
-
-        if (machineConfig.FindLaserPlug(plugId) is not { } laser)
-            return Guid.Empty;
-
-        var laserCopy = CloneViaJson(laser.WriteToJson, LaserPlug.ReadFromJson);
-        if (laserCopy == null)
-            return Guid.Empty;
-
-        laserCopy.Id = Guid.NewGuid();
-        laserCopy.Name = NextCopyName(laser.Name, n => machineConfig.LaserPlugs.Exists(l => l.Name == n));
-        machineConfig.LaserPlugs.Add(laserCopy);
-        OutputSetupHandling.SaveActive();
-        return laserCopy.Id;
     }
 
     /// <summary>Sets how many quarter turns the patch's picture makes, as one undo step.</summary>
@@ -1233,11 +1097,9 @@ internal static class SetupActions
         }
     }
 
-    // Deleting an output cascades: drop every surface's mapping onto it, unbind the display, release
-    // cameras routed to it (their OutputRef would dangle forever — cleared so the routing sync can
-    // attach them to another laser output), and stop presenting it. Surfaces left without a mapping
-    // simply have no output — not lost. (The display binding lives in the per-machine config outside
-    // the setup file, so an undo restores the output unbound.)
+    // Deleting an output cascades: drop every surface's mapping onto it, unbind the display, and stop
+    // presenting it. Surfaces left without a mapping simply have no output — not lost. (The display binding
+    // lives in the per-machine config outside the setup file, so an undo restores the output unbound.)
     private static void DeleteOutputInternal(Setup setup, MachineConfig machineConfig, Guid outputId)
     {
         setup.Outputs.RemoveAll(o => o.Id == outputId);
@@ -1249,13 +1111,6 @@ internal static class SetupActions
         }
 
         machineConfig.Unbind(outputId);
-
-        var cameras = LaserContent.Cameras;
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            if (cameras[i] is T3.Core.Operator.Instance instance && LaserContent.OutputRefOf(instance) == outputId)
-                LaserContent.SetOutputRef(instance, Guid.Empty);
-        }
     }
 
     /// <summary>The duplicate cascades, one per kind, side by side.</summary>
@@ -1280,7 +1135,7 @@ internal static class SetupActions
 
                 copy.Id = Guid.NewGuid();
                 if (!string.IsNullOrEmpty(copy.Name))
-                    copy.Name = NextCopyName(copy.Name, n => setup.Slices.Exists(s => s.Name == n));
+                    copy.Name += " copy";
 
                 setup.Slices.Add(copy);
                 selection.Select(SetupEntityKinds.Slice, copy.Id);
@@ -1300,7 +1155,7 @@ internal static class SetupActions
                 foreach (var patch in copy.Patches)
                     patch.Id = Guid.NewGuid();
 
-                copy.Name = NextCopyName(copy.Name, n => setup.Outputs.Exists(o => o.Name == n));
+                copy.Name += " copy";
                 setup.Outputs.Add(copy);
                 selection.Select(SetupEntityKinds.Output, copy.Id);
                 break;
@@ -1314,7 +1169,7 @@ internal static class SetupActions
                     return;
 
                 copy.Id = Guid.NewGuid();
-                copy.Name = NextCopyName(copy.Name, n => setup.ReferenceImages.Exists(r => r.Name == n));
+                copy.Name += " copy";
                 setup.ReferenceImages.Add(copy);
                 selection.Select(SetupEntityKinds.ReferenceImage, copy.Id);
                 break;
@@ -1342,7 +1197,7 @@ internal static class SetupActions
 
                 // The footprint copies, its surfaces don't: a wall stands on one segment only.
                 copy.Id = Guid.NewGuid();
-                copy.Name = NextCopyName(copy.Name, n => setup.FloorPlans.Exists(p => p.Name == n));
+                copy.Name += " copy";
                 copy.FloorSurfaceId = Guid.Empty;
                 for (var i = 0; i < copy.WallSurfaceIds.Count; i++)
                     copy.WallSurfaceIds[i] = Guid.Empty;
@@ -1364,9 +1219,7 @@ internal static class SetupActions
 
                 // Same place on the canvas: the copy is meant to be re-fed or moved, not hidden under the original.
                 copy.Id = Guid.NewGuid();
-                copy.Name = string.IsNullOrEmpty(copy.Name)
-                                ? NextPatchName(owner)
-                                : NextCopyName(copy.Name, n => owner.Patches.Exists(p => p.Name == n));
+                copy.Name = string.IsNullOrEmpty(copy.Name) ? NextPatchName(owner) : copy.Name + " copy";
 
                 owner.Patches.Add(copy);
                 selection.Select(SetupEntityKinds.Patch, copy.Id);
@@ -1383,9 +1236,7 @@ internal static class SetupActions
     {
         var copy = CloneSurface(surface);
         var isChild = surface.ParentId != Guid.Empty;
-        copy.Name = isChild
-                        ? $"Region {SetupRelations.CountChildren(setup, surface.ParentId) + 1}"
-                        : NextCopyName(surface.Name, n => setup.Surfaces.Exists(s => s.ParentId == Guid.Empty && s.Name == n));
+        copy.Name = isChild ? $"Region {SetupRelations.CountChildren(setup, surface.ParentId) + 1}" : surface.Name + " copy";
 
         if (isChild)
         {
@@ -1503,20 +1354,7 @@ internal static class SetupActions
         return count;
     }
 
-    private static int CountLaserOutputs(Setup setup)
-    {
-        var count = 0;
-        foreach (var output in setup.Outputs)
-        {
-            if (output.Kind == OutputDefinition.Kinds.Laser)
-                count++;
-        }
-
-        return count;
-    }
-
     private static readonly List<SelectionTarget> _deleteBuffer = [];
-    private static readonly List<SelectionTarget> _duplicateBuffer = [];
 
     private static string? _imageFileFilter;
 

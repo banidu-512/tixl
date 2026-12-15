@@ -28,6 +28,15 @@
       "Description": "If enabled, logs connection status and errors to the application console."
     },
     {
+      "InputId": "34185692-2982-4895-8963-125478963214"/*LocalIpAddress*/,
+      "Position": {
+        "X": -200.0,
+        "Y": -75.0
+      },
+      "Description": "The local network interface to use for sending VISCA commands. Useful if you have multiple network adapters.",
+      "Usage": "CustomDropdown"
+    },
+    {
       "InputId": "9a23a93a-3a45-069a-da23-4a5a6a7a8a9a"/*Address*/,
       "Position": {
         "X": -200.0,

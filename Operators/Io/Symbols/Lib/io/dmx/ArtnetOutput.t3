@@ -49,6 +49,10 @@
       "DefaultValue": {
         "Values": []
       }
+    },
+    {
+      "Id": "fcbfe87b-b8aa-461c-a5ac-b22bb29ad36d"/*LocalIpAddress*/,
+      "DefaultValue": ""
     }
   ],
   "Children": [],
