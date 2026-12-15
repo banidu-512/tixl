@@ -21,9 +21,6 @@ namespace Core.Tests;
 /// Skips itself where slangc or a Vulkan device is missing, so it runs on a developer machine and stays
 /// quiet on one without the toolchain.
 /// </remarks>
-// ShaderCompiler.Instance is process-wide, and only one test at a time may hold a Vulkan device
-// (see VulkanBackendTests), so these classes share the Vulkan collection and never run in parallel.
-[Collection("Vulkan")]
 public class SlangShaderCompilerTests(ITestOutputHelper output)
 {
     [Fact]

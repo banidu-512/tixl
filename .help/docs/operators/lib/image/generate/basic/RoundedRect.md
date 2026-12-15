@@ -13,10 +13,9 @@ See also: [Blob], [NGon], [BoxGradient], [Rings], [RadialGradient]
 ## Input Parameters
 | Name (Relevancy & Type) | Description |
 |---|---|
-| **Image** (Texture2D) | Image to use as a background for the shape.<br/>See BackgroundMode for how it is combined with the background color. |
+| **Image** (Texture2D) | Image to use as a background for the shape.<br/>Drawn behind the background color. |
 | **Color** (Vector4) | Fill color of the shape. |
 | **Background** (Vector4) | Background color of the shape. |
-| **BackgroundMode** (Int32) | How the background color is combined with the input image outside the stroke.<br/><br/>Overlay draws the background color over the image.<br/>Multiply multiplies the image with the background color. A transparent background isolates the region inside the stroke, a gray one dims the outside. |
 | **Position** (Vector2) | Center position. |
 | **Stretch** (Vector2) | Stretches the shape non-uniformly. |
 | **Scale** (Single) | Scales the shape uniformly. |

@@ -1,4 +1,4 @@
-﻿#nullable enable
+#nullable enable
 using T3.Graphics.Compat;
 using T3.Editor.Gui.Windows.OutputSetup;
 using SilkWindows;
@@ -14,7 +14,6 @@ using T3.Core.Resource.ShaderCompiling;
 using T3.Core.SystemUi;
 using T3.SystemUi;
 using T3.Core.Settings;
-using T3.Core.Utils;
 using T3.IoServices.Midi;
 using T3.Editor.App;
 using T3.Editor.Compilation;
@@ -120,15 +119,6 @@ internal static class Program
 
     private static void Main(string[] args)
     {
-        // Isolated Assimp worker: this process was started by [AssimpImport]/[AssimpExport] and must
-        // not boot the editor. Must run before settings, logging, graphics or the crash watchdog.
-        if (IsolatedAssimpHost.TryRun(args, out var hostExitCode))
-        {
-            Console.Out.Flush();
-            Console.Error.Flush();
-            Environment.Exit(hostExitCode);
-        }
-
         // Must run before any code that may trigger assembly resolution.
         T3.Core.Diagnostics.AssemblyLoadDiagnostics.Install();
 
@@ -141,17 +131,6 @@ internal static class Program
         // Must run before the settings files are read — a restarted instance races the old
         // instance's save-on-quit writes otherwise.
         WaitForPredecessorArg(args);
-
-        // Crash-restart supervision: a --watchdog launch is the supervisor itself — it runs the
-        // restart loop (spawning the real editor as a child) and never gets here.
-        if (App.Startup.CrashWatchdog.TryRunWatchdogMode(args))
-            return;
-
-        // Minimal early settings read (no save-on-quit registration): when crash restart is
-        // enabled, hand over to the supervisor before any splash screen or window appears.
-        _ = new UserSettings(saveOnQuit: false);
-        if (App.Startup.CrashWatchdog.TryHandOffToWatchdog(args))
-            return;
 
         // Before anything starts dotnet: operator compilation and the SDK check call it by name.
         AddDotnetToPathOnMac();
@@ -391,10 +370,6 @@ internal static class Program
         StallWatchdog.Stop();
         App.DebugProtocol.DebugServer.Stop();
 
-        // Stop laser devices before operator/package teardown: this sends the final dark frame
-        // and releases DAC/USB sessions while their transport code is still loaded.
-        LaserDriver.Shutdown();
-
         try
         {
             ProjectSetup.DisposePackages();
@@ -431,9 +406,6 @@ internal static class Program
     /// <summary>Set via <c>--no-reopen</c> — starts in the project hub, so scripted sessions get a predictable start.</summary>
     internal static bool SkipProjectReopen { get; private set; }
 
-    /// <summary>Set via <c>--project=&lt;folder&gt;</c> — opens this project folder instead of the last session.</summary>
-    internal static string? ProjectFolderArgument { get; private set; }
-
     /// <summary>
     /// Honors <c>--window=&lt;w&gt;x&lt;h&gt;</c> (or <c>--window &lt;w&gt;x&lt;h&gt;</c>) for a predictable
     /// non-maximized window, <c>--no-splash</c> and <c>--no-reopen</c>.
@@ -441,25 +413,12 @@ internal static class Program
     private static void ApplyWindowArgs(string[] args)
     {
         const string windowFlag = "--window";
-        const string projectFlag = "--project";
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
             if (arg.Equals("--no-splash", StringComparison.OrdinalIgnoreCase))
             {
                 SkipSplash = true;
-                continue;
-            }
-
-            if (arg.StartsWith(projectFlag + "=", StringComparison.OrdinalIgnoreCase))
-            {
-                ProjectFolderArgument = arg[(projectFlag.Length + 1)..];
-                continue;
-            }
-
-            if (arg.Equals(projectFlag, StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
-            {
-                ProjectFolderArgument = args[i + 1];
                 continue;
             }
 

@@ -364,10 +364,6 @@
       "url": "/operators/lib/flow/skillquest/ValueQuiz/",
       "summary": "Computes a visual comparison between a solution and a goal value animation for skill quest challenges."
     },
-    "Lib.geometry.MeshToGeometry": {
-      "url": "/operators/lib/geometry/MeshToGeometry/",
-      "summary": "Reads a GPU mesh back into a polygon geometry."
-    },
     "Lib.geometry.UnwrapGeometry": {
       "url": "/operators/lib/geometry/UnwrapGeometry/",
       "summary": "Generates UV coordinates by splitting the polygons of a Geometry into charts at sharp angles and unfolding each chart flat. Curve primitives pass through unchanged."
@@ -514,7 +510,7 @@
     },
     "Lib.geometry.modify.TriangulateGeometry": {
       "url": "/operators/lib/geometry/modify/TriangulateGeometry/",
-      "summary": "Converts all N-gon faces of a geometry into triangles, remapping corner attributes and part ranges."
+      "summary": "Converts all N-gon faces of a geometry into triangles (fan triangulation for convex faces), remapping corner attributes and part ranges."
     },
     "Lib.geometry.modify.VoronoiFracture": {
       "url": "/operators/lib/geometry/modify/VoronoiFracture/",
@@ -1304,9 +1300,21 @@
       "url": "/operators/lib/io/video/CameraCalibrator/",
       "summary": "Calibrates a camera to determine its intrinsic parameters (like focal length and lens distortion) and to remove distortion from the video feed."
     },
+    "Lib.io.video.NdiInput": {
+      "url": "/operators/lib/io/video/NdiInput/",
+      "summary": "NDI live video input"
+    },
+    "Lib.io.video.NdiOutput": {
+      "url": "/operators/lib/io/video/NdiOutput/",
+      "summary": "NDI live video output. R8G8B8A8_UNorm texture format or R8G8B8A8_Typeless is required for output. You can adjust the render format by using a ConvertFormat op or [RenderTarget] like in this example: [TorusMesh]->[DrawMesh]->[RenderTarget]->[SpoutOutput]."
+    },
     "Lib.io.video.PlayVideo": {
       "url": "/operators/lib/io/video/PlayVideo/",
       "summary": "Plays a video file as a texture, decoded with FFmpeg."
+    },
+    "Lib.io.video.ScreenCapture": {
+      "url": "/operators/lib/io/video/ScreenCapture/",
+      "summary": "Loads and renders the content of the entire screen, similar to screen capturing software like OBS (Open Broadcaster Software)."
     },
     "Lib.io.video.SpoutInput": {
       "url": "/operators/lib/io/video/SpoutInput/",
@@ -1332,17 +1340,41 @@
       "url": "/operators/lib/io/video/VideoClipPlayer/",
       "summary": "Manages the playback and rendering of [VideoClip]s into a Texture."
     },
-    "Lib.io.video.VideoDeviceInput": {
-      "url": "/operators/lib/io/video/VideoDeviceInput/",
-      "summary": "Captures live video from a connected device like a webcam or capture card, with the basic camera hardware configs built in: Pan, Tilt, Zoom, Focus, Exposure and Brightness are applied to the camera automatically whenever their input changes — several settings at once, and each can be patched/animated."
-    },
     "Lib.io.video.VideoStreamInput": {
       "url": "/operators/lib/io/video/VideoStreamInput/",
-      "summary": "Receives a live video stream from the network or from a publisher and outputs it as a texture."
+      "summary": "Receives a video stream from a network source."
     },
     "Lib.io.video.WebcamInput": {
       "url": "/operators/lib/io/video/WebcamInput/",
       "summary": "Captures live video from a connected device like a webcam or capture card."
+    },
+    "Lib.io.video.mediapipe.FaceDetection": {
+      "url": "/operators/lib/io/video/mediapipe/FaceDetection/",
+      "summary": "Detects faces in an image using MediaPipe Face Detection."
+    },
+    "Lib.io.video.mediapipe.FaceLandmarkDetection": {
+      "url": "/operators/lib/io/video/mediapipe/FaceLandmarkDetection/",
+      "summary": "Detects face landmarks in an image using MediaPipe Face Mesh."
+    },
+    "Lib.io.video.mediapipe.GestureRecognition": {
+      "url": "/operators/lib/io/video/mediapipe/GestureRecognition/",
+      "summary": "Recognizes hand gestures in an image using MediaPipe Gesture Recognition."
+    },
+    "Lib.io.video.mediapipe.HandLandmarkDetection": {
+      "url": "/operators/lib/io/video/mediapipe/HandLandmarkDetection/",
+      "summary": "Detects hand landmarks in an image using MediaPipe Hand Landmark Detection."
+    },
+    "Lib.io.video.mediapipe.ImageSegmentation": {
+      "url": "/operators/lib/io/video/mediapipe/ImageSegmentation/",
+      "summary": "Segments an image using MediaPipe Image Segmentation."
+    },
+    "Lib.io.video.mediapipe.ObjectDetection": {
+      "url": "/operators/lib/io/video/mediapipe/ObjectDetection/",
+      "summary": "Detects objects in an image using MediaPipe Object Detection."
+    },
+    "Lib.io.video.mediapipe.PoseLandmarkDetection": {
+      "url": "/operators/lib/io/video/mediapipe/PoseLandmarkDetection/",
+      "summary": "Detects pose landmarks in an image using MediaPipe Pose Landmark Detection."
     },
     "Lib.io.web.UnsplashAPI": {
       "url": "/operators/lib/io/web/UnsplashAPI/",
@@ -1355,30 +1387,6 @@
     "Lib.io.websocket.WebSocketServer": {
       "url": "/operators/lib/io/websocket/WebSocketServer/",
       "summary": "Creates a WebSocket server to enable real-time, two-way communication with web clients."
-    },
-    "Lib.laser.calibrator.LaserCalibrator": {
-      "url": "/operators/lib/laser/calibrator/LaserCalibrator/",
-      "summary": "Measures a laser projector's true beam placement with a camera and stores a calibration in the laser device database. While Capture runs, this op is the routed output's content: an ILDA dot-grid row sweep (ambient background, corner anchor, one row per frame, a verify frame) streams to the laser while the camera connected to TextureIn watches the wall. OpenCV finds each dot's centroid, the sweep order assigns it to a grid node, and a RANSAC homography + residual grid becomes the device's calibration - saved under the ModelName when it verifies. Set ModelName to the projector's model (the same name the Output Setup's laser card uses) so the stored calibration binds to that device."
-    },
-    "Lib.laser.camera.LaserCamera": {
-      "url": "/operators/lib/laser/camera/LaserCamera/",
-      "summary": "Geometry-to-laser converter and a standard camera in one: it aims with its own lens (Position/Target or Use Rotation angles, FieldOfView — camera dropdown, mouse control, gizmo) or borrows the lens of a camera wired into CameraReference, and every point/line/mesh drawn inside the Scene connected to it is captured and encoded into a laser frame — dots, line segments and mesh wireframes merged, with Group/transform scopes applied."
-    },
-    "Lib.laser.convert.ImageToLaserPoints": {
-      "url": "/operators/lib/laser/convert/ImageToLaserPoints/",
-      "summary": "Vectorizes a texture into ILDA laser points - the graph-side Find Paths / Find Contours stage that turns rendered images into laser shapes. Bright strokes and edges on a black background become lit laser paths, isolated bright pixels become dwell dots."
-    },
-    "Lib.laser.convert.LaserPointsToBuffer": {
-      "url": "/operators/lib/laser/convert/LaserPointsToBuffer/",
-      "summary": "Converts a laser point list (StructuredList<LaserPoint>) into a GPU structured buffer (BufferWithViews) with T3.Core.DataTypes.Point layout."
-    },
-    "Lib.laser.convert.MeshToLaserPoints": {
-      "url": "/operators/lib/laser/convert/MeshToLaserPoints/",
-      "summary": "Converts a mesh into laser points - brings 3D mesh content into the laser pipeline as 2D vector graphics."
-    },
-    "Lib.laser.input.PONKInput": {
-      "url": "/operators/lib/laser/input/PONKInput/",
-      "summary": "Receives laser frames from any PONK-compliant sender (e.g. MadMapper) over UDP."
     },
     "Lib.mesh.draw.CustomDrawMesh": {
       "url": "/operators/lib/mesh/draw/CustomDrawMesh/",
@@ -1627,6 +1635,10 @@
     "Lib.numbers.anim.animators.TriggerAnim": {
       "url": "/operators/lib/numbers/anim/animators/TriggerAnim/",
       "summary": "Generates an animation value that is started by a boolean trigger."
+    },
+    "Lib.numbers.anim.time.AbletonLinkSync": {
+      "url": "/operators/lib/numbers/anim/time/AbletonLinkSync/",
+      "summary": "Synchronizes with Ableton Link sessions (experimental)."
     },
     "Lib.numbers.anim.time.ClipTime": {
       "url": "/operators/lib/numbers/anim/time/ClipTime/",
@@ -2748,10 +2760,6 @@
       "url": "/operators/lib/point/helper/SampleCPoints/",
       "summary": "Samples a position and orientation on a CPU point list using cubic Bézier interpolation."
     },
-    "Lib.point.io.CsvToPoints": {
-      "url": "/operators/lib/point/io/CsvToPoints/",
-      "summary": "Loads a CSV file and routes its columns into a point buffer."
-    },
     "Lib.point.io.DataPointConverter": {
       "url": "/operators/lib/point/io/DataPointConverter/",
       "summary": "Converts point data from CSV or JSON files into a GPU structured buffer of Point objects. It supports custom column mapping for CSV files and can export the converted points back to CSV or JSON."
@@ -3538,6 +3546,9 @@
     }
   },
   "by_shortname": {
+    "AbletonLinkSync": [
+      "Lib.numbers.anim.time.AbletonLinkSync"
+    ],
     "Abs": [
       "Lib.numbers.float.adjust.Abs"
     ],
@@ -3976,9 +3987,6 @@
     "CrossVec3": [
       "Lib.numbers.vec3.CrossVec3"
     ],
-    "CsvToPoints": [
-      "Lib.point.io.CsvToPoints"
-    ],
     "CubeGeometry": [
       "Lib.geometry.generate.CubeGeometry"
     ],
@@ -4327,6 +4335,12 @@
     "ExtrudePointCurves": [
       "Lib.mesh.generate.ExtrudePointCurves"
     ],
+    "FaceDetection": [
+      "Lib.io.video.mediapipe.FaceDetection"
+    ],
+    "FaceLandmarkDetection": [
+      "Lib.io.video.mediapipe.FaceLandmarkDetection"
+    ],
     "FadingSlideShow": [
       "Lib.render.basic.FadingSlideShow"
     ],
@@ -4456,6 +4470,9 @@
     "GeometryToMeshChunks": [
       "Lib.geometry.convert.GeometryToMeshChunks"
     ],
+    "GestureRecognition": [
+      "Lib.io.video.mediapipe.GestureRecognition"
+    ],
     "GetAPrime": [
       "Lib.numbers.int.process.GetAPrime"
     ],
@@ -4570,6 +4587,9 @@
     "HSLToColor": [
       "Lib.numbers.color.HSLToColor"
     ],
+    "HandLandmarkDetection": [
+      "Lib.io.video.mediapipe.HandLandmarkDetection"
+    ],
     "HandleTextureBundle": [
       "Lib.render.postfx.HandleTextureBundle"
     ],
@@ -4627,11 +4647,11 @@
     "ImageQuiz": [
       "Lib.flow.skillQuest.ImageQuiz"
     ],
+    "ImageSegmentation": [
+      "Lib.io.video.mediapipe.ImageSegmentation"
+    ],
     "ImageSequenceClip": [
       "Lib.image.generate.load.ImageSequenceClip"
-    ],
-    "ImageToLaserPoints": [
-      "Lib.laser.convert.ImageToLaserPoints"
     ],
     "IndexOf": [
       "Lib.string.search.IndexOf"
@@ -4725,15 +4745,6 @@
     ],
     "KochKaleidoskope": [
       "Lib.image.fx.distort.KochKaleidoskope"
-    ],
-    "LaserCalibrator": [
-      "Lib.laser.calibrator.LaserCalibrator"
-    ],
-    "LaserCamera": [
-      "Lib.laser.camera.LaserCamera"
-    ],
-    "LaserPointsToBuffer": [
-      "Lib.laser.convert.LaserPointsToBuffer"
     ],
     "LastFrameDuration": [
       "Lib.numbers.anim.time.LastFrameDuration"
@@ -4864,12 +4875,6 @@
     "MeshProjectUV": [
       "Lib.mesh.modify.MeshProjectUV"
     ],
-    "MeshToGeometry": [
-      "Lib.geometry.MeshToGeometry"
-    ],
-    "MeshToLaserPoints": [
-      "Lib.laser.convert.MeshToLaserPoints"
-    ],
     "MeshVerticesToPoints": [
       "Lib.point.generate.MeshVerticesToPoints"
     ],
@@ -4963,6 +4968,12 @@
     "NGonMesh": [
       "Lib.mesh.generate.NGonMesh"
     ],
+    "NdiInput": [
+      "Lib.io.video.NdiInput"
+    ],
+    "NdiOutput": [
+      "Lib.io.video.NdiOutput"
+    ],
     "NoiseDisplaceSDF": [
       "Lib.field.adjust.NoiseDisplaceSDF"
     ],
@@ -4986,6 +4997,9 @@
     ],
     "OKLChToColor": [
       "Lib.numbers.color.OKLChToColor"
+    ],
+    "ObjectDetection": [
+      "Lib.io.video.mediapipe.ObjectDetection"
     ],
     "OctahedronSDF": [
       "Lib.field.generate.sdf.OctahedronSDF"
@@ -5031,9 +5045,6 @@
     ],
     "OverrideJoint": [
       "Lib.render.skinning.OverrideJoint"
-    ],
-    "PONKInput": [
-      "Lib.laser.input.PONKInput"
     ],
     "PadVec2Range": [
       "Lib.numbers.vec2.PadVec2Range"
@@ -5187,6 +5198,9 @@
     ],
     "PoseFromPoints": [
       "Lib.render.skinning.PoseFromPoints"
+    ],
+    "PoseLandmarkDetection": [
+      "Lib.io.video.mediapipe.PoseLandmarkDetection"
     ],
     "PoseToSkinMatrices": [
       "Lib.render.skinning.PoseToSkinMatrices"
@@ -5481,6 +5495,9 @@
     ],
     "ScatterPointsInVolume": [
       "Lib.geometry.generate.ScatterPointsInVolume"
+    ],
+    "ScreenCapture": [
+      "Lib.io.video.ScreenCapture"
     ],
     "ScreenCloseUp": [
       "Lib.image.fx.stylize.ScreenCloseUp"
@@ -6102,9 +6119,6 @@
     ],
     "VideoClipPlayer": [
       "Lib.io.video.VideoClipPlayer"
-    ],
-    "VideoDeviceInput": [
-      "Lib.io.video.VideoDeviceInput"
     ],
     "VideoStreamInput": [
       "Lib.io.video.VideoStreamInput"

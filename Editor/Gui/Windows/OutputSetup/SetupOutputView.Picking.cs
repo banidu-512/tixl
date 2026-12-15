@@ -222,6 +222,17 @@ internal sealed partial class SetupOutputView
                     SetupUndo.RunUndoable("Unlock image", menuSetup, () => unlocked.IsLocked = false);
             }
         }
+
+        // Ctrl+D duplicates the primary selection, matching the menu entry — any duplicable kind, not just surfaces.
+        if (selection != null
+            && ImGui.IsWindowFocused(ImGuiFocusedFlags.RootAndChildWindows)
+            && ImGui.GetIO().KeyCtrl
+            && ImGui.IsKeyPressed(ImGuiKey.D, false)
+            && selection.TryResolve(setup, out var duplicateKind, out var duplicateId)
+            && SetupActions.CanDuplicate(duplicateKind))
+        {
+            SetupActions.DuplicateEntity(selection, setup, duplicateKind, duplicateId);
+        }
     }
 
     /// <summary>

@@ -17,6 +17,10 @@
     {
       "Id": "5e725916-4143-4759-8651-e12185c658d3"/*PrintToLog*/,
       "DefaultValue": false
+    },
+    {
+      "Id": "9e23335a-d63a-4286-930e-c63e86d0e6f0"/*LocalIpAddress*/,
+      "DefaultValue": "0.0.0.0"
     }
   ],
   "Children": [],

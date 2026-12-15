@@ -8,7 +8,6 @@ using T3.Core.Operator;
 using T3.Core.Operator.Slots;
 using T3.Core.SystemUi;
 using T3.Editor.App;
-using T3.Editor.ControlSurfaces;
 using T3.Editor.Gui.Graph.Dialogs;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.Interaction;
@@ -1020,43 +1019,7 @@ internal sealed class ParameterWindow : Window
             // in the generic InputValueUi<T>.DrawParameterEdit() method
 
             ImGui.PushID(inputSlot.Id.GetHashCode());
-            var lockedByPeer = Collab.CollabManager.Instance.IsInputLockedByOther(compositionSymbolUi.Symbol.Id,
-                                                                                  symbolChildUi.Id,
-                                                                                  inputSlot.Input.Id);
-            if (lockedByPeer)
-                ImGui.BeginDisabled();
-
             var editState = inputUi.DrawParameterEdit(inputSlot, compositionSymbolUi, symbolChildUi, hideNonEssentials: hideNonEssentials, skipIfDefault);
-
-            // Right-click context menu for the parameter line.
-            CustomComponents.ContextMenuForItem(() =>
-                                                {
-                                                    ImGui.BeginDisabled(inputSlot.Input.Value is not InputValue<float>);
-                                                    if (ImGui.MenuItem("Add to dashboard"))
-                                                    {
-                                                        if (instance.Parent is { } compositionOp)
-                                                        {
-                                                            var result = ControlSurfaceQuickAdd.AddParameterToDashboard(compositionOp,
-                                                                                                                       instance,
-                                                                                                                       inputSlot.Input.Id);
-                                                            Log.Debug(result);
-                                                        }
-                                                    }
-
-                                                    ImGui.EndDisabled();
-                                                },
-                                                title: null,
-                                                id: "##paramContextMenu");
-
-            if (lockedByPeer)
-            {
-                ImGui.EndDisabled();
-                ImGui.SameLine();
-                ImGui.PushStyleColor(ImGuiCol.Text, UiColors.StatusWarning.Rgba);
-                ImGui.TextUnformatted("(locked)");
-                ImGui.PopStyleColor();
-            }
-
             ImGui.PopID();
 
             HandleInputEditState(instance, inputSlot, editState);
@@ -1092,8 +1055,6 @@ internal sealed class ParameterWindow : Window
             _inputSlotForActiveCommand = inputSlot;
             _inputValueCommandInFlight =
                 new ChangeInputValueCommand(instance.Parent.Symbol, instance.SymbolChildId, inputSlot.Input, inputSlot.Input.Value, instance);
-
-            Collab.CollabManager.Instance.AcquireInputLock(instance.Parent.Symbol.Id, instance.SymbolChildId, inputSlot.Input.Id);
         }
 
         if ((editState & InputEditStateFlags.Modified) != 0)
@@ -1103,8 +1064,6 @@ internal sealed class ParameterWindow : Window
                 _inputValueCommandInFlight =
                     new ChangeInputValueCommand(instance.Parent.Symbol, instance.SymbolChildId, inputSlot.Input, inputSlot.Input.Value, instance);
                 _inputSlotForActiveCommand = inputSlot;
-
-                Collab.CollabManager.Instance.AcquireInputLock(instance.Parent.Symbol.Id, instance.SymbolChildId, inputSlot.Input.Id);
             }
 
             _inputValueCommandInFlight.AssignNewValue(inputSlot.Input.Value);
@@ -1118,7 +1077,6 @@ internal sealed class ParameterWindow : Window
                 UndoRedoStack.Add(_inputValueCommandInFlight);
             }
 
-            Collab.CollabManager.Instance.ReleaseInputLock(instance.Parent.Symbol.Id, instance.SymbolChildId, inputSlot.Input.Id);
             _inputValueCommandInFlight = null;
         }
     }

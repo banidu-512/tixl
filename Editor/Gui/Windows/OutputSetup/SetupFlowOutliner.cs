@@ -1,18 +1,16 @@
-﻿#nullable enable
+#nullable enable
 using T3.Editor.SystemUi;
 using ImGuiNET;
 using T3.Core.DataTypes;
 using T3.Core.Operator;
 using T3.Core.Operator.Slots;
 using T3.Core.Output;
-using T3.Core.Output.Rendering;
 using T3.Core.Output.Streaming;
 using T3.Editor.Gui.Help;
 using T3.Editor.Gui.Input;
 using T3.Editor.Gui.InputUi.ListInputs;
 using T3.Editor.Gui.Styling;
 using T3.Editor.Gui.UiHelpers;
-using T3.Editor.Show;
 using T3.Editor.UiModel;
 using T3.Editor.UiModel.Commands;
 using T3.Editor.UiModel.Commands.Graph;
@@ -37,10 +35,8 @@ internal sealed class SetupFlowOutliner
     public SetupFlowOutliner()
     {
         _requestAddPlugMenu = _ => _addPlugMenuRequested = true;
-        _requestAddOutputMenu = _ => _addOutputMenuRequested = true;
         _requestAddContentMenu = _ => _addContentMenuRequested = true;
         _drawDisplayTooltip = DrawDisplayTooltip;
-        _drawRemoteDisplayTooltip = DrawRemoteDisplayTooltip;
         _drawSendParentTooltip = DrawSendParentTooltip;
     }
 
@@ -193,8 +189,7 @@ internal sealed class SetupFlowOutliner
     private void DrawColumns(Setup setup, MachineConfig machineConfig, SetupEntitySelection selection)
     {
         var scale = T3Ui.UiScaleFactor;
-        ImGui.BeginChild("##outlinerBody", Vector2.Zero, ImGuiChildFlags.None,
-                         ImGuiWindowFlags.NoBackground | ImGuiWindowFlags.AlwaysVerticalScrollbar);
+        ImGui.BeginChild("##outlinerBody", Vector2.Zero, ImGuiChildFlags.None, ImGuiWindowFlags.NoBackground);
 
         // Right-drag pans the list, as it does in the parameter popup. The item menus already ignore a right
         // release that came from a drag, so the two gestures don't fight over the button.
@@ -232,15 +227,15 @@ internal sealed class SetupFlowOutliner
         maxY = MathF.Max(maxY, ImGui.GetCursorScreenPos().Y);
 
         BeginColumn(origin.X + 2 * columnWidth + gap * 0.5f, origin.Y, columnWidth - gap);
-        DrawColumnHeader("OUTPUTS", "##addOutput", selection, _requestAddOutputMenu,
-                         "Add an output", "A display, projector, laser or video stream that surfaces get mapped onto.",
+        DrawColumnHeader("OUTPUTS", "##addOutput", selection, SetupActions.AddOutput,
+                         "Add an output", "A display, projector or video stream that surfaces get mapped onto.",
                          SetupEntityKinds.Output);
         DrawOutputs(selection, setup, machineConfig);
         maxY = MathF.Max(maxY, ImGui.GetCursorScreenPos().Y);
 
         BeginColumn(origin.X + 3 * columnWidth + gap * 0.5f, origin.Y, columnWidth - gap);
         DrawColumnHeader("LOCAL BINDINGS", "##addPlug", selection, _requestAddPlugMenu,
-                         "Add a stream sender", "Lets this machine send an output to other applications, e.g. over Spout, NDI or OMT. Its displays are listed already.",
+                         "Add a stream sender", "Lets this machine send an output to other applications, e.g. over Spout or NDI. Its displays are listed already.",
                          SetupEntityKinds.Plug);
         DrawLocalBindings(selection, setup, machineConfig);
         maxY = MathF.Max(maxY, ImGui.GetCursorScreenPos().Y);
@@ -349,51 +344,9 @@ internal sealed class SetupFlowOutliner
                     _connections.Add(new Connection(SetupEntityKinds.Slice, patch.SliceId, SetupEntityKinds.Patch, patch.Id));
             }
 
-            // A laser output may bind several plugs - one edge per binding, so fan-out reads as
-            // connected everywhere; other kinds stay single-bound.
-            if (output.Kind == OutputDefinition.Kinds.Laser)
-            {
-                foreach (var laserBinding in machineConfig.FindLaserBindings(output.Id))
-                    _connections.Add(new Connection(SetupEntityKinds.Output, output.Id, SetupEntityKinds.Plug, laserBinding.PlugId));
-            }
-            else
-            {
-                var binding = machineConfig.FindBinding(output.Id);
-                if (binding != null)
-                    _connections.Add(new Connection(SetupEntityKinds.Output, output.Id, SetupEntityKinds.Plug, Plugs.BoundPlugId(binding)));
-            }
-        }
-
-        // Render nodes present their own bindings; their display rows sit in the same column, so the
-        // board can draw the master's routing edges too.
-        foreach (var client in BoygroupManager.Instance.Clients)
-        {
-            if (client.MachineConfig == null)
-                continue;
-
-            foreach (var binding in client.MachineConfig.Bindings)
-            {
-                if (binding.IsStream || binding.IsLaser || setup.FindOutput(binding.OutputId) == null)
-                    continue;
-
-                _connections.Add(new Connection(SetupEntityKinds.Output, binding.OutputId, SetupEntityKinds.Plug,
-                                                BoygroupManager.RemoteDisplayPlugId(client, binding.DisplayIndex)));
-            }
-        }
-
-        // Laser cameras are content routed by their OutputRef op input (not by slices): draw the
-        // link from the input value, so it shows for cameras the graph has never evaluated.
-        var cameras = LaserContent.Cameras;
-        for (var i = 0; i < cameras.Count; i++)
-        {
-            if (cameras[i] is not Instance camera)
-                continue;
-
-            var outputRef = LaserContent.OutputRefOf(camera);
-            if (outputRef == Guid.Empty || setup.FindOutput(outputRef)?.Kind != OutputDefinition.Kinds.Laser)
-                continue;
-
-            _connections.Add(new Connection(SetupEntityKinds.ContentSource, camera.SymbolChildId, SetupEntityKinds.Output, outputRef));
+            var binding = machineConfig.FindBinding(output.Id);
+            if (binding != null)
+                _connections.Add(new Connection(SetupEntityKinds.Output, output.Id, SetupEntityKinds.Plug, Plugs.BoundPlugId(binding)));
         }
     }
 
@@ -626,21 +579,13 @@ internal sealed class SetupFlowOutliner
                 _collapsedOutputs.Remove(output.Id);
 
             var isExpanded = !_collapsedOutputs.Contains(output.Id);
-            var isLaserOutput = output.Kind == OutputDefinition.Kinds.Laser;
-            var laserNeedsAttention = false;
-            var laserState = isLaserOutput
-                                 ? SetupLabels.LaserOutputState(output, machineConfig.FindBinding(output.Id) != null, out laserNeedsAttention)
-                                 : "";
             var args = new OutlinerItem.Args
                            {
                                Kind = SetupEntityKinds.Output,
                                Id = output.Id,
                                Name = SetupLabels.OutputLabel(output),
                                // Nothing presents it yet — said in words, where the plug connection would otherwise start.
-                               Status = isLaserOutput
-                                                ? laserState
-                                                : machineConfig.FindBinding(output.Id) == null ? "unbound" : null,
-                               StatusColor = isLaserOutput && laserNeedsAttention ? UiColors.StatusAttention : null,
+                               Status = machineConfig.FindBinding(output.Id) == null ? "unbound" : null,
                                IsExpanded = hasPatches ? isExpanded : null,
                                KeepsExpanderColumn = true,
                                // A paused output (Send off) reads the same as a non-rendering surface.
@@ -664,35 +609,16 @@ internal sealed class SetupFlowOutliner
             }
         }
 
-        if (_addOutputMenuRequested)
-        {
-            ImGui.OpenPopup(AddOutputMenuId);
-            _addOutputMenuRequested = false;
-        }
-
-        if (SetupPopup.Begin(AddOutputMenuId))
-        {
-            if (CustomComponents.DrawMenuItem(110, "Projector"))
-                SetupActions.AddOutput(selection);
-
-            if (CustomComponents.DrawMenuItem(111, "Laser"))
-                SetupActions.AddLaserOutput(selection);
-
-            CustomComponents.TooltipForLastItem("A laser scanner: bind it to an EtherDream, PONK or CITP plug; the routed [LaserCamera]'s own aim drives the projection.",
-                                                "A new [LaserCamera] attaches itself to a free laser output automatically; drop a camera onto this output (or set its OutputRef) to route a specific one.");
-
-            SetupPopup.End();
-        }
         if (drawnCount == 0)
             DrawColumnHint("The pixel canvases of your projectors and displays.");
     }
 
     /// <summary>
-    /// This machine's plugs — the attached displays, its stream senders and its laser devices — as an inventory:
-    /// every plug is listed, the bound ones read normal (their connection says which output), the free ones recede.
-    /// A display an output is bound to but that isn't attached right now is listed too, so its connection has
+    /// This machine's plugs — the attached displays and its stream senders — as an inventory: every plug is
+    /// listed, the bound ones read normal (their connection says which output), the free ones recede. A
+    /// display an output is bound to but that isn't attached right now is listed too, so its connection has
     /// somewhere to land. Plug items aren't selectable; they take an output by drop and offer their menu.
-    /// The column's "+" adds a stream sender of any kind whose package is loaded, or a laser device.
+    /// The column's "+" adds a stream sender of any kind whose package is loaded.
     /// </summary>
     private void DrawLocalBindings(SetupEntitySelection selection, Setup setup, MachineConfig machineConfig)
     {
@@ -717,7 +643,7 @@ internal sealed class SetupFlowOutliner
         for (var i = 0; i < machineConfig.Bindings.Count; i++)
         {
             var binding = machineConfig.Bindings[i];
-            if (binding.IsStream || binding.IsLaser || binding.DisplayIndex < screens.Count || setup.FindOutput(binding.OutputId) == null)
+            if (binding.IsStream || binding.DisplayIndex < screens.Count || setup.FindOutput(binding.OutputId) == null)
                 continue;
 
             var args = new OutlinerItem.Args
@@ -747,29 +673,6 @@ internal sealed class SetupFlowOutliner
             DrawItem(selection, setup, ref args);
         }
 
-        for (var i = 0; i < machineConfig.LaserPlugs.Count; i++)
-        {
-            var laser = machineConfig.LaserPlugs[i];
-            var args = new OutlinerItem.Args
-                           {
-                               Kind = SetupEntityKinds.Plug,
-                               Id = laser.Id,
-                               Name = laser.Name,
-                               Status = laser.Kind switch
-                                        {
-                                            LaserPlug.Kinds.Ponk => $"PONK · {laser.Address}:{(laser.Port > 0 ? laser.Port : 5583)}",
-                                            LaserPlug.Kinds.Citp => laser.Port > 0 ? $"CITP · {laser.Address}:{laser.Port}" : $"CITP · discovery",
-                                            LaserPlug.Kinds.ShowNet => $"showNET · {(laser.Address.Length > 0 ? laser.Address : "discovering...")}",
-                                            LaserPlug.Kinds.Helios => $"Helios · {(laser.Address.Length > 0 ? laser.Address : "no DAC selected")}",
-                                            LaserPlug.Kinds.Idn => $"IDN · {(laser.Address.Length > 0 ? $"{laser.Address}:{(laser.Port > 0 ? laser.Port : IdnProtocol.Port)}" : "discovering...")}",
-                                            LaserPlug.Kinds.LaserCube => $"LaserCube · {(laser.Address.Length > 0 ? laser.Address : "discovering...")}",
-                                            _ => $"EtherDream · {laser.Address}",
-                                        },
-                               LeadingIcon = Icon.ConnectedOutput,
-                               IsMuted = !IsPlugBound(setup, machineConfig, laser.Id),
-                           };
-            DrawItem(selection, setup, ref args);
-        }
         // Displays are always listed, so this column explains itself until the first output is bound rather than when empty.
         if (!HasBoundOutput(setup, machineConfig))
             DrawColumnHint("Drag an output onto a display or stream to show it there.");
@@ -785,7 +688,8 @@ internal sealed class SetupFlowOutliner
             CustomComponents.MenuGroupHeader("Add stream sender");
             var providers = OutputStreamRegistry.Providers;
             if (providers.Count == 0)
-                CustomComponents.DrawMenuItem(0, "No stream packages loaded (Spout, NDI, OMT)", isEnabled: false, reserveCheckmarkColumn: false, reserveIconColumn: false);
+                CustomComponents.DrawMenuItem(0, "No stream packages loaded (Spout, NDI)", isEnabled: false, reserveCheckmarkColumn: false, reserveIconColumn: false);
+
             for (var i = 0; i < providers.Count; i++)
             {
                 if (CustomComponents.DrawMenuItem(1 + i, providers[i].Kind, reserveCheckmarkColumn: false, reserveIconColumn: false))
@@ -795,77 +699,8 @@ internal sealed class SetupFlowOutliner
                 }
             }
 
-            CustomComponents.MenuGroupHeader("Add laser device");
-            // Flush left like the sender items above: this popup has no toggles and no icons.
-            if (CustomComponents.DrawMenuItem(101, "EtherDream DAC", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.EtherDream);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("An Ether Dream DAC on the LAN — the bound laser output's frame streams to it directly.",
-                                                "Select the plug to set its DAC address and device settings.");
-
-            if (CustomComponents.DrawMenuItem(102, "PONK endpoint", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Ponk);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("A PONK receiver (e.g. MadMapper) — the bound laser output's frame streams to it directly.",
-                                                "Defaults to the 239.255.10.24:5583 multicast group; select the plug for a unicast host and device settings.");
-
-            if (CustomComponents.DrawMenuItem(103, "CITP capture", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Citp);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("A CITP laser feed consumer (e.g. a media server's laser module) — the bound laser output's frame streams to it directly.",
-                                                "Leave the port 0 for PLoc multicast discovery, or set a host and port for a direct capture connection.");
-
-            if (CustomComponents.DrawMenuItem(104, "showNET laser", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.ShowNet);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("A showNET laser (LaserAnimation Sollinger PHOENIX and compatibles) — the bound laser output's frame streams to it directly.",
-                                                "The laser announces itself on the LAN; the address picker lists what the probe listener found.");
-
-            if (CustomComponents.DrawMenuItem(105, "Helios DAC (USB)", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Helios);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("A Helios Laser DAC connected over USB — the bound laser output's frame streams to it directly.",
-                                                "The DAC picker lists every connected Helios by its USB name; leave the device empty to stream to the first one found.");
-
-            if (CustomComponents.DrawMenuItem(106, "IDN laser", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.Idn);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("An IDN laser receiver (ILDA IDN over the LAN — an FB4, a Helios OpenIDN adapter or any other IDN device) — the bound laser output's frame streams to it directly.",
-                                                "IDN devices answer the broadcast scan; the address picker lists what the scan listener found.");
-
-            if (CustomComponents.DrawMenuItem(107, "LaserCube", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            {
-                var laser = Plugs.AddLaser(machineConfig, LaserPlug.Kinds.LaserCube);
-                OutlinerItem.BeginRename(selection, SetupEntityKinds.Plug, laser.Id, laser.Name);
-            }
-
-            CustomComponents.TooltipForLastItem("A Wicked Lasers LaserCube (LaserOS) on the LAN — the bound laser output's frame streams to it directly.",
-                                                "Cubes answer the broadcast scan; the address picker lists what the scan listener found.");
-
             SetupPopup.End();
         }
-
-        // After this machine's own plugs: the connected render nodes' displays, which take a drop
-        // the same way but bind inside the node.
-        DrawRemoteBindings(selection, setup);
     }
 
     private static string MissingPackageStatus(string kind)
@@ -888,85 +723,6 @@ internal sealed class SetupFlowOutliner
     private void DrawDisplayTooltip()
     {
         DisplayLayoutView.DrawTooltip(_tooltipDisplayIndex);
-    }
-
-    /// Displays of the connected render nodes, next to this machine's own. Dropping an output on one
-    /// binds it inside that client's machine config; the master never presents it itself, it only
-    /// asks the render node to.
-    /// </summary>
-    private void DrawRemoteBindings(SetupEntitySelection selection, Setup setup)
-    {
-        var manager = Show.BoygroupManager.Instance;
-        if (manager.State != Show.BoygroupManager.BoygroupState.Server || manager.Clients.Count == 0)
-            return;
-
-        foreach (var client in manager.Clients)
-        {
-            if (!client.Peer.IsAuthenticated || client.Screens.Count == 0)
-                continue;
-
-            FormInputs.AddVerticalSpace(10);
-            ImGui.TextDisabled($"{client.Name.ToUpperInvariant()} - RENDER NODE");
-
-            foreach (var screen in client.Screens)
-            {
-                var bound = client.MachineConfig == null
-                                ? null
-                                : Plugs.TryGetBoundOutput(setup, client.MachineConfig, Plugs.DisplayPlugId(screen.Index));
-                _tooltipRemoteClient = client;
-                _tooltipRemoteDisplayIndex = screen.Index;
-                var args = new OutlinerItem.Args
-                               {
-                                   Kind = SetupEntityKinds.Plug,
-                                   Id = Show.BoygroupManager.RemoteDisplayPlugId(client, screen.Index),
-                                   Name = $"{client.Name} / {screen.Name}",
-                                   // What presents on the node's display, said next to its resolution.
-                                   Status = bound == null
-                                                ? $"{screen.Width} x {screen.Height}"
-                                                : $"{SetupLabels.OutputLabel(bound)} - {screen.Width} x {screen.Height}",
-                                   LeadingIcon = Icon.ConnectedOutput,
-                                   IsMuted = bound == null,
-                                   DrawTooltip = _drawRemoteDisplayTooltip,
-                               };
-                DrawItem(selection, setup, ref args);
-            }
-
-            // What the node presents, in words: the master reads the slave's show next to its own
-            // without a second set of output rows (those carry the card/expander machinery and do
-            // not belong in a plug column).
-            if (client.MachineConfig == null || client.MachineConfig.Bindings.Count == 0)
-            {
-                ImGui.TextDisabled("	no output bound on this node yet");
-                continue;
-            }
-
-            var presented = new List<string>();
-            var seen = new HashSet<Guid>();
-            foreach (var binding in client.MachineConfig.Bindings)
-            {
-                var output = setup.FindOutput(binding.OutputId);
-                if (output == null || !seen.Add(output.Id))
-                    continue;
-
-                var plugLabel = binding.IsStream ? "stream" : $"Display {binding.DisplayIndex + 1}";
-                presented.Add($"{SetupLabels.OutputLabel(output)} on {plugLabel}");
-            }
-
-            if (presented.Count == 0)
-            {
-                ImGui.TextDisabled("	bindings name outputs this setup does not have");
-                continue;
-            }
-
-            ImGui.TextDisabled($"	Presents: {string.Join(", ", presented)}");
-        }
-    }
-
-    /// <summary>A render node's displays are displays too: the same arrangement hover, from what that node reported.</summary>
-    private void DrawRemoteDisplayTooltip()
-    {
-        if (_tooltipRemoteClient != null)
-            DisplayLayoutView.DrawRemoteTooltip(_tooltipRemoteClient, _tooltipRemoteDisplayIndex);
     }
 
     /// <summary>
@@ -1065,60 +821,29 @@ internal sealed class SetupFlowOutliner
         }
 
         if (drawnCount == 0)
-    {
-        DrawColumnHint("no SendToOutput or LaserCamera ops in this composition");
-    }
+            DrawColumnHint("What your graph renders for this setup.");
 
-    DrawLaserCameras(selection, setup);
-
-    if (_addContentMenuRequested)
-    {
-        ImGui.OpenPopup(AddContentMenuId);
-        _addContentMenuRequested = false;
-    }
-
-    if (SetupPopup.Begin(AddContentMenuId))
-    {
-        if (CustomComponents.DrawMenuItem(0, "SendToOutput Op", reserveCheckmarkColumn: false, reserveIconColumn: false))
-            ContentSourceSync.AddContentSend(selection);
-
-        CustomComponents.TooltipForLastItem("Adds a SendToOutput op to the open composition.",
-                                            "A selected texture op is wired straight into it.");
-
-        if (CustomComponents.DrawMenuItem(1, EditorUiContent.DefaultName, isEnabled: editorUiSource == null,
-                                          reserveCheckmarkColumn: false, reserveIconColumn: false))
-            EditorUiContent.AddSource(selection, setup);
-
-        CustomComponents.TooltipForLastItem("Mirrors the editor window as content, to map onto a display.",
-                                            "For tutorials and live sets: much cheaper than letting the OS duplicate a screen.");
-        SetupPopup.End();
-    }
-    }
-
-    /// <summary>
-    /// Laser cameras are laser content: listed under the texture sends, routed by dropping one onto
-    /// a laser output (that writes the camera's OutputRef). A camera nothing references reads muted,
-    /// like an unrouted send.
-    /// </summary>
-    private void DrawLaserCameras(SetupEntitySelection selection, Setup setup)
-    {
-        var cameras = LaserContent.Cameras;
-        for (var i = 0; i < cameras.Count; i++)
+        if (_addContentMenuRequested)
         {
-            if (cameras[i] is not Instance instance || !ContentSourceSync.IsInScope(instance, requireExposure: false))
-                continue;
+            ImGui.OpenPopup(AddContentMenuId);
+            _addContentMenuRequested = false;
+        }
 
-            var outputRef = LaserContent.OutputRefOf(instance);
-            var isFrozen = !cameras[i].GetUpdateEnabled(OutputContentResolver.Context);
-            var args = new OutlinerItem.Args
-                           {
-                               Kind = SetupEntityKinds.ContentSource,
-                               Id = instance.SymbolChildId,
-                               Name = ContentSourceSync.SendName(instance),
-                               Status = isFrozen ? "laser · frozen" : "laser",
-                               IsMuted = outputRef == Guid.Empty || setup.FindOutput(outputRef) == null,
-                           };
-            DrawItem(selection, setup, ref args);
+        if (SetupPopup.Begin(AddContentMenuId))
+        {
+            if (CustomComponents.DrawMenuItem(0, "SendToOutput Op", reserveCheckmarkColumn: false, reserveIconColumn: false))
+                ContentSourceSync.AddContentSend(selection);
+
+            CustomComponents.TooltipForLastItem("Adds a SendToOutput op to the open composition.",
+                                                "A selected texture op is wired straight into it.");
+
+            if (CustomComponents.DrawMenuItem(1, EditorUiContent.DefaultName, isEnabled: editorUiSource == null,
+                                              reserveCheckmarkColumn: false, reserveIconColumn: false))
+                EditorUiContent.AddSource(selection, setup);
+
+            CustomComponents.TooltipForLastItem("Mirrors the editor window as content, to map onto a display.",
+                                                "For tutorials and live sets: much cheaper than letting the OS duplicate a screen.");
+            SetupPopup.End();
         }
     }
 
@@ -1444,7 +1169,6 @@ internal sealed class SetupFlowOutliner
     private static readonly List<(int Width, int Height, string Label)> _resolutionLabels = [];
 
     private const string AddPlugMenuId = "##addPlugMenu";
-    private const string AddOutputMenuId = "##addOutputMenu";
     private const string AddContentMenuId = "##addContentMenu";
     private Action? _onLeave;
     private Vector2? _visibleBoardCentre;
@@ -1452,7 +1176,6 @@ internal sealed class SetupFlowOutliner
     private const string HelpDocId = "OutputSetup";
     private const string HelpWikiUrl = "https://github.com/tixl3d/tixl/wiki/help.OutputSetup";
     private bool _addPlugMenuRequested;
-    private bool _addOutputMenuRequested;
     private bool _addContentMenuRequested;
     private readonly Action<SetupEntitySelection> _requestAddContentMenu;
 
@@ -1460,15 +1183,11 @@ internal sealed class SetupFlowOutliner
     // would allocate a closure for every plug row every frame.
     private int _tooltipDisplayIndex;
     private readonly Action _drawDisplayTooltip;
-    private Show.BoygroupManager.ClientInfo? _tooltipRemoteClient;
-    private int _tooltipRemoteDisplayIndex;
-    private readonly Action _drawRemoteDisplayTooltip;
 
     // The parent op of the content row being drawn, read by its tooltip — a field for the same reason as above.
     private Instance? _tooltipSendParent;
     private readonly Action _drawSendParentTooltip;
     private readonly Action<SetupEntitySelection> _requestAddPlugMenu;
-    private readonly Action<SetupEntitySelection> _requestAddOutputMenu;
 
     // The column the items currently draw into (screen x + width); 0 width = whole window.
     private float _columnMinX;

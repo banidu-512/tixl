@@ -41,12 +41,7 @@ internal sealed class LoadImageFromUrl : Instance<LoadImageFromUrl>
             {
                 try
                 {
-                    httpClient = new HttpClient(new HttpClientHandler() { UseDefaultCredentials = true })
-                                     {
-                                         // The default is 100 s; a dead URL should not hold a
-                                         // download slot anywhere near that long.
-                                         Timeout = TimeSpan.FromSeconds(20),
-                                     };
+                    httpClient = new HttpClient(new HttpClientHandler() { UseDefaultCredentials = true });
                     _httpClient = httpClient;
                 }
                 catch (Exception e)

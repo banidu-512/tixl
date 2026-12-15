@@ -17,7 +17,6 @@ See also: [DrawScreenQuad], [QuadMesh], [DrawMesh], [SetMaterial], [RenderTarget
 | **Rotate** (Single) | Positive values turn the plane counterclockwise, negative values turn it clockwise. |
 | **Stretch** (Vector2) | Non-uniform scaling of the plane.<br/>X = Width<br/>Y = Height |
 | **Scale** (Single) | Uniformly scales the plane. |
-| **Pivot** (Vector2) | Center for Scale and Rotate, relative to Position.<br/>The transform gizmo is drawn at this point, so a detail can be zoomed into without moving the layer. |
 | **ScaleMode** (Int32) | Selects the mode in which the plane should dynamically adapt to the aspect ratio of the viewport. |
 | **Color** (Vector4) | Selects a color which will be multiplied with the incoming image. |
 | **BlendMode** (Int32) | — |
