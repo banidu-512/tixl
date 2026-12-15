@@ -24,6 +24,9 @@ namespace T3.Editor.ControlSurfaces;
 /// </summary>
 public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTransport
 {
+    /// <summary>Pre-answer ICE candidates kept for the flush after the answer arrives.</summary>
+    private const int MaxPendingCandidates = 32;
+
     public event Action<string>? JsonLineReceived;
 
     private readonly object _lock = new();
@@ -34,6 +37,13 @@ public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTrans
     private string? _pendingOffer;
     private bool _remoteDescriptionSet;
     private bool _disposed;
+
+    /// <summary>
+    /// Set from the native state-change callback when the peer died; the actual teardown is
+    /// deferred off the callback thread, because disposing a peer from inside its own callback has
+    /// crashed the editor before (the collab transport flags and defers for the same reason).
+    /// </summary>
+    private bool _teardownPending;
 
     public string? HandleSignal(string payloadJson)
     {
@@ -51,6 +61,14 @@ public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTrans
         {
             if (_disposed)
                 return null;
+
+            if (_teardownPending)
+            {
+                // The browser's self-heal keeps polling even after the peer died, so this runs
+                // promptly — never from inside the native callback that requested it.
+                _teardownPending = false;
+                TeardownConnection();
+            }
 
             try
             {
@@ -196,9 +214,16 @@ public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTrans
         };
 
         if (!_remoteDescriptionSet)
-            _pendingRemoteCandidates.Add(candidate);
+        {
+            // Bound the pre-answer buffer: a client that sends ICE without ever answering could
+            // otherwise append forever.
+            if (_pendingRemoteCandidates.Count < MaxPendingCandidates)
+                _pendingRemoteCandidates.Add(candidate);
+        }
         else
+        {
             _connection?.AddRemoteCandidate(candidate);
+        }
 
         Log.Debug($"Control-surface WebRTC: remote candidate received ({candidate.Content}).");
         return "{}";
@@ -278,7 +303,9 @@ public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTrans
         {
             lock (_lock)
             {
-                TeardownConnection();
+                // Flag only: disposing the peer from inside its own native callback risks a
+                // deadlock or native use-after-free; the next signaling poll performs the teardown.
+                _teardownPending = true;
             }
         }
     }
