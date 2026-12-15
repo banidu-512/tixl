@@ -216,7 +216,7 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
             yield break;
         }
 
-        if (control.Type == ControlSurfaceControlType.XYPad)
+        if (control.Type is ControlSurfaceControlType.XYPad or ControlSurfaceControlType.PolarPad)
         {
             if (control.XBinding != null)
                 yield return (control.XBinding, ControlSurfaceAxis.X, -1);
