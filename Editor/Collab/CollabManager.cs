@@ -744,32 +744,66 @@ internal sealed class CollabManager
         State = SessionState.Connecting;
         StatusText = $"Connecting to {hostAddress}:{tcpPort}...";
 
-        try
-        {
-            if (!IPAddress.TryParse(hostAddress, out var address))
-                address = ResolveHostName(hostAddress);
+        // The dial (DNS resolve + TCP connect, up to ConnectTimeoutMs on a dead host) runs on a
+        // pool thread like the relay connects; the update thread adopts the finished link.
+        var generation = _sessionGeneration;
+        _password = password ?? "";
+        _sessionLog.Clear();
+        _currentTarget = new SessionTarget(Hosting: false, Relay: false, hostAddress, tcpPort, "", password ?? "");
+        var hello = BuildHello();
+        _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        IPAddress? address = IPAddress.TryParse(hostAddress, out var parsed) ? parsed : ResolveHostName(hostAddress);
+                        if (address == null)
+                            throw new ArgumentException($"'{hostAddress}' is not a valid address");
 
-            if (address == null)
-                throw new ArgumentException($"'{hostAddress}' is not a valid address");
+                        var transport = new CollabClientTransport(new IPEndPoint(address, tcpPort));
+                        // Subscribe before Connect starts the read loop: a link dying during the
+                        // dial must report like one dying later (the relay transports document the
+                        // same ordering rule).
+                        transport.PeerDisconnected += OnPeerDisconnectedTransport;
+                        try
+                        {
+                            transport.Connect();
+                            transport.SendJson(transport.HostPeer, hello);
+                        }
+                        catch
+                        {
+                            transport.Dispose();
+                            throw;
+                        }
 
-            _password = password ?? "";
-            _sessionLog.Clear();
-            _currentTarget = new SessionTarget(Hosting: false, Relay: false, hostAddress, tcpPort, "", password ?? "");
-            var transport = new CollabClientTransport(new IPEndPoint(address, tcpPort));
-            _transport = transport;
-            _transport.PeerDisconnected += OnPeerDisconnectedTransport;
-            transport.Connect();
-            transport.SendJson(transport.HostPeer, BuildHello());
-            State = SessionState.Connecting;
-        }
-        catch (Exception e)
+                        _uiThreadActions.Enqueue(() => AdoptDirectHostTransport(transport, generation));
+                    }
+                    catch (Exception e)
+                    {
+                        _uiThreadActions.Enqueue(() =>
+                                                 {
+                                                     if (generation != _sessionGeneration)
+                                                         return;
+
+                                                     ErrorText = $"Connection failed: {e.Message}";
+                                                     StatusText = "Connection failed";
+                                                     State = SessionState.Off;
+                                                 });
+                    }
+                });
+    }
+
+    /// <summary>UI thread: adopts a dialed direct-host link. The connect runs on a pool thread, so
+    /// the user may have left (or started another session) while it was in flight; a stale
+    /// completion disposes the transport instead of resurrecting the session.</summary>
+    private void AdoptDirectHostTransport(CollabClientTransport transport, int generation)
+    {
+        if (generation != _sessionGeneration)
         {
-            ErrorText = $"Connection failed: {e.Message}";
-            StatusText = "Connection failed";
-            _transport?.Dispose();
-            _transport = null;
-            State = SessionState.Off;
+            transport.Dispose();
+            return;
         }
+
+        _transport = transport;
     }
 
     private static IPAddress? ResolveHostName(string host)
