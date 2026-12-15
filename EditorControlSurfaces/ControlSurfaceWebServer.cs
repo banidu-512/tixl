@@ -2148,6 +2148,9 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                   const a = steps[i];
                   const b = steps[i + 1];
                   if (p <= b.p) {
+                    // Hold renders solid left-band colors, exactly like Gradient.Sample; the
+                    // other interpolations approximate with a linear ramp in the strip preview.
+                    if (grad.interpolation === "Hold") return a.c;
                     const k = b.p === a.p ? 0 : (p - a.p) / (b.p - a.p);
                     return a.c.map((v, ci) => v + (b.c[ci] - v) * k);
                   }
@@ -2284,6 +2287,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 dragPointer = event.pointerId;
                 dragMoved = false;
                 dragTrashing = false;
+                dragStartX = event.clientX;
                 dragStartY = event.clientY;
                 try { handle.setPointerCapture(event.pointerId); } catch { /* synthetic pointers cannot capture */ }
                 handle.classList.add("dragging");
@@ -2367,7 +2371,10 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               const distributeSteps = () => {
                 if (readOnly || gradient.steps.length < 2) return;
                 const steps = sortedSteps();
-                steps.forEach((step, index) => { step.p = index / (steps.length - 1); });
+                // Hold renders n equal bands (the last step owns [n-1)/n, 1]), so its spread
+                // divides by the count, not the count-minus-one - matching the graph editor.
+                const hold = gradient.interpolation === "Hold";
+                steps.forEach((step, index) => { step.p = hold ? index / steps.length : index / (steps.length - 1); });
                 paint();
                 send();
               };
@@ -2416,7 +2423,10 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               paint();
               register(() => {
                 if (dragPointer !== null) return;
-                const pushedRaw = pendingGradients.get(control.Id) ?? (typeof state[key] === "string" ? state[key] : null);
+                // Live state is the truth; the late-layout annotation is only a fallback for the
+                // window before the editor's first push. Preferring the annotation would pin the
+                // widget to the 600ms snapshot for the page's lifetime.
+                const pushedRaw = (typeof state[key] === "string" ? state[key] : null) ?? pendingGradients.get(control.Id);
                 if (!pushedRaw) return;
                 const serialized = pushedRaw.trim();
                 if (serialized === lastPushed) return;

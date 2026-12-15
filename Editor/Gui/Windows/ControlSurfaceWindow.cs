@@ -4980,6 +4980,11 @@ internal sealed partial class ControlSurfaceWindow : Window
             }
 
             _server = server;
+            // The feedback-mirror dedup cache belongs to the previous server instance: keeping it
+            // would suppress the SetGradient seeding of the fresh server (its _gradientValues
+            // starts empty), so browser pages loaded after a restart would render default ramps
+            // until the gradient next changes.
+            _lastFeedbackGradients.Clear();
             _isStopping = false;
             _serverTransition = server.StartAsync();
             _status = _allowLanClients
