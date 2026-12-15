@@ -578,8 +578,10 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 try
                 {
                     AnnotateControlPayload(control);
+                    // JToken.FromObject wraps Guid properties as JValues holding the Guid struct:
+                    // serializing renders it fine, but Value<string>() would throw IConvertible.
                     if (control.Value<string>("Type") == nameof(ControlSurfaceControlType.Gradient)
-                        && Guid.TryParse(control.Value<string>("Id"), out var gradientControlId)
+                        && Guid.TryParse(control["Id"]?.ToString(), out var gradientControlId)
                         && _gradientValues.TryGetValue(gradientControlId, out var gradientJson))
                     {
                         control["Gradient"] = gradientJson;
@@ -588,7 +590,9 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 catch (Exception exception)
                 {
                     // One broken widget must not blank the whole layout payload for every client.
-                    T3.Core.Logging.Log.Warning($"Failed to annotate control payload: {exception.Message}");
+                    var controlLabel = control.Value<string>("Label") ?? "?";
+                    T3.Core.Logging.Log.Warning(
+                        $"Failed to annotate control payload for \"{controlLabel}\" at {control.Path}: {exception.Message}");
                 }
             }
         }
@@ -865,9 +869,20 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
     /// </summary>
     public void SetGradient(Guid controlId, string gradientJson)
     {
-        if (string.IsNullOrEmpty(gradientJson)
-            || !_controls.TryGetValue(controlId, out var control)
-            || control.Type != ControlSurfaceControlType.Gradient)
+        if (string.IsNullOrEmpty(gradientJson))
+            return;
+
+        if (!_controls.TryGetValue(controlId, out var control))
+        {
+            // The widget may have been added after the last registry rebuild; refresh once.
+            RefreshControls();
+            if (!_controls.TryGetValue(controlId, out control)
+                || control.Type != ControlSurfaceControlType.Gradient)
+            {
+                return;
+            }
+        }
+        else if (control.Type != ControlSurfaceControlType.Gradient)
         {
             return;
         }
@@ -3764,21 +3779,37 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               syncTabs();
             }
 
+            let rtcRetrying = false;
+            let lastRtcRetry = 0;
+
+            // The realtime channel only negotiates once per page load; when the editor restarts
+            // (or the channel drops before it opened), retry quietly instead of staying on polls.
+            function maybeRetryRealtime() {
+              if (rtcChannel || rtcRetrying || document.hidden) return;
+              const now = Date.now();
+              if (now - lastRtcRetry < 10000) return;
+              lastRtcRetry = now;
+              rtcRetrying = true;
+              setupRealtime().finally(() => { rtcRetrying = false; });
+            }
+
             async function refreshState() {
               try {
                 const response = await api("/api/state");
                 state = await response.json();
                 setStatus("ok", rtcChannel ? "Live (RTC)" : "Live");
                 render();
+                maybeRetryRealtime();
               } catch (error) {
                 setStatus("bad", "Offline");
                 showToast(error.message);
-                } finally {
-                    // The RTC channel pushes every change; the poll only stays as a slow fallback
-                    // and keep-alive, so a LAN dashboard does not hammer the editor with requests.
-                    setTimeout(refreshState, document.hidden ? 2000 : rtcChannel ? 2000 : 200);
-                }
+              } finally {
+                // The RTC channel pushes every change; the poll only stays as a slow fallback
+                // and keep-alive, so a LAN dashboard does not hammer the editor with requests.
+                setTimeout(refreshState, document.hidden ? 2000 : rtcChannel ? 2000 : 200);
               }
+              }
+
 
 
             let rtcChannel = null;

@@ -463,6 +463,34 @@ public sealed class ControlSurfaceWebServerTests
         Assert.Contains("\"IsReadOnly\":true", layoutJson);
     }
 
+    [Fact]
+    public async Task Server_AnnotatesGradientWidgetsWithoutWarnings()
+    {
+        var layout = CreateLayout();
+        var control = layout.Pages[0].Controls[0];
+        control.Type = ControlSurfaceControlType.Gradient;
+        control.Binding = new ControlSurfaceBinding
+                              {
+                                  CompositionChildId = Guid.NewGuid(),
+                                  InputId = Guid.NewGuid(),
+                                  Mode = ControlSurfaceBindingMode.Continuous,
+                              };
+
+        await using var server = StartServer(layout, out var client);
+
+        // Two fetches mirror a browser load (initial + late gradient refresh): both must
+        // annotate cleanly even while the editor has not pushed a gradient yet.
+        var layoutJson = await client.GetStringAsync("/api/layout");
+        Assert.Contains("\"WidgetName\":\"Gradient\"", layoutJson);
+
+        server.SetGradient(control.Id, ControlSurfaceGradients.ToJson(ControlSurfaceGradients.CreateDefault()));
+        var stateJson = await client.GetStringAsync("/api/state");
+        Assert.Contains($"\"gradient:{control.Id}\"", stateJson);
+        layoutJson = await client.GetStringAsync("/api/layout");
+        // The annotation embeds the gradient JSON as a string; the browser parses it client-side.
+        Assert.Contains("\\\"interpolation\\\":\\\"Linear\\\"", layoutJson);
+    }
+
     private sealed class FakeDashboardRtcTransport : IDashboardRealtimeTransport
     {
         public event Action<string>? JsonLineReceived;
