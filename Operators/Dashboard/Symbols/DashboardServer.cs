@@ -216,7 +216,7 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
             yield break;
         }
 
-        if (control.Type == ControlSurfaceControlType.XYPad)
+        if (control.Type is ControlSurfaceControlType.XYPad or ControlSurfaceControlType.PolarPad)
         {
             if (control.XBinding != null)
                 yield return (control.XBinding, ControlSurfaceAxis.X, -1);
@@ -277,6 +277,18 @@ internal sealed class DashboardServer : Instance<DashboardServer>, IStatusProvid
 
         input.IsDefault = false;
         input.Value.Assign(new InputValue<float>(clamped));
+
+        // Mirror the applied composition value back into widget space like the window host's
+        // echo: without it, a curved binding's stored widget position never converges and
+        // repeated browser edits ratchet toward the minimum.
+        if (_server is { IsRunning: true })
+        {
+            if (change.Channel >= 0)
+                _server.SetValue(change.ControlId, change.Channel, clamped);
+            else
+                _server.SetValue(change.ControlId, change.Axis, clamped);
+        }
+
         InvalidateInstances(symbol, symbolChild, input.InputDefinition.Id);
     }
 

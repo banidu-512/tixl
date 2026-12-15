@@ -264,7 +264,11 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             return false;
 
         var key = StateKey(controlId, axis);
-        var stateValue = binding.Invert ? ControlSurfaceValueMapper.Invert(binding, value) : value;
+        // Widget-space mirror for the browser: undo the invert mirror AND the response curve,
+        // matching the editor's ToWidgetValue (Invert -> Unmap). Without the curve, the browser
+        // thumb disagrees with the editor for any non-Linear binding and edits ratchet toward
+        // the minimum.
+        var stateValue = ControlSurfaceValueMapper.Unmap(binding.Invert ? ControlSurfaceValueMapper.Invert(binding, value) : value, binding);
         var changed = !_values.TryGetValue(key, out var previous) || MathF.Abs(previous - stateValue) > 0.0001f;
         _values[key] = stateValue;
         SendOscFeedback(key, binding, stateValue);
@@ -287,7 +291,8 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
         var binding = control.Channels[channel].Binding;
         var key = ChannelKey(controlId, channel);
-        var stateValue = binding.Invert ? ControlSurfaceValueMapper.Invert(binding, value) : value;
+        // Widget-space mirror: Invert -> Unmap, matching ToWidgetValue (see the axis overload).
+        var stateValue = ControlSurfaceValueMapper.Unmap(binding.Invert ? ControlSurfaceValueMapper.Invert(binding, value) : value, binding);
         var changed = !_values.TryGetValue(key, out var previous) || MathF.Abs(previous - stateValue) > 0.0001f;
         _values[key] = stateValue;
         SendOscFeedback(key, binding, stateValue);
@@ -1652,7 +1657,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               const page = layout.Pages[activePage] || layout.Pages[0];
               const control = page && page.Controls.find(c => c.Id === card.dataset.controlId);
               const binding = control && control.Binding;
-              if (!control || !binding || binding.ReadOnly) return;
+              if (!control || !binding || binding.Mode === "ReadOnly" || control.IsReadOnly) return;
               const current = state[control.Id] !== undefined ? state[control.Id] : binding.Minimum;
               const typed = Number(prompt(`${control.Label} (${binding.Minimum} - ${binding.Maximum})`, current));
               if (!Number.isFinite(typed)) return;
