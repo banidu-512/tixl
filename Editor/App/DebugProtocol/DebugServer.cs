@@ -526,6 +526,15 @@ internal static partial class DebugServer
                 HandleGetDashboardInfo(context);
                 break;
 
+            case "startDashboard":
+                HandleStartDashboard(request, context);
+                break;
+
+            case "stopDashboard":
+                WindowManager.ControlSurfaceWindow.StopDashboard();
+                context.SendOk(new JObject());
+                break;
+
             case "toggleNativeDashboardWindow":
                 HandleToggleNativeDashboardWindow(context);
                 break;
@@ -3076,7 +3085,39 @@ internal static partial class DebugServer
             ["port"] = dashboard.DashboardPort,
             ["allowLan"] = dashboard.DashboardAllowLanClients,
             ["token"] = dashboard.DashboardAccessToken ?? "",
+            ["layoutId"] = dashboard.DashboardLayoutId?.ToString() ?? "",
+            ["layoutName"] = dashboard.DashboardLayoutName,
+            ["layouts"] = new JArray(dashboard.DashboardLayouts
+                                      .Select(layout => new JObject
+                                                           {
+                                                               ["id"] = layout.Id.ToString(),
+                                                               ["name"] = layout.Name,
+                                                               ["pages"] = layout.Pages.Count,
+                                                           })),
         });
+    }
+
+    /// <summary>
+    /// Serves the layout the Control Surfaces window shows; an optional layoutId first switches to
+    /// that surface of the focused composition (the running server keeps its layout reference).
+    /// </summary>
+    private static void HandleStartDashboard(JObject request, RequestContext context)
+    {
+        var dashboard = WindowManager.ControlSurfaceWindow;
+        if (request["layoutId"] is { } token)
+        {
+            if (!Guid.TryParse(token.Value<string>(), out var layoutId) || !dashboard.SelectDashboardLayout(layoutId))
+            {
+                context.SendError("INVALID_PARAM", "layoutId must be a surface of the focused composition");
+                return;
+            }
+
+            if (dashboard.DashboardIsRunning)
+                dashboard.StopDashboard();
+        }
+
+        dashboard.StartDashboard();
+        context.SendOk(new JObject());
     }
 
     /// <summary>
@@ -3316,6 +3357,7 @@ internal static partial class DebugServer
     {
         var name = request["name"]?.Value<string>();
         var symbolIdText = request["symbolId"]?.Value<string>();
+        var folderToken = request["folder"]?.Value<string>();
 
         EditorSymbolPackage? package = null;
         Guid homeSymbolId = default;
@@ -3345,6 +3387,32 @@ internal static partial class DebugServer
             }
 
             useExplicitHome = true;
+        }
+        else if (folderToken != null)
+        {
+            // Same-named project copies can coexist (e.g. a stale Documents\TiXL4.4-alpha tree
+            // beside the migrated TiXL4.5-alpha one); the folder picks the intended package.
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string Normalize(string path) => path.Replace('\\', '/').TrimEnd('/');
+            var wanted = Normalize(folderToken);
+            foreach (var p in SymbolPackage.AllPackages)
+            {
+                if (p is not EditorSymbolPackage editorPackage)
+                    continue;
+
+                var candidate = Normalize(editorPackage.Folder);
+                if (candidate.Equals(wanted, comparison) || candidate.EndsWith("/" + wanted, comparison))
+                {
+                    package = editorPackage;
+                    break;
+                }
+            }
+
+            if (package == null)
+            {
+                context.SendError("NOT_FOUND", $"No loaded project package matches folder '{folderToken}'");
+                return;
+            }
         }
         else if (name != null)
         {

@@ -40,6 +40,10 @@ internal sealed partial class ControlSurfaceWindow
     /// dragging stop A past stop B never swaps handles mid-drag. -1 = no drag.</summary>
     private int _activeGradientStop = -1;
 
+    /// <summary>Undo command accumulating the gradient gesture currently being dragged on a
+    /// gradient widget (mirrors the gradient operator UIs). Null while no drag is active.</summary>
+    private ChangeInputValueCommand? _gradientCommandInFlight;
+
     private readonly Dictionary<Guid, string> _filePickerDrafts = [];
 
     /// <summary>Double-tap value editor: which card's typed-value popup is open and the value being typed.</summary>
@@ -2084,10 +2088,18 @@ internal sealed partial class ControlSurfaceWindow
         return t < 0.5f ? Lerp(dark, accent, t * 2f) : Lerp(accent, light, (t - 0.5f) * 2f);
     }
 
-    private void DrawOperateGradient(Instance composition, ControlSurfaceControl control, Vector2 contentMin, Vector2 contentMax)
+       private void DrawOperateGradient(Instance composition, ControlSurfaceControl control, Vector2 contentMin, Vector2 contentMax)
     {
+        // Two channels without a binding is the legacy two-thumb widget; anything else edits the
+        // bound gradient parameter with the same editor the parameter inspector uses.
+        if (control.Channels.Count < 2 || control.Binding != null)
+        {
+            DrawOperateGradientEditor(composition, control, contentMin, contentMax);
+            return;
+        }
+
         var channels = control.Channels;
-        if (channels.Count < 2 || channels[0].Binding is null || channels[1].Binding is null)
+        if (channels[0].Binding is null || channels[1].Binding is null)
         {
             DrawMissingBinding(control, contentMin);
             return;
@@ -2142,6 +2154,81 @@ internal sealed partial class ControlSurfaceWindow
                 EndOperateEdit(control, ControlSurfaceAxis.Value, _activeGradientStop);
 
             _activeGradientStop = -1;
+        }
+    }
+
+    /// <summary>
+    /// Draws the bound gradient with the same editor the parameter inspector uses (drag stops,
+    /// click to add, context menu with presets and reverse). Edits record one undo command per
+    /// gesture, mirroring the gradient operator UIs, and the value mirror keeps browsers in sync.
+    /// </summary>
+    private void DrawOperateGradientEditor(Instance composition, ControlSurfaceControl control, Vector2 contentMin, Vector2 contentMax)
+    {
+        var binding = control.Binding;
+        if (binding is null)
+        {
+            DrawMissingBinding(control, contentMin);
+            return;
+        }
+
+        if (!composition.Symbol.Children.TryGetValue(binding.CompositionChildId, out var symbolChild)
+            || !symbolChild.Inputs.TryGetValue(binding.InputId, out var input)
+            || !composition.Children.TryGetChildInstance(binding.CompositionChildId, out var instance, allowCreate: false)
+            || input.Value is not InputValue<T3.Core.DataTypes.Gradient> gradientValue
+            || gradientValue.Value == null)
+        {
+            ImGui.SetCursorScreenPos(contentMin);
+            ImGui.TextDisabled("Bind to a gradient parameter in Edit mode");
+            return;
+        }
+
+        var scale = T3Ui.UiScaleFactor;
+        var gradient = gradientValue.Value;
+        var overhang = GradientEditor.StepHandleSize.X * 0.5f;
+        var height = contentMax.Y - contentMin.Y;
+        var barHeight = Math.Clamp(height - 8 * scale, 12 * scale, 26 * scale);
+        var top = contentMin.Y + MathF.Max(4 * scale, (height - barHeight) * 0.5f);
+        var area = new ImRect(new Vector2(contentMin.X + overhang, top),
+                              new Vector2(contentMax.X - overhang, top + barHeight));
+
+        var cloneIfModified = input.IsDefault;
+        ImGui.PushID($"csGrad{control.Id:N}");
+        var editState = GradientEditor.Draw(ref gradient, ImGui.GetWindowDrawList(), area, cloneIfModified);
+        ImGui.PopID();
+
+        if (cloneIfModified && editState.HasFlag(InputEditStateFlags.Modified))
+            input.IsDefault = false;
+
+        if (editState.HasFlag(InputEditStateFlags.Started))
+        {
+            _gradientCommandInFlight = new ChangeInputValueCommand(composition.Symbol,
+                                                                   binding.CompositionChildId,
+                                                                   input,
+                                                                   input.Value,
+                                                                   instance);
+        }
+
+        if (editState.HasFlag(InputEditStateFlags.Modified))
+        {
+            if (cloneIfModified)
+                input.Value.Assign(new InputValue<T3.Core.DataTypes.Gradient>(gradient));
+
+            composition.Symbol.InvalidateInputInAllChildInstances(input.InputDefinition.Id, binding.CompositionChildId);
+
+            _gradientCommandInFlight ??= new ChangeInputValueCommand(composition.Symbol,
+                                                                     binding.CompositionChildId,
+                                                                     input,
+                                                                     input.Value,
+                                                                     instance);
+            _gradientCommandInFlight.AssignNewValue(input.Value);
+        }
+
+        if (editState.HasFlag(InputEditStateFlags.Finished))
+        {
+            if (_gradientCommandInFlight != null)
+                UndoRedoStack.Add(_gradientCommandInFlight);
+
+            _gradientCommandInFlight = null;
         }
     }
 

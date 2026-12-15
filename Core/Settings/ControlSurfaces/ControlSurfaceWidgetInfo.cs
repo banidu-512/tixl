@@ -31,6 +31,12 @@ public enum ControlSurfaceComponentShape
 
     /// <summary>A user-managed list of channels (pad grids, multi-sliders).</summary>
     ChannelList,
+
+    /// <summary>
+    /// One editable color gradient bound to a gradient parameter. Stops, colors and interpolation
+    /// live in the bound input; the widget edits them in place (no per-channel bindings).
+    /// </summary>
+    Gradient,
 }
 
 /// <summary>
@@ -243,9 +249,9 @@ public sealed record ControlSurfaceWidgetInfo(ControlSurfaceControlType Type,
 
             new(ControlSurfaceControlType.Gradient,
                 "Gradient",
-                "A gradient bar with two draggable stops driving two bound parameters.",
-                ControlSurfaceComponentShape.FixedSlots,
-                2, 2, 2, ["Stop A", "Stop B"],
+                "Editable color gradient bound to a gradient parameter: drag stops, click the bar to add one, pick colors - like the gradient editor in the graph.",
+                ControlSurfaceComponentShape.Gradient,
+                0, 0, 0, null,
                 4, 2,
                 false, false,
                 [ControlSurfaceBindingMode.Continuous, ControlSurfaceBindingMode.ReadOnly]),

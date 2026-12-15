@@ -128,6 +128,11 @@ public sealed class ControlSurfaceWidgetCatalogTests
                 control.YBinding = MakeBinding(mode);
                 break;
 
+            case ControlSurfaceComponentShape.Gradient:
+                // Gradient widgets bind one gradient parameter (no channels).
+                control.Binding = MakeBinding(mode);
+                break;
+
             case ControlSurfaceComponentShape.FixedSlots:
                 for (var index = 0; index < info.MaxComponents; index++)
                 {

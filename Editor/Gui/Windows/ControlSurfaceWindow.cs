@@ -3441,6 +3441,12 @@ internal sealed partial class ControlSurfaceWindow : Window
             return;
         }
 
+        if (shape == ControlSurfaceComponentShape.Gradient)
+        {
+            DrawGradientBindingPicker(composition, control, selectedNode);
+            return;
+        }
+
         if (shape == ControlSurfaceComponentShape.ChannelList)
         {
             // Channel-list widgets (Pads, MultiSlider, StepSequencer, ...) bind per channel;
@@ -3746,6 +3752,50 @@ internal sealed partial class ControlSurfaceWindow : Window
 
         if (selectedNode == null || inputs.Count == 0)
             ImGui.TextDisabled("Select a graph node with scalar float inputs to bind this widget.");
+    }
+
+    /// <summary>
+    /// Binding picker for Gradient widgets: lists the selected node's gradient-typed inputs, the
+    /// parameters the browser gradient editor writes into.
+    /// </summary>
+    private void DrawGradientBindingPicker(Instance composition, ControlSurfaceControl control, Instance? selectedNode)
+    {
+        var current = control.Binding == null
+                          ? "Choose selected node input…"
+                          : GetBindingName(composition, control.Binding);
+        if (BeginFormCombo("Input binding", current))
+        {
+            if (selectedNode == null)
+            {
+                ImGui.TextDisabled("Select a graph node with gradient parameters to bind this widget.");
+                ImGui.EndCombo();
+                return;
+            }
+
+            var gradientInputs = selectedNode.SymbolChild.Inputs.Values
+                                               .Where(input => input.Value is InputValue<T3.Core.DataTypes.Gradient>)
+                                               .OrderBy(input => input.Name, StringComparer.Ordinal);
+
+            foreach (var input in gradientInputs)
+            {
+                var isBound = control.Binding is { } bound
+                              && bound.CompositionChildId == selectedNode.SymbolChildId
+                              && bound.InputId == input.Id;
+                if (!ImGui.Selectable($"{selectedNode.SymbolChild.ReadableName} / {input.Name}##grad{input.Id:N}", isBound))
+                    continue;
+
+                control.Binding ??= new ControlSurfaceBinding();
+                control.Binding.CompositionChildId = selectedNode.SymbolChildId;
+                control.Binding.InputId = input.Id;
+                control.Binding.Mode = ControlSurfaceBindingMode.Continuous;
+                MarkCompositionModified(composition);
+            }
+
+            ImGui.EndCombo();
+        }
+
+        if (selectedNode == null)
+            ImGui.TextDisabled("Select a graph node with gradient parameters to bind this widget.");
     }
 
     private void DrawTextureBindingPicker(Instance composition, ControlSurfaceControl control, Instance? selectedNode)
@@ -4744,6 +4794,12 @@ internal sealed partial class ControlSurfaceWindow : Window
     /// <summary>Dashboard server state and preferences shared with Settings → Dashboard.</summary>
     internal bool DashboardIsRunning => _server is not null || _serverTransition is not null;
 
+    /// <summary>The surface the window shows, and every surface of the focused composition.</summary>
+    internal Guid? DashboardLayoutId => _layout?.Id;
+    internal string DashboardLayoutName => _layout?.Name ?? "";
+    internal IReadOnlyList<ControlSurfaceLayout> DashboardLayouts =>
+        ProjectView.Focused?.CompositionInstance?.Symbol.CompositionSettings?.ControlSurfaces ?? [];
+
     internal int DashboardPort
     {
         get => _port;
@@ -4794,6 +4850,18 @@ internal sealed partial class ControlSurfaceWindow : Window
     }
 
     internal void StopDashboard() => StopServer("Dashboard stopped.");
+
+    /// <summary>Debug tooling: switches the surface the window shows (and the dashboard serves).</summary>
+    internal bool SelectDashboardLayout(Guid layoutId)
+    {
+        var layout = ProjectView.Focused?.CompositionInstance?.Symbol.CompositionSettings?.ControlSurfaces
+                           ?.FirstOrDefault(candidate => candidate.Id == layoutId);
+        if (layout is null)
+            return false;
+
+        SelectSurface(layout);
+        return true;
+    }
 
     /// <summary>The dashboard serves the layout that the window shows. When the window has not been
     /// drawn yet (Settings started it first), adopt the focused composition's first layout.</summary>
@@ -5047,6 +5115,12 @@ internal sealed partial class ControlSurfaceWindow : Window
             return;
         }
 
+        if (isControl && control!.Type == ControlSurfaceControlType.Gradient && change.Text is not null)
+        {
+            ApplyRemoteGradientChange(control, change);
+            return;
+        }
+
         if (isControl)
             binding = change.Channel >= 0
                           ? GetBindingForChannel(control!, change.Channel)
@@ -5161,6 +5235,77 @@ internal sealed partial class ControlSurfaceWindow : Window
         }
     }
 
+    /// <summary>
+    /// Applies a browser gradient edit to the bound gradient input. The server already validated
+    /// ownership, but the editor re-checks the binding identity before writing (undoable).
+    /// </summary>
+    private void ApplyRemoteGradientChange(ControlSurfaceControl control, ControlSurfaceValueChange change)
+    {
+        var binding = control.Binding;
+        if (binding is null
+            || binding.Mode == ControlSurfaceBindingMode.ReadOnly
+            || binding.CompositionChildId != change.CompositionChildId
+            || binding.InputId != change.InputId)
+        {
+            _status = $"Gradient \"{control.Label}\" must be bound to a gradient parameter first.";
+            return;
+        }
+
+        var composition = ProjectView.Focused?.CompositionInstance;
+        if (composition is null
+            || composition.Symbol.Id != _targetCompositionId
+            || !composition.Symbol.Children.TryGetValue(binding.CompositionChildId, out var symbolChild)
+            || !symbolChild.Inputs.TryGetValue(binding.InputId, out var input)
+            || !composition.Children.TryGetChildInstance(binding.CompositionChildId, out var childInstance, allowCreate: false))
+        {
+            return;
+        }
+
+        if (input.Value is not InputValue<T3.Core.DataTypes.Gradient>)
+        {
+            _status = $"Gradient \"{control.Label}\" is bound to a non-gradient input - bind it to a gradient parameter.";
+            return;
+        }
+
+        var gradient = T3.Editor.ControlSurfaces.ControlSurfaceGradients.TryParse(change.Text);
+        _applyingRemoteChange = true;
+        try
+        {
+            UndoRedoStack.AddAndExecute(new ChangeInputValueCommand(composition.Symbol,
+                                                                    binding.CompositionChildId,
+                                                                    input,
+                                                                    new InputValue<T3.Core.DataTypes.Gradient>(gradient),
+                                                                    childInstance));
+        }
+        catch (Exception exception)
+        {
+            _status = $"Could not apply gradient change: {exception.GetBaseException().Message}";
+        }
+        finally
+        {
+            _applyingRemoteChange = false;
+        }
+    }
+
+    /// <summary>
+    /// Reads the bound gradient input and serializes it for the browser mirror. False when the
+    /// binding is missing or does not point at a gradient input.
+    /// </summary>
+    private bool TryReadBoundGradientJson(Instance composition, ControlSurfaceBinding binding, out string gradientJson)
+    {
+        gradientJson = string.Empty;
+        if (!composition.Symbol.Children.TryGetValue(binding.CompositionChildId, out var symbolChild)
+            || !symbolChild.Inputs.TryGetValue(binding.InputId, out var input)
+            || input.Value is not InputValue<T3.Core.DataTypes.Gradient> gradientValue
+            || gradientValue.Value == null)
+        {
+            return false;
+        }
+
+        gradientJson = T3.Editor.ControlSurfaces.ControlSurfaceGradients.ToJson(gradientValue.Value);
+        return true;
+    }
+
     private void UpdateBrowserFeedback()
     {
         var composition = ProjectView.Focused?.CompositionInstance;
@@ -5173,6 +5318,22 @@ internal sealed partial class ControlSurfaceWindow : Window
         {
             foreach (var control in page.Controls)
             {
+                if (control.Type == ControlSurfaceControlType.Gradient
+                    && control.Binding is { } gradientBinding
+                    && control.Channels.Count < 2)
+                {
+                    // Gradient widgets mirror the whole bound gradient instead of scalar values.
+                    if (TryReadBoundGradientJson(composition, gradientBinding, out var gradientJson)
+                        && (!_lastFeedbackGradients.TryGetValue(control.Id, out var lastGradient)
+                            || _lastFeedbackGradients[control.Id] != gradientJson))
+                    {
+                        _lastFeedbackGradients[control.Id] = gradientJson;
+                        _server?.SetGradient(control.Id, gradientJson);
+                    }
+
+                    continue;
+                }
+
                 foreach (var (binding, axis, channel) in GetControlBindings(control))
                 {
                     var value = FindInputValue(composition, binding.CompositionChildId, binding.InputId, binding.ComponentIndex);
@@ -5537,6 +5698,9 @@ internal sealed partial class ControlSurfaceWindow : Window
     private LearnTarget? _learnTarget;
     private bool _applyingRemoteChange;
     private readonly ConcurrentDictionary<(Guid ControlId, ControlSurfaceAxis Axis, int Channel), ControlSurfaceValueChange> _pendingChanges = new();
+
+    /// <summary>Last serialized gradient per gradient control, so the browser mirror only pushes real changes.</summary>
+    private readonly Dictionary<Guid, string> _lastFeedbackGradients = new();
     private Dictionary<Guid, ControlSurfaceControl> _controlsById = [];
     private Dictionary<Guid, ControlSurfaceInputMapping> _inputMappingsById = [];
     private Guid _canvasDragControlId;

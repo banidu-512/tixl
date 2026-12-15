@@ -103,6 +103,21 @@ public static class ControlSurfaceLayoutValidator
                 ControlSurfaceWidgetInfo.TryGet(control.Type, out var widgetInfo);
                 switch (widgetInfo?.Shape)
                 {
+                    case ControlSurfaceComponentShape.Gradient:
+                    {
+                        // Gradient widgets bind one gradient parameter. Two channels are tolerated
+                        // as the legacy two-thumb form so existing layouts keep loading.
+                        if (control.Binding != null)
+                            ValidateBinding(control.Binding, control.Type, $"{controlPath}.binding", issues);
+                        if (control.XBinding != null || control.YBinding != null)
+                            Add(issues, controlPath, "Only XY pads may define axis bindings.");
+                        if (control.Options is { Count: > 0 })
+                            Add(issues, $"{controlPath}.options", "Only selector controls may define options.");
+                        if (control.Channels is { Count: not 0 and not 2 })
+                            Add(issues, $"{controlPath}.channels", "Gradient controls define no channels (two are tolerated for older layouts).");
+                        break;
+                    }
+
                     case ControlSurfaceComponentShape.ChannelList:
                         ValidateCompositeControl(control, controlPath, issues);
                         break;

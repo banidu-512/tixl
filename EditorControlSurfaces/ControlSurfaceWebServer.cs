@@ -90,6 +90,10 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
     private readonly Action<ControlSurfaceValueChange> _onValueChanged;
     private Dictionary<Guid, ControlSurfaceControl> _controls;
     private readonly ConcurrentDictionary<string, float> _values = new(StringComparer.Ordinal);
+
+    /// <summary>Last gradient JSON per gradient control: seeds the layout annotation and feeds
+    /// the realtime push. Cleared when the server stops.</summary>
+    private readonly ConcurrentDictionary<Guid, string> _gradientValues = new();
     private readonly Dictionary<string, float> _lastOscFeedback = new(StringComparer.Ordinal);
     private readonly object _oscSendLock = new();
     private readonly ConcurrentDictionary<Guid, byte[]> _textureFrames = new();
@@ -191,7 +195,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
         app.MapGet("/", () => Results.Content(DashboardHtml, "text/html; charset=utf-8"));
         app.MapGet("/api/layout", () => Results.Text(BuildLayoutPayload().ToString(Newtonsoft.Json.Formatting.None), "application/json"));
-        app.MapGet("/api/state", () => Results.Json(_values));
+        app.MapGet("/api/state", () => Results.Text(BuildStatePayload().ToString(Newtonsoft.Json.Formatting.None), "application/json"));
         app.MapPost("/api/values", HandleValueChange);
         app.MapPost("/api/midi-bind", HandleMidiBind);
         app.MapPost("/api/collapse", HandleCollapse);
@@ -374,6 +378,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
         _textureFrames.Clear();
         _textureFrameVersions.Clear();
         _textureWatchers.Clear();
+        _gradientValues.Clear();
 
         await app.StopAsync(cancellationToken);
         await app.DisposeAsync();
@@ -392,6 +397,33 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             RefreshControls();
             if (!_controls.TryGetValue(request.ControlId, out control))
                 return Results.NotFound(new { error = "Control was not found." });
+        }
+
+        // Locked widgets are display-only in Operate mode and the browser dashboard, so value
+        // writes from a stale client are rejected here too (the UI also blocks its own pointers).
+        if (control.Locked)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        if (control.Type == ControlSurfaceControlType.Gradient && request.Gradient != null)
+        {
+            var gradientBinding = control.Binding;
+            if (gradientBinding == null)
+                return Results.BadRequest(new { error = "This gradient is not bound to a gradient parameter." });
+
+            if (gradientBinding.Mode == ControlSurfaceBindingMode.ReadOnly)
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+            _gradientValues[control.Id] = request.Gradient;
+            _onValueChanged(new ControlSurfaceValueChange(control.Id,
+                                                          gradientBinding.CompositionChildId,
+                                                          gradientBinding.InputId,
+                                                          gradientBinding.Mode,
+                                                          0,
+                                                          ControlSurfaceAxis.Value,
+                                                          -1,
+                                                          request.Gradient));
+            PushRealtimeState();
+            return Results.Ok(new { gradient = true });
         }
 
         if (control.Channels is { Count: > 0 })
@@ -531,7 +563,23 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 continue;
 
             foreach (var control in controls.OfType<JObject>())
-                AnnotateControlPayload(control);
+            {
+                try
+                {
+                    AnnotateControlPayload(control);
+                    if (control.Value<string>("Type") == nameof(ControlSurfaceControlType.Gradient)
+                        && Guid.TryParse(control.Value<string>("Id"), out var gradientControlId)
+                        && _gradientValues.TryGetValue(gradientControlId, out var gradientJson))
+                    {
+                        control["Gradient"] = gradientJson;
+                    }
+                }
+                catch (Exception exception)
+                {
+                    // One broken widget must not blank the whole layout payload for every client.
+                    T3.Core.Logging.Log.Warning($"Failed to annotate control payload: {exception.Message}");
+                }
+            }
         }
 
         return token;
@@ -624,6 +672,9 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
         public float? Y { get; set; }
         public int? Channel { get; set; }
         public string? Text { get; set; }
+
+        /// <summary>Serialized gradient edit from the browser (see <see cref="ControlSurfaceGradients"/>).</summary>
+        public string? Gradient { get; set; }
     }
 
     /// <summary>WebMIDI learn request: bind a MIDI message to a widget's primary binding.</summary>
@@ -776,6 +827,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             Y = json.Value<float?>("y") ?? json.Value<float?>("Y"),
             Channel = json.Value<int?>("channel") ?? json.Value<int?>("Channel"),
             Text = json.Value<string>("text") ?? json.Value<string>("Text"),
+            Gradient = json.Value<string>("gradient") ?? json.Value<string>("Gradient"),
         };
 
         HandleValueChange(request);
@@ -792,6 +844,27 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             return;
 
         _values[key] = step;
+        PushRealtimeState();
+    }
+
+    /// <summary>
+    /// Mirrors the bound gradient of a gradient widget from the editor to browser clients (editor
+    /// thread). The cache also seeds the layout payload annotation, so a fresh browser page shows
+    /// the current gradient before the first realtime push arrives.
+    /// </summary>
+    public void SetGradient(Guid controlId, string gradientJson)
+    {
+        if (string.IsNullOrEmpty(gradientJson)
+            || !_controls.TryGetValue(controlId, out var control)
+            || control.Type != ControlSurfaceControlType.Gradient)
+        {
+            return;
+        }
+
+        if (_gradientValues.TryGetValue(controlId, out var previous) && previous == gradientJson)
+            return;
+
+        _gradientValues[controlId] = gradientJson;
         PushRealtimeState();
     }
 
@@ -906,7 +979,27 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
     private void PushRealtimeState()
     {
-        _options.RealtimeTransport?.SendJsonLine(JsonSerializer.Serialize(_values, RealtimeJsonOptions));
+        // Newtonsoft token: System.Text.Json would serialize JObject's internal structure, not the JSON.
+        _options.RealtimeTransport?.SendJsonLine(BuildStatePayload().ToString(Newtonsoft.Json.Formatting.None));
+    }
+
+    /// <summary>
+    /// The browser-facing state: float values keyed by control id plus gradient JSON keyed as
+    /// <c>gradient:&lt;controlId&gt;</c> (one flat map keeps the poll and RTC payloads identical).
+    /// </summary>
+    private JObject BuildStatePayload()
+    {
+        lock (_layoutSync)
+        {
+            var payload = new JObject();
+            foreach (var (key, value) in _values)
+                payload[key] = value;
+
+            foreach (var (controlId, gradientJson) in _gradientValues)
+                payload[$"gradient:{controlId}"] = gradientJson;
+
+            return payload;
+        }
     }
 
     private const string DashboardHtml = """
@@ -1056,7 +1149,9 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             .control:hover { border-color: var(--line-strong); }
             .control:focus-within { border-color: rgba(0,158,184,.5); }
             .control.unbound { border-style: dashed; background: rgba(255,255,255,.02); }
-            .head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+            .head { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+            .head .label { flex: 1 1 10ch; }
+            .head .readout { margin-left: auto; }
             .label {
               font-size: .95rem; font-weight: 600; letter-spacing: .01em;
               color: var(--muted); overflow: hidden; text-overflow: ellipsis;
@@ -1070,7 +1165,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
 
             /* ---- header / separator (layout-only) ---- */
             .header-card, .separator-card { background: none; border: none; box-shadow: none; padding: 0 .15rem; }
-            .header-card .body { justify-content: flex-end; }
+            .header-card .body { flex-direction: row; align-items: center; justify-content: space-between; gap: .6rem; }
             .header-text { font-size: 1.1rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--text); }
             .separator-card .body { justify-content: center; }
             .separator-rule { width: 100%; height: 2px; border-radius: 1px; margin: .35rem 0;
@@ -1150,12 +1245,54 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               display: flex; align-items: center; justify-content: center;
             }
             .gradient-bar.readonly { cursor: default; }
+            /* ---- editable gradient (bound to a gradient parameter) ---- */
+            .gradient-editor { display: flex; flex-direction: column; gap: .45rem; flex: 1; min-height: 0; justify-content: center; }
+            .gradient-track {
+              position: relative; height: 2.4rem; flex: none; border-radius: 8px;
+              border: 1px solid var(--line-strong); touch-action: none;
+            }
+            .gradient-editor:not(.readonly) .gradient-track { cursor: default; }
+            .gradient-editor.readonly .gradient-track { cursor: default; opacity: .85; }
+            /* Handle strip below the bar, mirroring the graph's gradient editor: color swatches
+               sit under the ramp, clicking the strip inserts a step, dragging a swatch down to
+               the trash zone removes it. */
+            .gradient-handles { position: relative; height: 1.25rem; flex: none; margin-top: .15rem; touch-action: none; }
+            .gradient-editor:not(.readonly) .gradient-handles { cursor: copy; }
+            .gradient-insert-line { position: absolute; top: -.4rem; bottom: -.4rem; width: 1px; background: rgba(255,255,255,.45); pointer-events: none; }
+            .gradient-stop {
+              position: absolute; top: 0; bottom: 0; width: .6rem; z-index: 1;
+              transform: translateX(-50%);
+              border: 1px solid rgba(255,255,255,.85); border-radius: 2px;
+              box-shadow: 0 1px 5px rgba(0,0,0,.55); cursor: grab; touch-action: none;
+            }
+            .gradient-stop.selected { outline: 2px solid var(--accent); outline-offset: 1px; }
+            .gradient-stop.dragging { cursor: grabbing; }
+            .gradient-stop.trashing { opacity: .45; }
+            .gradient-trash {
+              display: none; align-items: center; justify-content: center;
+              height: 1.7rem; margin-top: .2rem; flex: none; border-radius: 6px;
+              border: 1px dashed rgba(255,180,84,.55); color: var(--warn);
+              font-size: .72rem; font-weight: 600; letter-spacing: .04em;
+            }
+            .gradient-editor.trashing .gradient-trash { display: flex; }
+            .gradient-trash.hover { background: rgba(255,180,84,.18); border-style: solid; color: #ffd9a0; }
+            .gradient-panel { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; font-size: .78rem; color: var(--muted); }
+            .gradient-panel input[type="color"] { width: 2.3rem; height: 1.9rem; padding: 0; border: 1px solid var(--line-strong); border-radius: 6px; background: rgba(0,0,0,.4); }
+            .gradient-panel input[type="number"] { width: 4.4rem; padding: .3rem .4rem; border: 1px solid var(--line-strong); border-radius: 6px; background: rgba(0,0,0,.4); font: inherit; font-size: .78rem; }
+            .gradient-panel select { width: auto; flex: 1 1 7rem; min-width: 0; padding: .3rem 1.7rem .3rem .5rem; }
+            .gradient-del {
+              flex: none; padding: .3rem .6rem; border-radius: 6px; cursor: pointer;
+              border: 1px solid var(--line-strong); background: rgba(255,255,255,.03); color: var(--muted); font: inherit; font-size: .78rem;
+            }
+            .gradient-del:hover { border-color: var(--bad); color: #ffc9c9; }
+            .gradient-del:disabled { opacity: .4; cursor: default; }
             .crossfader { display: flex; align-items: center; gap: .55rem; flex: 1; }
             .crossfader .fader { flex: 1; }
             .crossfader-end { font-size: .7rem; font-weight: 700; color: var(--muted); }
 
             /* ---- endless encoder / led matrix / envelope ---- */
             .encoder-wrap { display: flex; align-items: center; gap: .8rem; flex: 1; }
+            .encoder-wrap .readout { flex: 1; min-width: 0; text-align: right; }
             .encoder-dial {
               width: 3.4rem; height: 3.4rem; border-radius: 50%; position: relative; flex: none;
               background: radial-gradient(circle at 50% 45%, #1c1c22, #141419);
@@ -1177,13 +1314,14 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             .env-handle.readonly { cursor: default; }
             .env-label { position: absolute; font-size: .55rem; font-weight: 700; color: rgba(255,255,255,.7); pointer-events: none; }
 
-            .color-swatch { height: 2.5rem; border-radius: 10px; border: 1px solid var(--line, #26262e); margin-bottom: 0.65rem; }
+            .color-swatch { height: 2.5rem; border-radius: 10px; border: 1px solid var(--line-strong); margin-bottom: 0.65rem;
+              background-image: repeating-conic-gradient(rgba(255,255,255,.08) 0 25%, transparent 0 50%); background-size: 14px 14px; }
 
             /* ---- badges ---- */
             .badge { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.06em; padding: 0.1rem 0.4rem; border-radius: 999px; border: 1px solid var(--line, #26262e); color: var(--dim, #8a93a6); margin-left: 0.4rem; }
             .badge.accent { color: var(--accent, #009eb8); border-color: var(--accent-soft, rgba(46, 196, 182, 0.5)); }
             .head .badge { margin-left: auto; }
-            .card.locked { pointer-events: none; opacity: 0.72; outline: 1px dashed rgba(255, 200, 80, 0.45); outline-offset: -3px; }
+            .control.locked { pointer-events: none; opacity: 0.78; outline: 1px dashed rgba(255, 200, 80, 0.5); outline-offset: -3px; }
             .head .readout + .badge, .head .badge + .badge { margin-left: 0.4rem; }
 
             /* ---- fader ---- */
@@ -1260,7 +1398,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               position: relative; min-height: 2.8rem; padding: .45rem; cursor: pointer;
               border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
               background: linear-gradient(180deg, #1c1c22, #16161b);
-              font-size: .8rem; font-weight: 600; touch-action: manipulation; overflow: hidden;
+              font-size: .7rem; font-weight: 600; touch-action: manipulation; overflow: hidden; overflow-wrap: anywhere;
               transition: transform .06s, background .15s, box-shadow .15s, border-color .15s;
             }
             .pad.active, .pad:active {
@@ -1345,8 +1483,18 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             }
               /* ---- touch targets: interactive controls keep a 44px+ hit area ---- */
               .radio-group > * { min-height: 2.75rem; }
-              .switch::after { content: ""; position: absolute; inset: -9px; }
               select, .topbar button { min-height: 2.75rem; }
+
+            /* ---- compact mode: narrow screens re-flow the authored grid into a 2-column list ---- */
+            .compact { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; grid-template-rows: none !important; min-height: 0 !important; }
+            .compact .control { grid-column: auto !important; grid-row: auto !important; position: static !important; min-height: 5.5rem; }
+            .compact .control[data-control-type="Header"], .compact .control[data-control-type="Separator"],
+            .compact .control[data-control-type="Timeline"] { grid-column: 1 / -1 !important; }
+            .compact .xy-pad { min-height: 11rem; }
+            .compact .env-editor { min-height: 9rem; }
+            .compact .step-seq { min-height: 7rem; }
+            .compact .fader.vertical { min-height: 9rem; }
+            .compact .knob-wrap { min-height: 8rem; }
           </style>
         </head>
         <body>
@@ -1438,6 +1586,9 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
             let state = {};
             let token = sessionStorage.getItem("tixl-control-token") || "";
             const pending = new Map();
+            // Gradient annotations from a late /api/layout refresh: the window pushes gradient
+            // values right after the server starts, so a page fetched earlier can pick them up here.
+            const pendingGradients = new Map();
             let flushTimer = 0;
             let toastTimer = 0;
             let updaters = [];
@@ -1814,6 +1965,388 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               addBody(card).append(hint);
             }
 
+            // Editable gradient widget with the graph editor's logic: color swatches under the
+            // ramp, click the strip to insert a step, drag a swatch down to the trash zone to
+            // remove it, click a swatch to edit its color, plus reverse and distribute evenly.
+            function buildGradientEditor(control, binding, register) {
+              const readOnly = binding.Mode === "ReadOnly" || control.IsReadOnly === true;
+              const key = `gradient:${control.Id}`;
+              const wrap = document.createElement("div");
+              wrap.className = "gradient-editor" + (readOnly ? " readonly" : "");
+              const track = document.createElement("div");
+              track.className = "gradient-track";
+              const handleRow = document.createElement("div");
+              handleRow.className = "gradient-handles";
+              const insertLine = document.createElement("div");
+              insertLine.className = "gradient-insert-line";
+              insertLine.style.display = "none";
+              handleRow.append(insertLine);
+              const trash = document.createElement("div");
+              trash.className = "gradient-trash";
+              trash.textContent = "Drag here to remove";
+              const panel = document.createElement("div");
+              panel.className = "gradient-panel";
+              wrap.append(track, handleRow, trash, panel);
+
+              const colorInput = document.createElement("input");
+              colorInput.type = "color";
+              colorInput.setAttribute("aria-label", `${control.Label} stop color`);
+              const positionInput = document.createElement("input");
+              positionInput.type = "number";
+              positionInput.min = "0";
+              positionInput.max = "1";
+              positionInput.step = "0.001";
+              positionInput.setAttribute("aria-label", `${control.Label} stop position`);
+              const alphaInput = document.createElement("input");
+              alphaInput.type = "number";
+              alphaInput.min = "0";
+              alphaInput.max = "1";
+              alphaInput.step = "0.01";
+              alphaInput.setAttribute("aria-label", `${control.Label} stop alpha`);
+              const interpSelect = document.createElement("select");
+              interpSelect.setAttribute("aria-label", `${control.Label} interpolation`);
+              for (const name of ["Linear", "Hold", "Smooth", "OkLab", "Spline"]) {
+                const item = document.createElement("option");
+                item.value = name;
+                item.textContent = name;
+                interpSelect.append(item);
+              }
+              const reverseButton = document.createElement("button");
+              reverseButton.type = "button";
+              reverseButton.className = "gradient-del";
+              reverseButton.textContent = "Reverse";
+              const distributeButton = document.createElement("button");
+              distributeButton.type = "button";
+              distributeButton.className = "gradient-del";
+              distributeButton.textContent = "Spread";
+              const removeButton = document.createElement("button");
+              removeButton.type = "button";
+              removeButton.className = "gradient-del";
+              removeButton.textContent = "Remove";
+              const usageHint = document.createElement("span");
+              usageHint.className = "hint";
+              usageHint.textContent = readOnly
+                                          ? "Read-only gradient"
+                                          : "Drag swatches · click the strip to add · drag down to remove";
+              panel.append(colorInput, positionInput, alphaInput, interpSelect, reverseButton, distributeButton, removeButton, usageHint);
+
+              const parse = text => {
+                try {
+                  const parsed = JSON.parse(text);
+                  if (parsed && Array.isArray(parsed.steps) && parsed.steps.length) return parsed;
+                } catch { /* malformed push keeps the current ramp */ }
+                return null;
+              };
+
+              const defaultGradient = () => ({
+                interpolation: "Linear",
+                steps: [
+                  { p: 0, c: [0.07, 0.07, 0.09, 1] },
+                  { p: 0.5, c: [0, 0.62, 0.72, 1] },
+                  { p: 1, c: [0.94, 0.97, 0.96, 1] },
+                ],
+              });
+
+              let gradient = parse(control.Gradient) || defaultGradient();
+              let selected = null;
+              let dragPointer = null;
+              let dragStartX = 0;
+              let dragStartY = 0;
+              const handles = new Map();
+
+              const sortedSteps = () => [...gradient.steps].sort((a, b) => a.p - b.p);
+
+              const sample = (grad, p) => {
+                const steps = sortedSteps();
+                if (!steps.length) return [0, 0, 0, 1];
+                if (p <= steps[0].p) return steps[0].c;
+                for (let i = 0; i < steps.length - 1; i++) {
+                  const a = steps[i];
+                  const b = steps[i + 1];
+                  if (p <= b.p) {
+                    const k = b.p === a.p ? 0 : (p - a.p) / (b.p - a.p);
+                    return a.c.map((v, ci) => v + (b.c[ci] - v) * k);
+                  }
+                }
+                return steps[steps.length - 1].c;
+              };
+
+              const cssColor = c =>
+                `rgba(${c.slice(0, 3).map(v => Math.round(clamp01(v) * 255)).join(",")},${clamp01(c[3] === undefined ? 1 : c[3]).toFixed(3)})`;
+
+              const toCss = grad => {
+                const steps = sortedSteps();
+                if (grad.interpolation === "Hold") {
+                  const parts = [];
+                  let pos = 0;
+                  steps.forEach((s, i) => {
+                    const end = i + 1 < steps.length ? steps[i + 1].p : 1;
+                    parts.push(`${cssColor(s.c)} ${(pos * 100).toFixed(2)}%`, `${cssColor(s.c)} ${(end * 100).toFixed(2)}%`);
+                    pos = end;
+                  });
+                  return `linear-gradient(90deg, ${parts.join(",")})`;
+                }
+                return `linear-gradient(90deg, ${steps.map(s => `${cssColor(s.c)} ${(s.p * 100).toFixed(2)}%`).join(",")})`;
+              };
+
+              const paint = () => {
+                if (!gradient) return;
+                track.style.background = toCss(gradient);
+                const seen = new Set();
+                for (const step of sortedSteps()) {
+                  seen.add(step);
+                  let handle = handles.get(step);
+                  if (!handle) {
+                    handle = document.createElement("div");
+                    handle.className = "gradient-stop";
+                    handle.step = step;
+                    handleRow.append(handle);
+                    attachHandleEvents(handle);
+                    handles.set(step, handle);
+                  }
+                  handle.classList.toggle("selected", step === selected);
+                  handle.style.left = `${(step.p * 100).toFixed(2)}%`;
+                  handle.style.background = cssColor(step.c);
+                }
+
+                for (const [step, handle] of [...handles]) {
+                  if (!seen.has(step)) {
+                    handle.remove();
+                    handles.delete(step);
+                  }
+                }
+
+                const rgba = value => Number(value ?? 0);
+                colorInput.value = selected
+                                       ? "#" + selected.c.slice(0, 3).map(v => Math.round(clamp01(rgba(v)) * 255).toString(16).padStart(2, "0")).join("")
+                                       : "";
+                colorInput.disabled = !selected;
+                positionInput.value = selected ? selected.p.toFixed(3) : "";
+                positionInput.disabled = !selected;
+                alphaInput.value = selected ? clamp01(selected.c[3] === undefined ? 1 : selected.c[3]).toFixed(2) : "";
+                alphaInput.disabled = !selected;
+                removeButton.disabled = !selected || gradient.steps.length <= 1;
+                distributeButton.disabled = gradient.steps.length < 2;
+                interpSelect.value = gradient.interpolation || "Linear";
+              };
+
+              const send = () => {
+                if (readOnly) return;
+                const payload = {
+                  controlId: control.Id,
+                  gradient: JSON.stringify({
+                    interpolation: gradient.interpolation || "Linear",
+                    steps: gradient.steps.map(s => ({ p: Number(clamp01(s.p).toFixed(4)), c: s.c.map(v => Number(clamp01(v).toFixed(4))) })),
+                  }),
+                };
+                // Record the sent serialization so the next state echo cannot re-adopt mid-edit.
+                lastPushed = payload.gradient;
+                pending.set(control.Id, payload);
+                if (!flushTimer) flushTimer = setTimeout(flushValues, 30);
+              };
+
+              const selectAndPaint = step => {
+                selected = step;
+                paint();
+              };
+
+              const positionAt = event => {
+                const rect = handleRow.getBoundingClientRect();
+                return clamp01((event.clientX - rect.left) / Math.max(1, rect.width));
+              };
+
+              // Anchors the shared color input under the swatch so the picker opens at the handle,
+              // mirroring the graph editor's per-handle color popup.
+              function positionColorInputAt(handle) {
+                const rect = handle.getBoundingClientRect();
+                colorInput.style.position = "fixed";
+                colorInput.style.left = `${Math.round(rect.left + rect.width / 2)}px`;
+                colorInput.style.top = `${Math.round(rect.bottom + 6)}px`;
+                colorInput.style.zIndex = "5";
+                const restore = () => {
+                  colorInput.style.position = "";
+                  colorInput.style.left = "";
+                  colorInput.style.top = "";
+                  colorInput.style.zIndex = "";
+                  colorInput.removeEventListener("change", restore);
+                  colorInput.removeEventListener("blur", restore);
+                };
+                colorInput.addEventListener("change", restore);
+                colorInput.addEventListener("blur", restore);
+              }
+
+              const addStopAt = event => {
+                if (readOnly) return;
+                const p = positionAt(event);
+                const step = { p, c: [...sample(gradient, p)] };
+                gradient.steps.push(step);
+                selectAndPaint(step);
+                send();
+              };
+
+              const trashThreshold = () => {
+                const rowRect = handleRow.getBoundingClientRect();
+                return rowRect.bottom + 18;
+              };
+
+              let dragMoved = false;
+              let dragTrashing = false;
+
+              const beginDrag = (event, handle) => {
+                if (readOnly) return;
+                event.preventDefault();
+                event.stopPropagation();
+                selectAndPaint(handle.step);
+                dragPointer = event.pointerId;
+                dragMoved = false;
+                dragTrashing = false;
+                dragStartY = event.clientY;
+                try { handle.setPointerCapture(event.pointerId); } catch { /* synthetic pointers cannot capture */ }
+                handle.classList.add("dragging");
+                wrap.classList.add("trashing");
+              };
+
+              const moveDrag = (event, handle) => {
+                if (dragPointer !== event.pointerId) return;
+                if (Math.abs(event.clientY - dragStartY) > 3 || Math.abs(event.clientX - dragStartX) > 3)
+                  dragMoved = true;
+                dragTrashing = dragMoved && event.clientY > trashThreshold();
+                handle.classList.toggle("trashing", dragTrashing);
+                trash.classList.toggle("hover", dragTrashing);
+                if (!dragTrashing) {
+                  handle.step.p = positionAt(event);
+                }
+                paint();
+                if (!dragTrashing) send();
+              };
+
+              const endDrag = (event, handle) => {
+                if (dragPointer !== event.pointerId) return;
+                dragPointer = null;
+                handle.classList.remove("dragging", "trashing");
+                trash.classList.remove("hover");
+                wrap.classList.remove("trashing");
+                if (dragTrashing && gradient.steps.length > 1) {
+                  gradient.steps = gradient.steps.filter(step => step !== handle.step);
+                  if (selected === handle.step) selected = null;
+                  paint();
+                  send();
+                  return;
+                }
+                if (!dragMoved) {
+                  // Plain click on a swatch: open the color picker at the handle like the graph does.
+                  positionColorInputAt(handle);
+                  selectAndPaint(handle.step);
+                  try { colorInput.showPicker(); } catch { /* falls back to the panel input */ }
+                  return;
+                }
+                send();
+              };
+
+              function attachHandleEvents(handle) {
+                handle.addEventListener("pointerdown", event => beginDrag(event, handle));
+                handle.addEventListener("pointermove", event => moveDrag(event, handle));
+                handle.addEventListener("pointerup", event => endDrag(event, handle));
+                handle.addEventListener("pointercancel", event => endDrag(event, handle));
+              }
+
+              // Hover preview line + insert on strip click, mirroring the graph editor's insert area.
+              handleRow.addEventListener("pointermove", event => {
+                if (readOnly || dragPointer !== null || event.target !== handleRow) {
+                  insertLine.style.display = "none";
+                  return;
+                }
+                insertLine.style.display = "block";
+                insertLine.style.left = `${(positionAt(event) * 100).toFixed(2)}%`;
+              });
+              handleRow.addEventListener("pointerleave", () => { insertLine.style.display = "none"; });
+              handleRow.addEventListener("pointerdown", event => {
+                if (event.target !== handleRow) return;
+                addStopAt(event);
+              });
+
+              const removeSelected = () => {
+                if (readOnly || !selected || gradient.steps.length <= 1) return;
+                gradient.steps = gradient.steps.filter(step => step !== selected);
+                selected = null;
+                paint();
+                send();
+              };
+
+              const reverseSteps = () => {
+                if (readOnly) return;
+                for (const step of gradient.steps) step.p = 1 - step.p;
+                paint();
+                send();
+              };
+
+              const distributeSteps = () => {
+                if (readOnly || gradient.steps.length < 2) return;
+                const steps = sortedSteps();
+                steps.forEach((step, index) => { step.p = index / (steps.length - 1); });
+                paint();
+                send();
+              };
+
+              colorInput.addEventListener("input", () => {
+                if (!selected || readOnly) return;
+                const hex = colorInput.value;
+                selected.c = [
+                  parseInt(hex.slice(1, 3), 16) / 255,
+                  parseInt(hex.slice(3, 5), 16) / 255,
+                  parseInt(hex.slice(5, 7), 16) / 255,
+                  selected.c[3] === undefined ? 1 : selected.c[3],
+                ];
+                paint();
+                send();
+              });
+
+              alphaInput.addEventListener("input", () => {
+                if (!selected || readOnly) return;
+                const a = clamp01(Number(alphaInput.value));
+                if (Number.isFinite(a)) selected.c[3] = a;
+                paint();
+                send();
+              });
+
+              positionInput.addEventListener("change", () => {
+                if (!selected || readOnly) return;
+                const p = clamp01(Number(positionInput.value));
+                if (Number.isFinite(p)) selected.p = p;
+                paint();
+                send();
+              });
+
+              interpSelect.addEventListener("change", () => {
+                if (readOnly) return;
+                gradient.interpolation = interpSelect.value;
+                paint();
+                send();
+              });
+
+              reverseButton.addEventListener("click", reverseSteps);
+              distributeButton.addEventListener("click", distributeSteps);
+              removeButton.addEventListener("click", removeSelected);
+
+              let lastPushed = "";
+              paint();
+              register(() => {
+                if (dragPointer !== null) return;
+                const pushedRaw = pendingGradients.get(control.Id) ?? (typeof state[key] === "string" ? state[key] : null);
+                if (!pushedRaw) return;
+                const serialized = pushedRaw.trim();
+                if (serialized === lastPushed) return;
+                lastPushed = serialized;
+                const pushed = parse(serialized);
+                if (!pushed) return;
+                gradient = pushed;
+                selected = null;
+                paint();
+              });
+
+              return wrap;
+            }
+
             function renderControl(control, register) {
               const card = document.createElement("section");
               card.className = "control";
@@ -2119,7 +2652,7 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 button.className = "nav-link";
                 button.textContent = link || control.Label || "Go";
                 button.title = link ? link : "Set a page name or http(s) URL in the widget settings";
-                button.addEventListener("click", () => queueValue(control, 1));
+                button.addEventListener("click", () => navigateLink(control));
                 body.append(button);
                 return card;
               }
@@ -2511,8 +3044,13 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 addHead(card, control, false);
                 const body = addBody(card);
                 const channels = control.Channels || [];
+                if (binding && !channels.length) {
+                  // Gradient-parameter widget: the same editable gradient the graph uses.
+                  body.append(buildGradientEditor(control, binding, register));
+                  return card;
+                }
                 if (!channels.length || channels.some(channel => !channel.Binding)) {
-                  addHint(card, "Bind both stops in the TiXL editor");
+                  addHint(card, "Bind a gradient parameter in the TiXL editor");
                   return card;
                 }
                 const bar = document.createElement("div");
@@ -3133,11 +3671,33 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               if (!flushTimer) flushTimer = setTimeout(flushValues, 30);
             }
 
+            // Navigation links open http(s) targets in a new tab and switch pages by name,
+            // mirroring the editor's NavigateLink; anything else reports the miss.
+            function navigateLink(control) {
+              const link = (control.Link || "").trim();
+              if (!link) return;
+              if (/^https?:\/\//i.test(link)) {
+                window.open(link, "_blank", "noopener");
+                return;
+              }
+              const index = layout.Pages.findIndex(page => (page.Name || "").toLowerCase() === link.toLowerCase());
+              if (index < 0) {
+                showToast(`No page named "${link}"`);
+                return;
+              }
+              activePage = index;
+              syncTabs();
+              render();
+            }
+
             function applyState() {
               for (const update of updaters) update();
             }
 
             function render() {
+              // Narrow screens re-flow the authored grid into a two-column list (see .compact).
+              const compact = matchMedia("(max-width: 640px)").matches;
+              surface.classList.toggle("compact", compact);
               if (!layout || !layout.Pages.length) {
                 surface.replaceChildren();
                 updaters = [];
@@ -3374,6 +3934,8 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               highlightLearnTarget();
             }, true);
 
+            matchMedia("(max-width: 640px)").addEventListener("change", () => render());
+
             async function start() {
               try {
                 layout = await (await api("/api/layout")).json();
@@ -3382,6 +3944,20 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
                 buildPages();
                 await refreshState();
                 setupRealtime();
+                // The first layout fetch can predate the editor's first gradient push; pick the
+                // annotations up once, shortly after load (see pendingGradients).
+                setTimeout(async () => {
+                  try {
+                    const fresh = await (await api("/api/layout")).json();
+                    for (const page of fresh.Pages) {
+                      for (const control of page.Controls) {
+                        if (control.Type === "Gradient" && typeof control.Gradient === "string")
+                          pendingGradients.set(control.Id, control.Gradient);
+                      }
+                    }
+                    applyState();
+                  } catch { /* keep the current ramps */ }
+                }, 600);
               } catch (error) {
                 setStatus("bad", "Unavailable");
                 subtitleEl.textContent = "Could not reach the editor";
