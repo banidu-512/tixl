@@ -430,6 +430,8 @@ internal sealed class CollabWindow : Window
             var code = _pairCodeInput.Trim();
             _pairError = "";
             _ = Task.Run(async () =>
+                         {
+                             try
                              {
                                  var error = await CollabRemote.PairInstallationAsync(code, CancellationToken.None);
                                  _remoteUiActions.Enqueue(() =>
@@ -439,7 +441,14 @@ internal sealed class CollabWindow : Window
                                                               else
                                                                   _pairCodeInput = "";
                                                           });
-                             });
+                             }
+                             catch (Exception e)
+                             {
+                                 // Every other remote call reports through the pair-error line; an
+                                 // unobserved network fault would leave the button silently dead.
+                                 _remoteUiActions.Enqueue(() => _pairError = e.Message);
+                             }
+                         });
         }
 
         ImGui.EndDisabled();
