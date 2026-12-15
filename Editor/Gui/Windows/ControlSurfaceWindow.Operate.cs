@@ -36,8 +36,8 @@ internal sealed partial class ControlSurfaceWindow
     private readonly Dictionary<Guid, List<float>> _operateHistory = [];
     private readonly Dictionary<(Guid ControlId, ControlSurfaceAxis Axis, int Channel), ControlSurfaceSlotState> _slotStates = [];
 
-    /// <summary>Latched stop index (0 = A, 1 = B) for the gradient widget currently dragged, so
-    /// dragging stop A past stop B never swaps handles mid-drag. -1 = no drag.</summary>
+    /// <summary>Latched stop index (0/1) for the widget currently dragged, so dragging stop A
+    /// past stop B never swaps handles mid-drag. Used by the range slider. -1 = no drag.</summary>
     private int _activeGradientStop = -1;
 
     /// <summary>Undo command accumulating the gradient gesture currently being dragged on a
@@ -2078,83 +2078,9 @@ internal sealed partial class ControlSurfaceWindow
     }
 
     /// <summary>Teal ramp matching the web dashboard's gradient track: #1f8f84 → #2ec4b6 → #e0f7f4.</summary>
-    private static Vector4 GradientStopColor(float t)
+    private void DrawOperateGradient(Instance composition, ControlSurfaceControl control, Vector2 contentMin, Vector2 contentMax)
     {
-        const float alpha = 0.85f;
-        Vector4 Lerp(Vector4 a, Vector4 b, float k) => new(a.X + (b.X - a.X) * k, a.Y + (b.Y - a.Y) * k, a.Z + (b.Z - a.Z) * k, alpha);
-        var dark = new Vector4(0.122f, 0.561f, 0.518f, alpha);
-        var accent = Faded4(OledAccent4, alpha);
-        var light = new Vector4(0.878f, 0.969f, 0.957f, alpha);
-        return t < 0.5f ? Lerp(dark, accent, t * 2f) : Lerp(accent, light, (t - 0.5f) * 2f);
-    }
-
-       private void DrawOperateGradient(Instance composition, ControlSurfaceControl control, Vector2 contentMin, Vector2 contentMax)
-    {
-        // Two channels without a binding is the legacy two-thumb widget; anything else edits the
-        // bound gradient parameter with the same editor the parameter inspector uses.
-        if (control.Channels.Count < 2 || control.Binding != null)
-        {
-            DrawOperateGradientEditor(composition, control, contentMin, contentMax);
-            return;
-        }
-
-        var channels = control.Channels;
-        if (channels[0].Binding is null || channels[1].Binding is null)
-        {
-            DrawMissingBinding(control, contentMin);
-            return;
-        }
-
-        var scale = T3Ui.UiScaleFactor;
-        var first = channels[0].Binding;
-        var second = channels[1].Binding;
-        var normalizedFirst = NormalizeBinding(first, ReadBoundValue(composition, first));
-        var normalizedSecond = NormalizeBinding(second, ReadBoundValue(composition, second));
-        var barHeight = MathF.Max(16 * scale, MathF.Min(30 * scale, contentMax.Y - contentMin.Y));
-        var barMin = new Vector2(contentMin.X, contentMin.Y + (contentMax.Y - contentMin.Y - barHeight) * 0.5f);
-        var barMax = barMin + new Vector2(contentMax.X - contentMin.X, barHeight);
-
-        ImGui.SetCursorScreenPos(barMin);
-        ImGui.InvisibleButton("##gradient", new Vector2(barMax.X - barMin.X, barHeight));
-        var drawList = ImGui.GetWindowDrawList();
-        const int segments = 32;
-        for (var i = 0; i < segments; i++)
-        {
-            var t0 = i / (float)segments;
-            var t1 = (i + 1) / (float)segments;
-            var left = barMin.X + (barMax.X - barMin.X) * t0;
-            var right = barMin.X + (barMax.X - barMin.X) * t1;
-            var color = ImGui.ColorConvertFloat4ToU32(GradientStopColor(t0));
-            drawList.AddRectFilled(new Vector2(left, barMin.Y), new Vector2(right + 1, barMax.Y), color);
-        }
-
-        drawList.AddRect(barMin, barMax, CanvasColor(1, 1, 1, 0.15f));
-        DrawGradientHandle(drawList, barMin, barMax, normalizedFirst, scale, 'A');
-        DrawGradientHandle(drawList, barMin, barMax, normalizedSecond, scale, 'B');        if (ImGui.IsItemActivated())
-        {
-            // Latch the stop under the pointer at activation; keep it for the whole drag so
-            // crossing the other stop never swaps handles (and only one undo command is pushed).
-            _activeGradientStop = SelectNearestStop(normalizedFirst, normalizedSecond, barMin, barMax);
-            var target = _activeGradientStop == 0 ? first : second;
-            var index = _activeGradientStop;
-            BeginOperateEdit(composition, control, target, ControlSurfaceAxis.Value, index, ReadBoundValue(composition, target));
-        }
-
-        if (ImGui.IsItemActive() && _activeGradientStop >= 0)
-        {
-            var mouse = ImGui.GetIO().MousePos;
-            var normalized = Math.Clamp((mouse.X - barMin.X) / MathF.Max(1, barMax.X - barMin.X), 0, 1);
-            var target = _activeGradientStop == 0 ? first : second;
-            UpdateOperateEdit(composition, control, target, ControlSurfaceAxis.Value, _activeGradientStop, DenormalizeBinding(target, normalized));
-        }
-
-        if (ImGui.IsItemDeactivated())
-        {
-            if (_activeGradientStop >= 0)
-                EndOperateEdit(control, ControlSurfaceAxis.Value, _activeGradientStop);
-
-            _activeGradientStop = -1;
-        }
+        DrawOperateGradientEditor(composition, control, contentMin, contentMax);
     }
 
     /// <summary>
@@ -2230,26 +2156,6 @@ internal sealed partial class ControlSurfaceWindow
 
             _gradientCommandInFlight = null;
         }
-    }
-
-    private static void DrawGradientHandle(ImDrawListPtr drawList, Vector2 barMin, Vector2 barMax, float normalized, float scale, char label)
-    {
-        var x = barMin.X + (barMax.X - barMin.X) * normalized;
-        var midpoint = (barMin.Y + barMax.Y) * 0.5f;
-        var markerColor = CanvasColor(0.98f, 0.98f, 0.98f);
-        drawList.AddTriangleFilled(new Vector2(x, barMin.Y - 8 * scale),
-                                   new Vector2(x - 5 * scale, barMin.Y - 1 * scale),
-                                   new Vector2(x + 5 * scale, barMin.Y - 1 * scale),
-                                   markerColor);
-        drawList.AddLine(new Vector2(x, barMin.Y), new Vector2(x, barMax.Y), markerColor, 2 * scale);
-        drawList.AddTriangleFilled(new Vector2(x, barMax.Y + 8 * scale),
-                                   new Vector2(x - 5 * scale, barMax.Y + 1 * scale),
-                                   new Vector2(x + 5 * scale, barMax.Y + 1 * scale),
-                                   markerColor);
-        var text = label.ToString();
-        var textSize = ImGui.CalcTextSize(text);
-        // Letter rides BELOW the bar so it can never collide with the marker triangles.
-        drawList.AddText(new Vector2(x - textSize.X * 0.5f, barMax.Y + 10 * scale), CanvasColor(1, 1, 1, 0.55f), text);
     }
 
     /// <summary>One track, one highlighted span, two connected thumbs - replaces the two

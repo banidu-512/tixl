@@ -129,7 +129,7 @@ public sealed class ControlSurfaceGradientsTests
                          };
         Assert.Empty(ControlSurfaceLayoutValidator.Validate(modern));
 
-        // Unbound gradient widgets are allowed (they show a hint), legacy two-channel forms too.
+        // Unbound gradient widgets are allowed (they show a hint); channels are never valid.
         var unbound = new ControlSurfaceLayout
                           {
                               Pages =
@@ -147,33 +147,33 @@ public sealed class ControlSurfaceGradientsTests
                           };
         Assert.Empty(ControlSurfaceLayoutValidator.Validate(unbound));
 
-        var legacy = new ControlSurfaceLayout
-                         {
-                             Pages =
-                             [
-                                 new ControlSurfacePage
-                                 {
-                                     GridColumns = 4,
-                                     GridRows = 2,
-                                     Controls =
-                                     [
-                                         new ControlSurfaceControl
-                                         {
-                                             Type = ControlSurfaceControlType.Gradient,
-                                             Label = "Legacy stops",
-                                             Width = 4,
-                                             Height = 2,
-                                             Channels =
-                                             [
-                                                 new ControlSurfaceChannel { Binding = new() { CompositionChildId = Guid.NewGuid(), InputId = Guid.NewGuid() } },
-                                                 new ControlSurfaceChannel { Binding = new() { CompositionChildId = Guid.NewGuid(), InputId = Guid.NewGuid() } },
-                                             ],
-                                         },
-                                     ],
-                                 },
-                             ],
-                         };
-        Assert.Empty(ControlSurfaceLayoutValidator.Validate(legacy));
+        var twoChannels = new ControlSurfaceLayout
+                              {
+                                  Pages =
+                                  [
+                                      new ControlSurfacePage
+                                      {
+                                          GridColumns = 4,
+                                          GridRows = 2,
+                                          Controls =
+                                          [
+                                              new ControlSurfaceControl
+                                              {
+                                                  Type = ControlSurfaceControlType.Gradient,
+                                                  Label = "Legacy stops",
+                                                  Width = 4,
+                                                  Height = 2,
+                                                  Channels =
+                                                  [
+                                                      new ControlSurfaceChannel { Binding = new() { CompositionChildId = Guid.NewGuid(), InputId = Guid.NewGuid() } },
+                                                      new ControlSurfaceChannel { Binding = new() { CompositionChildId = Guid.NewGuid(), InputId = Guid.NewGuid() } },
+                                                  ],
+                                              },
+                                          ],
+                                      },
+                                  ],
+                              };
+        Assert.NotEmpty(ControlSurfaceLayoutValidator.Validate(twoChannels));
 
         // Three channels and axis bindings stay invalid.
         var threeChannels = new ControlSurfaceLayout

@@ -3043,86 +3043,12 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               if (control.Type === "Gradient") {
                 addHead(card, control, false);
                 const body = addBody(card);
-                const channels = control.Channels || [];
-                if (binding && !channels.length) {
+                if (binding && !(control.Channels || []).length) {
                   // Gradient-parameter widget: the same editable gradient the graph uses.
                   body.append(buildGradientEditor(control, binding, register));
                   return card;
                 }
-                if (!channels.length || channels.some(channel => !channel.Binding)) {
-                  addHint(card, "Bind a gradient parameter in the TiXL editor");
-                  return card;
-                }
-                const bar = document.createElement("div");
-                bar.className = "gradient-bar";
-                const labels = ["A", "B"];
-                const thumbs = channels.map((channel, index) => {
-                  const thumb = document.createElement("div");
-                  thumb.className = "range-thumb gradient-thumb";
-                  thumb.textContent = labels[index];
-                  thumb.tabIndex = 0;
-                  thumb.setAttribute("role", "slider");
-                  thumb.setAttribute("aria-label", `${control.Label}: ${channel.Label || labels[index]}`);
-                  thumb.setAttribute("aria-valuemin", channel.Binding.Minimum);
-                  thumb.setAttribute("aria-valuemax", channel.Binding.Maximum);
-                  bar.append(thumb);
-                  return thumb;
-                });
-                const readOnly = channels.some(channel => channel.Binding.Mode === "ReadOnly");
-                if (readOnly) {
-                  bar.classList.add("readonly");
-                  thumbs.forEach(thumb => { thumb.tabIndex = -1; thumb.setAttribute("aria-disabled", "true"); });
-                }
-                const dragKeyFor = index => `${control.Id}:c${index}`;
-                const paint = () => {
-                  channels.forEach((channel, index) => {
-                    const value = state[dragKeyFor(index)] ?? channel.Binding.Minimum;
-                    thumbs[index].style.left = `calc(${(normalize(channel.Binding, value) * 100).toFixed(2)}% - 8px)`;
-                    thumbs[index].setAttribute("aria-valuenow", value);
-                  });
-                };
-                const moveTo = (index, p) =>
-                  queueChannel(control, index, denormalize(channels[index].Binding, clamp01(p)));
-                if (!readOnly) {
-                  let activeStop = -1;
-                  bar.addEventListener("pointerdown", event => {
-                    // Multitouch: a second finger on an active gradient is ignored.
-                    if (activeStop >= 0) return;
-                    const rect = bar.getBoundingClientRect();
-                    const p = clamp01((event.clientX - rect.left) / rect.width);
-                    const positionOf = index =>
-                      normalize(channels[index].Binding, state[dragKeyFor(index)] ?? channels[index].Binding.Minimum);
-                    activeStop = Math.abs(p - positionOf(0)) <= Math.abs(p - positionOf(1)) ? 0 : 1;
-                    dragging.add(dragKeyFor(activeStop));
-                    try { bar.setPointerCapture(event.pointerId); } catch { /* synthetic pointers cannot capture */ }
-                    moveTo(activeStop, p);
-                  });
-                  bar.addEventListener("pointermove", event => {
-                    if (activeStop < 0) return;
-                    const rect = bar.getBoundingClientRect();
-                    moveTo(activeStop, clamp01((event.clientX - rect.left) / rect.width));
-                  });
-                  const release = event => {
-                    if (activeStop < 0 || !bar.hasPointerCapture(event.pointerId)) return;
-                    activeStop = -1;
-                    dragging.delete(dragKeyFor(0));
-                    dragging.delete(dragKeyFor(1));
-                    applyState();
-                  };
-                  bar.addEventListener("pointerup", release);
-                  bar.addEventListener("pointercancel", release);
-                  channels.forEach((channel, index) => {
-                    attachKeyboard(thumbs[index], channel.Binding,
-                                   () => normalize(channel.Binding, state[dragKeyFor(index)] ?? channel.Binding.Minimum),
-                                   p => moveTo(index, p));
-                  });
-                }
-                paint();
-                register(() => {
-                  if (dragging.has(dragKeyFor(0)) || dragging.has(dragKeyFor(1))) return;
-                  paint();
-                });
-                body.append(bar);
+                addHint(card, "Bind a gradient parameter in the TiXL editor");
                 return card;
               }
 
