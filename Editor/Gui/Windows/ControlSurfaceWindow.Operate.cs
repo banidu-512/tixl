@@ -36,6 +36,9 @@ internal sealed partial class ControlSurfaceWindow
     private readonly Dictionary<Guid, List<float>> _operateHistory = [];
     private readonly Dictionary<(Guid ControlId, ControlSurfaceAxis Axis, int Channel), ControlSurfaceSlotState> _slotStates = [];
 
+    /// <summary>The channels touched by the current step-sequencer drag; persists across the drag's frames.</summary>
+    private readonly HashSet<int> _sequencerTouchedChannels = [];
+
     /// <summary>Latched stop index (0/1) for the widget currently dragged, so dragging stop A
     /// past stop B never swaps handles mid-drag. Used by the range slider. -1 = no drag.</summary>
     private int _activeGradientStop = -1;
@@ -1912,7 +1915,13 @@ internal sealed partial class ControlSurfaceWindow
         ImGui.InvisibleButton("##stepSequencer", new Vector2(contentMax.X - contentMin.X, trackHeight + 13 * scale));
         var drawList = ImGui.GetWindowDrawList();
 
-        var touched = new List<int>();
+        // Per-drag state must persist across frames: a per-frame local re-armed BeginOperateEdit
+        // every frame, and the deactivation branch iterated an empty list, so sequencer edits
+        // never reached the undo stack.
+        if (ImGui.IsItemActivated())
+            _sequencerTouchedChannels.Clear();
+
+        var touched = _sequencerTouchedChannels;
         if (ImGui.IsItemActivated())
         {
             if (ChannelAtPointer(channels, cellWidth, spacing, trackHeight, out var startChannel, out var startValue, out _))

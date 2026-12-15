@@ -5166,6 +5166,27 @@ internal sealed partial class ControlSurfaceWindow : Window
         try
         {
             var clampedValue = Math.Clamp(change.Value, binding.Minimum, binding.Maximum);
+
+            // Browser writes honor the same soft-takeover rules as the editor surface: Catch holds
+            // writes until the movement interval crosses the live value (the slot state carries the
+            // drag's previous value, so the browser's request stream forms the intervals). Override
+            // has no active-drag notion on the request path and behaves like Latest there.
+            if (binding.TakeoverMode != ControlSurfaceTakeoverMode.Latest)
+            {
+                var slot = GetSlotState((change.ControlId, change.Axis, change.Channel));
+                var filtered = ControlSurfaceTakeover.FilterWrite(binding.TakeoverMode,
+                                                                  caught: false,
+                                                                  slot.LastWidgetValue,
+                                                                  clampedValue,
+                                                                  ReadBoundValue(composition, binding));
+                if (filtered is not { } writeValue)
+                    return;
+
+                clampedValue = writeValue;
+                slot.Caught = true;
+                slot.LastWidgetValue = clampedValue;
+            }
+
             var newValue = binding.ComponentIndex >= 0 && input.Value is not InputValue<float>
                                ? CreateComponentInput(input.Value, binding.ComponentIndex, clampedValue)
                                : new InputValue<float>(clampedValue);
@@ -5467,7 +5488,7 @@ internal sealed partial class ControlSurfaceWindow : Window
             yield break;
         }
 
-        if (control.Type == ControlSurfaceControlType.XYPad)
+        if (control.Type is ControlSurfaceControlType.XYPad or ControlSurfaceControlType.PolarPad)
         {
             if (control.XBinding != null)
                 yield return (control.XBinding, ControlSurfaceAxis.X, -1);
