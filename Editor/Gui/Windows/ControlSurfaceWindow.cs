@@ -138,8 +138,11 @@ internal sealed partial class ControlSurfaceWindow : Window
 
         // Consumed here rather than only in DrawContent: with the window hidden the dock tab stops
         // drawing entirely, and an unconsumed toggle would leave a detached second window as a
-        // frozen zombie that can neither close nor reattach.
-        ControlSurfaceNativeWindow.HandlePendingToggle();
+        // frozen zombie that can neither close nor reattach. On the visible path DrawContent stays
+        // authoritative: it detaches only while no value-edit text input is active, so this early
+        // consumption must not preempt that guard.
+        if (!Config.Visible || _valueEditControlId == Guid.Empty)
+            ControlSurfaceNativeWindow.HandlePendingToggle();
 
         // The LAN toggle stops a running dashboard; restart it once the port is released.
         if (_pendingLanRestart && !DashboardIsRunning)

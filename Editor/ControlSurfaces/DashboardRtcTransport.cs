@@ -296,13 +296,18 @@ public sealed class DashboardRtcTransport : IDisposable, IDashboardRealtimeTrans
         }
     }
 
-    private void OnConnectionStateChanged(IRtcPeerConnection _, rtcState state)
+    private void OnConnectionStateChanged(IRtcPeerConnection sender, rtcState state)
     {
         Log.Debug($"Control-surface WebRTC: peer connection state {state}.");
         if (state is rtcState.RTC_FAILED or rtcState.RTC_CLOSED)
         {
             lock (_lock)
             {
+                // A delayed dispatch from an already-disposed peer must not schedule the teardown
+                // of a peer that was created after it: only the current connection may flag.
+                if (!ReferenceEquals(sender, _connection))
+                    return;
+
                 // Flag only: disposing the peer from inside its own native callback risks a
                 // deadlock or native use-after-free; the next signaling poll performs the teardown.
                 _teardownPending = true;
