@@ -58,7 +58,7 @@ internal sealed class MissingOperatorsDialog : ModalDialog
 
     public void Draw()
     {
-        DialogSize = new Vector2(620, 380);
+        DialogSize = new Vector2(620, 420);
         if (BeginDialog("Warning: Missing Symbols"))
         {
             CustomComponents.StylizedText($"{_missingOperatorCount} operators in {_entries.Count} symbols could not be found",
@@ -79,6 +79,20 @@ internal sealed class MissingOperatorsDialog : ModalDialog
             FormInputs.AddVerticalSpace(6);
             CustomComponents.StylizedText("Ableton Link, NDI and MediaPipe operators come from extensions you can install.",
                                           Fonts.FontSmall, UiColors.TextMuted);
+
+            FormInputs.AddVerticalSpace(2);
+            // Same setting as the UI settings page; the checkbox lives here so the toggle is
+            // discoverable where the warning appears. The startup chain in T3Ui reads it.
+            if (FormInputs.AddCheckBox("Show missing symbols warning at startup",
+                                       ref UserSettings.Config.ShowMissingSymbolsWarningOnStartup,
+                                       """
+                                       Warning shown once after startup when symbols use operators that could not be found (missing package or deleted operator).
+                                       The operators stay in your files and the gaps still show in the graph and the startup log; this only hides the summary.
+                                       """,
+                                       UserSettings.Defaults.ShowMissingSymbolsWarningOnStartup))
+            {
+                UserSettings.Save();
+            }
 
             AlignCtaButtons(ManageExtensionsLabel, "Close");
             if (CustomComponents.DrawCtaButton(ManageExtensionsLabel, Icon.None, CustomComponents.ButtonStates.Default))
