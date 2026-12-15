@@ -536,6 +536,34 @@ public sealed class ControlSurfaceWebServerTests
     }
 
     [Fact]
+    public async Task Server_RapidValueChangesCoalesceRealtimePushes()
+    {
+        var layout = CreateLayout();
+        var control = layout.Pages[0].Controls[0];
+        var fake = new FakeDashboardRtcTransport();
+        var port = GetFreePort();
+        await using var server = new ControlSurfaceWebServer(
+            layout,
+            new ControlSurfaceWebServerOptions { Port = port, RealtimeTransport = fake },
+            _ => { });
+        using var client = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        await server.StartAsync();
+
+        // A frame-rate burst of value changes must not send one full-state push per change.
+        for (var i = 1; i <= 10; i++)
+            fake.ReceiveLine(System.Text.Json.JsonSerializer.Serialize(new { controlId = control.Id, value = i / 10f }));
+
+        // The trailing coalesced push fires within the window; give it room to land.
+        await Task.Delay(200);
+
+        var state = await client.GetFromJsonAsync<Dictionary<string, float>>("/api/state");
+        Assert.NotNull(state);
+        Assert.Equal(1f, state[$"{control.Id}"], 4);
+        Assert.InRange(fake.Sent.Count, 2, 4);
+        Assert.Contains($"\"{control.Id}\":1", fake.Sent[^1]);
+    }
+
+    [Fact]
     public async Task Server_RejectsChannelOutsideCompositeRange()
     {
         var layout = CreateLayout();

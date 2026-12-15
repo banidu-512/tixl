@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -379,6 +380,16 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
         _textureFrameVersions.Clear();
         _textureWatchers.Clear();
         _gradientValues.Clear();
+
+        Timer? pushTimer;
+        lock (_realtimePushSync)
+        {
+            pushTimer = _realtimePushTimer;
+            _realtimePushTimer = null;
+            _realtimePushPending = false;
+        }
+
+        pushTimer?.Dispose();
 
         await app.StopAsync(cancellationToken);
         await app.DisposeAsync();
@@ -977,10 +988,63 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
         return Results.Stream(writeFrames, "multipart/x-mixed-replace; boundary=frame");
     }
 
+    /// <summary>
+    /// Full-state pushes are rate-capped: dragging a fader changes a value every frame, and
+    /// serializing plus sending the whole state map at frame rate would drown slower links. The
+    /// first change sends immediately; changes inside the window coalesce into one trailing push.
+    /// </summary>
+    private const int RealtimePushMinimumIntervalMs = 25;
+
+    private long _lastRealtimePushTimestamp;
+    private bool _realtimePushPending;
+    private readonly object _realtimePushSync = new();
+    private Timer? _realtimePushTimer;
+
     private void PushRealtimeState()
     {
+        var transport = _options.RealtimeTransport;
+        if (transport == null)
+            return;
+
+        lock (_realtimePushSync)
+        {
+            var elapsedMs = (Stopwatch.GetTimestamp() - _lastRealtimePushTimestamp) * 1000 / Stopwatch.Frequency;
+            if (elapsedMs >= RealtimePushMinimumIntervalMs)
+            {
+                SendRealtimeState(transport);
+                return;
+            }
+
+            if (_realtimePushPending)
+                return;
+
+            _realtimePushPending = true;
+            _realtimePushTimer ??= new Timer(OnRealtimePushTimer, null, Timeout.Infinite, Timeout.Infinite);
+            _realtimePushTimer.Change(RealtimePushMinimumIntervalMs - (int)elapsedMs, Timeout.Infinite);
+        }
+    }
+
+    private void OnRealtimePushTimer(object? state)
+    {
+        var transport = _options.RealtimeTransport;
+        if (transport == null)
+            return;
+
+        lock (_realtimePushSync)
+        {
+            if (!_realtimePushPending)
+                return;
+
+            _realtimePushPending = false;
+            SendRealtimeState(transport);
+        }
+    }
+
+    private void SendRealtimeState(IDashboardRealtimeTransport transport)
+    {
+        _lastRealtimePushTimestamp = Stopwatch.GetTimestamp();
         // Newtonsoft token: System.Text.Json would serialize JObject's internal structure, not the JSON.
-        _options.RealtimeTransport?.SendJsonLine(BuildStatePayload().ToString(Newtonsoft.Json.Formatting.None));
+        transport.SendJsonLine(BuildStatePayload().ToString(Newtonsoft.Json.Formatting.None));
     }
 
     /// <summary>
@@ -3709,10 +3773,13 @@ public sealed class ControlSurfaceWebServer : IAsyncDisposable
               } catch (error) {
                 setStatus("bad", "Offline");
                 showToast(error.message);
-              } finally {
-                setTimeout(refreshState, document.hidden ? 2000 : 200);
+                } finally {
+                    // The RTC channel pushes every change; the poll only stays as a slow fallback
+                    // and keep-alive, so a LAN dashboard does not hammer the editor with requests.
+                    setTimeout(refreshState, document.hidden ? 2000 : rtcChannel ? 2000 : 200);
+                }
               }
-            }
+
 
             let rtcChannel = null;
 
