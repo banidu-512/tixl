@@ -53,21 +53,10 @@ internal sealed class GeometryToMeshChunks : Instance<GeometryToMeshChunks>, ISt
             GPoints.Value = null;
             ChunkIndices.Value = null;
             ChunkCount.Value = 0;
-            _compiledGeometry = null;
             return;
         }
 
         var writeSizeToScale = WriteSizeToScale.GetValue(context);
-
-        // Compiling the chunks and re-uploading five buffers costs milliseconds on large geometry, and
-        // animated sources re-evaluate this slot every frame with unchanged content. The geometry's
-        // version only moves when a producer actually rebuilt it, so that is the cache key.
-        if (ReferenceEquals(geometry, _compiledGeometry) && geometry.Version == _compiledVersion)
-            return;
-
-        _compiledGeometry = geometry;
-        _compiledVersion = geometry.Version;
-
         _compiler.Compile(geometry, relativeToPartPivots: true);
 
         // Only curves, or polygons with fewer than 3 vertices: nothing to draw, and GPU buffers can't be empty
@@ -391,8 +380,6 @@ internal sealed class GeometryToMeshChunks : Instance<GeometryToMeshChunks>, ISt
     private BufferWithViews? _pointsBuffer;
     private BufferWithViews? _chunkIndicesBuffer;
     private readonly MeshBuffers _meshBuffers = new();
-    private Geometry? _compiledGeometry;
-    private int _compiledVersion;
 
     [Input(Guid = "7f2c9e4b-d631-4a85-b9e7-0c5d8a3f1b62")]
     public readonly InputSlot<Geometry> Geometry = new();

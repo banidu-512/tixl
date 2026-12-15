@@ -12,7 +12,7 @@
 - [**OffsetCurves**](OffsetCurves.md) — Grows or shrinks curve outlines by moving every contour sideways by a fixed distance.
 - [**SubdivideCurves**](SubdivideCurves.md) — Splits long curve segments into shorter ones while keeping short segments intact.
 - [**SubdivideGeometry**](SubdivideGeometry.md) — Splits every polygon of a geometry into quads and optionally smooths it, from linear (Smoothness 0) to Catmull-Clark (1).
-- [**TriangulateGeometry**](TriangulateGeometry.md) — Converts all N-gon faces of a geometry into triangles, remapping corner attributes and part ranges.
+- [**TriangulateGeometry**](TriangulateGeometry.md) — Converts all N-gon faces of a geometry into triangles (fan triangulation for convex faces), remapping corner attributes and part ranges.
 - [**VoronoiFracture**](VoronoiFracture.md) — Fractures a geometry into Voronoi cells around seed points.
 
 ---

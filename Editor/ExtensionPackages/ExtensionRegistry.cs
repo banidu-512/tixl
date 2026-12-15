@@ -46,84 +46,40 @@ internal static partial class ExtensionRegistry
         foreach (var location in locations)
             uris.Add(ToUri(location));
 
-        // Every location is read: the reviewed community list, then this collection's own registry.
-        // Resolving one entry can fetch its tracked version list, so locations are read in order and
-        // the first entry of an id wins, which makes the main registry authoritative.
-        var extensions = new List<ExtensionCatalog.Extension>();
-        var notes = new List<string>();
-        for (var locationIndex = 0; locationIndex < uris.Count; locationIndex++)
+        var registry = await FetchWithCacheAsync(uris, RegistryCacheName, bypassCaches);
+        if (registry.Json == null)
+            return new LoadResult([], registry.Note);
+
+        RegistryFile? registryFile;
+        try
         {
-            var registryUri = uris[locationIndex];
-            var cacheName = locationIndex == 0 ? RegistryCacheName : MirrorCacheName(registryUri);
-            var registry = await FetchWithCacheAsync([registryUri], cacheName, bypassCaches);
-            if (registry.Json == null)
-            {
-                if (!string.IsNullOrEmpty(registry.Note))
-                {
-                    if (locationIndex == 0)
-                    {
-                        notes.Add(registry.Note);
-                    }
-                    else
-                    {
-                        // A mirror that is not published yet must not put a note on the page while the
-                        // reviewed list loaded fine.
-                        Log.Debug($"Extensions: mirror {registryUri.Host} unreachable: {registry.Note}");
-                    }
-                }
+            registryFile = JsonSerializer.Deserialize<RegistryFile>(registry.Json, _jsonOptions);
+        }
+        catch (JsonException e)
+        {
+            return new LoadResult([], $"The list of community extensions is damaged: {e.Message}");
+        }
 
+        var extensions = new List<ExtensionCatalog.Extension>();
+        foreach (var entry in registryFile?.Extensions ?? [])
+        {
+            if (entry == null)
                 continue;
-            }
 
-            RegistryFile? registryFile;
             try
             {
-                registryFile = JsonSerializer.Deserialize<RegistryFile>(registry.Json, _jsonOptions);
+                var extension = await ResolveAsync(entry, registry.Source!, allowFiles: isOverridden, bypassCaches);
+                if (extension != null)
+                    extensions.Add(extension);
             }
-            catch (JsonException e)
+            catch (Exception e)
             {
-                notes.Add($"The list of community extensions at {registryUri.Host} is damaged: {e.Message}");
-                continue;
+                Log.Warning($"Extensions: skipping {entry.Id}: {e.Message}");
             }
-
-            var fromThisRegistry = new List<ExtensionCatalog.Extension>();
-            foreach (var entry in registryFile?.Extensions ?? [])
-            {
-                if (entry == null)
-                    continue;
-
-                try
-                {
-                    var extension = await ResolveAsync(entry, registry.Source!, allowFiles: isOverridden, bypassCaches);
-                    if (extension != null)
-                        fromThisRegistry.Add(extension);
-                }
-                catch (Exception e)
-                {
-                    Log.Warning($"Extensions: skipping {entry.Id}: {e.Message}");
-                }
-            }
-
-            AddMissing(fromThisRegistry, extensions);
         }
 
-        return new LoadResult(extensions, notes.Count > 0 ? string.Join(" ", notes) : null);
+        return new LoadResult(extensions, registry.Note);
     }
-
-    /// <summary>Appends the candidates whose id is not in <paramref name="target"/> yet, so the first
-    /// registry that lists an id wins and a mirror cannot shadow the reviewed entry.</summary>
-    internal static void AddMissing(IEnumerable<ExtensionCatalog.Extension> candidates, List<ExtensionCatalog.Extension> target)
-    {
-        var known = target.Select(extension => extension.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var candidate in candidates)
-        {
-            if (known.Add(candidate.Id))
-                target.Add(candidate);
-        }
-    }
-
-    private static string MirrorCacheName(Uri registryUri)
-        => RegistryCacheName + "-" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(registryUri.AbsoluteUri)))[..16];
 
     private static async Task<ExtensionCatalog.Extension?> ResolveAsync(RegistryEntry entry, Uri registryUri, bool allowFiles, bool bypassCaches)
     {
@@ -164,12 +120,6 @@ internal static partial class ExtensionRegistry
             versions = entry.Versions ?? [];
             versionsBaseUri = registryUri;
         }
-
-        // An entry with no published versions is a placeholder in someone's collection, not a problem:
-        // it simply isn't listed yet. Only a version list that has entries but none for this editor
-        // is worth a log line.
-        if (versions.Count == 0)
-            return null;
 
         var chosen = ChooseVersion(versions, entry.MaxTixlVersion, Program.Version);
         if (chosen == null)
@@ -368,13 +318,8 @@ internal static partial class ExtensionRegistry
         string? Notes,
         string? Yanked);
 
-    /** Every location is read and its entries merged; an id listed more than once keeps the first entry.
-        Mirrors can be added here; the order also decides which entry wins. */
-    private static readonly string[] DefaultLocations =
-    [
-        "https://raw.githubusercontent.com/tixl3d/extensions/main/registry.json",
-        "https://raw.githubusercontent.com/banidu-512/tixl-extensions-banidu/main/registry.json",
-    ];
+    /** Mirrors can be added here; they are tried in order. */
+    private static readonly string[] DefaultLocations = ["https://raw.githubusercontent.com/tixl3d/extensions/main/registry.json"];
 
     private static string CacheDirectory => Path.Combine(InstalledExtensions.Directory, ".cache");
 

@@ -65,16 +65,11 @@ internal static class ShaderLinter
 
     private static void TryDelete(string filePath)
     {
-        // Most extension and example packages carry no shader sources, so there is often no file to
-        // remove; a missing file is not a failure.
-        if (!File.Exists(filePath))
-            return;
-
         try
         {
             File.Delete(filePath);
         }
-        catch (Exception e) when (e is not (FileNotFoundException or DirectoryNotFoundException))
+        catch (Exception e)
         {
             Log.Error($"{nameof(ShaderLinter)}: failed to delete {filePath}: {e.Message}");
         }

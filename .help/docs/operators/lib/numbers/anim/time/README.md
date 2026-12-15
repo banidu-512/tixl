@@ -2,6 +2,7 @@
 
 ## Operators
 
+- [**AbletonLinkSync**](AbletonLinkSync.md) — Synchronizes with Ableton Link sessions (experimental).
 - [**ClipTime**](ClipTime.md) — Returns the current playback time in bars.
 - [**ConvertTime**](ConvertTime.md) — Converts time between seconds and bars using the current BPM rate.
 - [**DateTimeInSecs**](DateTimeInSecs.md) — Returns the seconds since 1970 (Unix time).

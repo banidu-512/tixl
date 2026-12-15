@@ -44,16 +44,8 @@ internal static class ColorEditPopup
         // Track if popup was open in the previous frame
         _ = ImGui.IsPopupOpen(PopupId);
 
-        var beganPopup = ImGui.BeginPopup(PopupId, dontCloseIfColorPicking);
-
-        if (beganPopup)
+        if (ImGui.BeginPopup(PopupId, dontCloseIfColorPicking))
         {
-            // The renderer only copies draw lists registered with the control-surface native-detach
-            // subtree; a popup is its own ImGui window, so register it — but only when the popup was
-            // opened from that window, or detached surfaces would pick up unrelated popups.
-            if (T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.RegisterPopups)
-                T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.RegisterCurrentList();
-
             if (_openedId != id && OpenBesideRect is { } besideRect)
                 ImGui.SetWindowPos(GetPositionBeside(besideRect, popupSize));
 
@@ -64,7 +56,7 @@ internal static class ColorEditPopup
                 ColorUsage.CollectUsedColors(composition);
             }
 
-            var drawList = T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.PopupCanvasList;
+            var drawList = ImGui.GetForegroundDrawList();
             DrawDragHandle(drawList);
             ImGui.ColorConvertRGBtoHSV(color.X, color.Y, color.Z, out var hNormalized, out var linearSaturation, out var v);
 
@@ -104,6 +96,7 @@ internal static class ColorEditPopup
         ImGui.PopStyleVar();
         return edited;
     }
+
     /** Right of the rect, or left of it where the display is too narrow, top-aligned and kept on the display. */
     private static Vector2 GetPositionBeside(ImRect rect, Vector2 popupSize)
     {
@@ -745,8 +738,6 @@ internal static class ColorEditPopup
         _isHoveringColor = false;
 
         ImGui.BeginChild("##swatches");
-        if (T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.RegisterPopups)
-            T3.Editor.Gui.Windows.ControlSurfaceNativeWindow.RegisterCurrentList();
         ImGui.PushStyleVar(ImGuiStyleVar.ItemSpacing, Vector2.Zero);
        // FormInputs.AddVerticalSpace(2);
         ImGui.Indent(10);

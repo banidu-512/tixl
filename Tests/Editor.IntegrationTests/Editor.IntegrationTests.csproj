@@ -6,20 +6,13 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <IsPackable>false</IsPackable>
         <RootNamespace>Editor.IntegrationTests</RootNamespace>
-        <!-- Rug.Osc ships a signed net461 assembly, same as the editor uses. -->
-        <NoWarn>$(NoWarn);NU1701</NoWarn>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
         <PackageReference Include="xunit" Version="2.9.3" />
         <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
-        <!-- Sends real OSC datagrams so the editor's shared OSC receiver is exercised end to end. -->
-        <PackageReference Include="Rug.Osc" Version="1.2.5" />
     </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\TiXL.DebugClient\TiXL.DebugClient.csproj" />
-        <!-- Unit tests for editor-assembly helpers (collab wire parsing) run without the
-             editor fixture; the project reference makes CollabProtocol visible to them. -->
-        <ProjectReference Include="..\..\Editor\Editor.csproj" />
     </ItemGroup>
 </Project>

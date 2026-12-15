@@ -151,14 +151,6 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
                          && OutputWindowHandling.Presenting.Count == 0;
             if (ProgramWindows.Main.IsMinimized && UserSettings.Config.SuspendRenderingWhenHidden && isIdle)
             {
-                // A minimized editor must keep the show alive: laser outputs stream from the
-                // setup, and skipping their pump stops fresh frames — the streams' frame
-                // watchdog blanks the beam after its grace period. The laser pump is pure
-                // graph evaluation (no ImGui), so it runs here at the sleep cadence (~10 Hz);
-                // the streams loop their last frame in between.
-                if (T3.Core.Output.LaserDriverEnabled.Enabled)
-                    LaserDriver.Update();
-
                 Thread.Sleep(100);
                 return;
             }
@@ -185,31 +177,15 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
 
             ImGui.NewFrame();
 
-            // A managed exception unwinding after NewFrame must end the frame before it escapes:
-            // the next NewFrame would hit cimgui's "Forgot to call Render() or EndFrame()" assert
-            // and abort the process (observed on Linux at the first frame after project load).
-            // SEH assertions keep their dedicated handling below; everything else is logged with
-            // its stack and rethrown so the render loop's consecutive-failure exit still works.
-            var frameEnded = false;
-            try
-            {
-
             // Publish the focused project's setup for operators, then keep the content-source list in
             // step with the live send ops — both independent of which windows are open.
             OutputSetupHandling.UpdateFrame();
             ContentSourceSync.UpdateFrame();
-            LaserRoutingSync.UpdateFrame();
 
             // Drive projection-mapping outputs: renders each bound output's composite every frame
             // (so its content evaluates even when nothing shows it) and hands it to that output's
             // display window. Must run before the output windows' back buffers are bound below.
             OutputPresentation.UpdatePresentation();
-
-            // Laser outputs present no composite — their frame streams from the camera routed to
-            // them in the graph. Pump those streams here, every frame, so lasers stream whatever
-            // view the editor shows.
-            if (T3.Core.Output.LaserDriverEnabled.Enabled)
-                LaserDriver.Update();
 
             DrawOutputWindows();
 
@@ -223,7 +199,6 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
                 ProgramWindows.RefreshViewport();
 
                 ImGui.Render();
-                frameEnded = true;
                 SdlImGuiInput.ApplyRequestedCursor();
 
                 // Presenting the stall overlay discarded the cleared back buffer of this frame.
@@ -249,21 +224,6 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
             // capture is exact. The kept copy outlives Present, which discards the back buffer.
             ProgramWindows.CaptureUiFrame();
             ProgramWindows.ServePendingUiCapture();
-            }
-            catch (Exception e)
-            {
-                // A managed error (e.g. a graph race) unwinding anywhere after NewFrame would leave
-                // ImGui mid-frame: end it so the process survives to retry, then rethrow into the
-                // render loop's consecutive-failure counter (which exits through normal shutdown
-                // once rendering keeps failing).
-                Log.Error($"Frame failed after NewFrame; ending it before rethrow:\n{e}");
-                if (!frameEnded)
-                {
-                    try { ImGui.EndFrame(); } catch { /* best-effort cleanup */ }
-                }
-
-                throw;
-            }
         }
 
         T3Metrics.CpuFrameCompleted();
@@ -312,50 +272,7 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         lock (_contextLock)
         {
             PrepareData(drawData);
-
-            // Native detach spike: render the main view without the control-surface window's list,
-            // then render just that list into the detached second window.
-            var detachedWindow = ControlSurfaceNativeWindow.NativeWindow;
-            if (detachedWindow == null)
-            {
-                DrawData(drawData, drawData.DisplayPos, drawData.DisplaySize, _ => true);
-                return;
-            }
-
-            var capturedPos = ControlSurfaceNativeWindow.CapturedPos;
-            var capturedSize = ControlSurfaceNativeWindow.CapturedSize;
-
-            // The surface's lists (its window plus registered child panes) are captured by pointer.
-            // Popups and tooltips spawned by detached content cannot be identified exactly (ImGui.NET
-            // exposes no owner metadata), so they render over the hidden ghost slot in the main view —
-            // a small cosmetic gap. Any rect-based heuristic leaks main-view windows instead, which is
-            // far worse.
-            unsafe bool BelongsToSurface(ImDrawListPtr list)
-                => ControlSurfaceNativeWindow.IsOwnList((IntPtr)list.NativePtr) || list.CmdBuffer.Size == 0;
-
-            DrawData(drawData, drawData.DisplayPos, drawData.DisplaySize, list => !BelongsToSurface(list));
-
-            detachedWindow.PrepareRenderingFrame();
-            // Scale to fit when the second window is smaller than the captured surface, but
-            // never zoom past 1:1: enlarging the window keeps the widgets at their native size
-            // (matching the editor and the fixed-grid surface) instead of blowing them up, and
-            // spare space collects at the bottom/right like the in-editor top-left anchoring.
-            var windowSize = new Vector2(detachedWindow.Width, detachedWindow.Height);
-            var surfaceScale = capturedSize.X > 0 && capturedSize.Y > 0
-                ? MathF.Min(1f, MathF.Min(windowSize.X / capturedSize.X, windowSize.Y / capturedSize.Y))
-                : 1f;
-            // Shrink-to-fit centers (small windows read as a filled dashboard); native size pins
-            // the surface to the window's top-left corner.
-            var viewportOrigin = surfaceScale < 1f
-                ? (windowSize - capturedSize * surfaceScale) * 0.5f
-                : Vector2.Zero;
-            DrawData(drawData,
-                     capturedPos,
-                     capturedSize,
-                     BelongsToSurface,
-                     viewportOrigin,
-                     surfaceScale);
-            detachedWindow.SwapChain.Present(0);
+            DrawData(drawData);
         }
     }
 
@@ -410,12 +327,12 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
     //Note : mrvux : unless you use multi viewport, you can set to 1, I leave 16 for safety here since it's only called once per frame, better than accumulating GC
     private readonly T3.Graphics.Viewport[] _prevViewports = new T3.Graphics.Viewport[16];
 
-    private void DrawData(ImDrawDataPtr drawData, Vector2 renderOrigin, Vector2 renderSize, Func<ImDrawListPtr, bool> listFilter,
-                          Vector2 viewportOrigin = default, float scale = 1f)
+    private void DrawData(ImDrawDataPtr drawData)
     {
         // Setup orthographic projection matrix into our constant buffer
-        // Our visible imgui space lies from renderOrigin (top left) to renderOrigin+renderSize (bottom right).
-        var projectionMatrix = Matrix4x4.CreateOrthographicOffCenter(renderOrigin.X, renderOrigin.X + renderSize.X, renderOrigin.Y + renderSize.Y, renderOrigin.Y, -1.0f, 1.0f);
+        // Our visible imgui space lies from draw_data->DisplayPos (top left) to draw_data->DisplayPos+data_data->DisplaySize (bottom right). 
+        var imGuiIO = ImGui.GetIO();
+        var projectionMatrix = Matrix4x4.CreateOrthographicOffCenter(0.0f, imGuiIO.DisplaySize.X, imGuiIO.DisplaySize.Y, 0.0f, -1.0f, 1.0f);
 
         ResourceUtils.WriteDynamicBufferData<Matrix4x4>(_deviceContext, _vertexConstantBuffer, projectionMatrix);
 
@@ -423,8 +340,8 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         // dozen reads from the driver, which is a thing Vulkan cannot do at all.
         _deviceContext.PushState(StateGroups.All);
 
-        // Setup viewport (origin + scale place the projection, e.g. letterboxed in the detached window)
-        _deviceContext.Rasterizer.SetViewport(viewportOrigin.X, viewportOrigin.Y, renderSize.X * scale, renderSize.Y * scale);
+        // Setup viewport
+        _deviceContext.Rasterizer.SetViewport(0, 0, drawData.DisplaySize.X, drawData.DisplaySize.Y);
 
         // Bind shader and vertex buffers
         int stride = Unsafe.SizeOf<ImDrawVert>();
@@ -452,17 +369,13 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
         // Render command lists
         int vtxOffset = 0;
         int idxOffset = 0;
-        Vector2 pos = renderOrigin;
+        Vector2 pos = drawData.DisplayPos;
         for (int n = 0; n < drawData.CmdListsCount; n++)
         {
             var cmdList = drawData.CmdLists[n];
-            var renderList = listFilter(cmdList);
             for (int cmdI = 0; cmdI < cmdList.CmdBuffer.Size; cmdI++)
             {
                 var cmd = cmdList.CmdBuffer[cmdI];
-                if (!renderList)
-                    continue;
-
                 if (cmd.UserCallback != IntPtr.Zero)
                 {
                     // Markers rather than functions: the sampler switch is the only callback the editor emits.
@@ -481,10 +394,8 @@ internal sealed class WindowsUiContentDrawer : IUiContentDrawer<Device>
                 }
                 else
                 {
-                    var scissorMin = (new Vector2(cmd.ClipRect.X, cmd.ClipRect.Y) - pos) * scale + viewportOrigin;
-                    var scissorMax = (new Vector2(cmd.ClipRect.Z, cmd.ClipRect.W) - pos) * scale + viewportOrigin;
-                    _deviceContext.Rasterizer.SetScissorRectangle((int)scissorMin.X, (int)scissorMin.Y,
-                                                                  (int)scissorMax.X, (int)scissorMax.Y);
+                    _deviceContext.Rasterizer.SetScissorRectangle((int)(cmd.ClipRect.X - pos.X), (int)(cmd.ClipRect.Y - pos.Y),
+                                                                  (int)(cmd.ClipRect.Z - pos.X), (int)(cmd.ClipRect.W - pos.Y));
 
                     //This set native pointer without using QueryInterface or new, which allows a "GC free" cast
 

@@ -18,7 +18,6 @@ See also: [MirrorRepeat], [KochKaleidoskope], [Crop]
 | **Stretch** (Vector2) | Scales the image horizontally (X) and vertically (Y). |
 | **Scale** (Single) | — |
 | **Rotation** (Single) | Rotation in degrees. |
-| **Pivot** (Vector2) | Center for Scale and Rotation, relative to the image center and in the same units as Offset.<br/>Moving it alone leaves the image in place, so a detail can be zoomed into without changing Offset. |
 | **Resolution** (Int2) | Overrides the output resolution. If 0, the resolution of the input image is used. |
 | **ResolutionFactor** (Vector2) | Multiplies the output resolution. Values below 1 can be used to downscale the image. |
 | **GenerateMips** (Boolean) | — |

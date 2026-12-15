@@ -20,17 +20,10 @@ internal static partial class ProjectsPanel
         ProjectListOrder.Refresh();
         var projects = ProjectListOrder.SortedProjects;
 
-        // This machine's show-control projects (boygroup deploys, collab downloads) list in their
-        // own section above, so the grouped list stays the local one.
-        var isNetworkProject = (EditorSymbolPackage p) => NetworkProjectRegistry.KindFor(p.Folder) != null;
-
         if (!ProjectListOrder.IsGrouping)
         {
             for (var index = 0; index < projects.Count; index++)
             {
-                if (isNetworkProject(projects[index]))
-                    continue;
-
                 DrawProjectItem(window, projects[index]);
             }
 
@@ -39,7 +32,7 @@ internal static partial class ProjectsPanel
 
         for (var index = 0; index < projects.Count; index++)
         {
-            if (ProjectListOrder.GetGroupIndex(projects[index].Id) < 0 && !isNetworkProject(projects[index]))
+            if (ProjectListOrder.GetGroupIndex(projects[index].Id) < 0)
                 DrawProjectItem(window, projects[index]);
         }
 

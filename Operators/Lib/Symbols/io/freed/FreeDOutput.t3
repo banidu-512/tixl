@@ -7,6 +7,10 @@
       "DefaultValue": false
     },
     {
+      "Id": "9a0b1c2d-3e4f-4a6b-b7c8-d9e0f1a2b3c4"/*LocalIpAddress*/,
+      "DefaultValue": ""
+    },
+    {
       "Id": "a0b1c2d3-e4f5-4a7b-c8d9-e0f1a2b3c4d5"/*TargetIpAddress*/,
       "DefaultValue": ""
     },

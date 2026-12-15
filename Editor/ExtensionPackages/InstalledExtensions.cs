@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using T3.Core.Compilation;
-using T3.Core.Logging;
 using T3.Core.Settings;
 
 namespace T3.Editor.ExtensionPackages;
@@ -17,7 +16,7 @@ namespace T3.Editor.ExtensionPackages;
 /// </summary>
 internal static class InstalledExtensions
 {
-    internal sealed record InstalledExtension(string Id, string Title, string Version, string Sha256, string? Description = null);
+    internal sealed record InstalledExtension(string Id, string Title, string Version, string Sha256);
 
     /** An extension ready to load: its package folder, the folder with its assembly, and how to read it. */
     internal readonly record struct LoadableExtension(string Folder, string AssemblyDirectory, bool IsSource);

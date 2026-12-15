@@ -26,21 +26,6 @@ internal abstract class Window
     /// <summary>Override the window's inner-content backdrop (ImGui ChildBg). Null inherits the shared
     /// Panel Background; set it to give a window its own themeable background (e.g. the graph canvas).</summary>
     protected virtual Color? InnerBackgroundColor => null;
-
-    /// <summary>Flags for the window's outer Begin. Windows can add runtime-conditional flags here,
-    /// e.g. the control-surface window hides its chrome while natively detached.</summary>
-    protected virtual ImGuiWindowFlags BeginWindowFlags => WindowFlags;
-
-    /// <summary>Flags for the inner content child. Independent of <see cref="BeginWindowFlags"/> so a
-    /// window can hide its outer chrome without affecting how its content behaves.</summary>
-    protected virtual ImGuiWindowFlags InnerChildFlags => WindowFlags;
-
-    /// <summary>
-    /// Windows can force their outer position and size on every frame, e.g. the natively detached
-    /// control-surface window tracks the second OS window's size. Null keeps ImGui's own size
-    /// handling. While a value is returned it overrides docking and user dragging.
-    /// </summary>
-    protected virtual (Vector2 Pos, Vector2 Size)? ForcedFrameRect => null;
     protected string? MenuTitle;
 
 
@@ -98,17 +83,11 @@ internal abstract class Window
         if (!_wasVisible)
         {
             var size = WindowSizeOverride * T3Ui.UiScaleFactor;
-
-            // A size larger than the viewport puts the window's bottom rows permanently outside
-            // the visible area - scrolling reaches its max while the last rows stay cut (the
-            // Settings window shipped 1000px tall). Clamp to what the screen can show.
-            var viewport = ImGui.GetMainViewport();
-            var maxSize = Vector2.Max(new Vector2(320, 240), viewport.WorkSize - new Vector2(24, 24));
-            size = Vector2.Clamp(size, new Vector2(320, 240), maxSize);
             ImGui.SetNextWindowSize(size);
 
             if (CenterOnAppearing)
             {
+                var viewport = ImGui.GetMainViewport();
                 ImGui.SetNextWindowPos(viewport.GetCenter() - size * 0.5f);
             }
 
@@ -126,14 +105,6 @@ internal abstract class Window
             ImGui.SetNextWindowFocus();
         }
 
-        // Applied before Begin so per-frame rect overrides win over docking and the one-shot
-        // size path above; null (the default) leaves every other window untouched.
-        if (ForcedFrameRect is { } forcedRect)
-        {
-            ImGui.SetNextWindowPos(forcedRect.Pos, ImGuiCond.Always);
-            ImGui.SetNextWindowSize(forcedRect.Size, ImGuiCond.Always);
-        }
-
         var borderWidthForFloatingWindows = _wasDockedLastFrame ? 0 : 2;
 
         ImGui.PushStyleVar(ImGuiStyleVar.WindowBorderSize, borderWidthForFloatingWindows);
@@ -142,8 +113,8 @@ internal abstract class Window
 
         // Draw output window
         var isVisible = mayNotClose
-            ? ImGui.Begin(WindowDisplayTitle, BeginWindowFlags)
-            : ImGui.Begin(WindowDisplayTitle, ref Config.Visible, BeginWindowFlags);
+            ? ImGui.Begin(WindowDisplayTitle, WindowFlags)
+            : ImGui.Begin(WindowDisplayTitle, ref Config.Visible, WindowFlags);
 
         if (isVisible)
         {
@@ -187,7 +158,7 @@ internal abstract class Window
 
                 ImGui.BeginChild("inner", ImGui.GetContentRegionAvail(),
                     ImGuiChildFlags.Borders | ImGuiChildFlags.AlwaysUseWindowPadding,
-                    ImGuiWindowFlags.NoMove | preventMouseScrolling | InnerChildFlags);
+                    ImGuiWindowFlags.NoMove | preventMouseScrolling | WindowFlags);
 
                 var idBefore = ImGui.GetID(0);
 
@@ -246,7 +217,7 @@ internal abstract class Window
     private static Window? _windowToFocusAfterLayoutChange;
     private static int _layoutChangeFocusFrame;
 
-    internal void DrawMenuItemToggle(string? keyboardShortcut = null)
+    internal void DrawMenuItemToggle()
     {
         if (AllowMultipleInstances)
         {
@@ -264,8 +235,7 @@ internal abstract class Window
                 ? Config.Title
                 : MenuTitle;
 
-            if (CustomComponents.DrawMenuItem(menuTitle.GetHashCode(), Icon.None, menuTitle, keyboardShortcut, isChecked: Config.Visible,
-                                              reserveIconColumn: false,
+            if (CustomComponents.DrawMenuItem(menuTitle.GetHashCode(), Icon.None, menuTitle, isChecked: Config.Visible, reserveIconColumn: false,
                                               state: Config.Visible ? CustomComponents.ButtonStates.Emphasized : CustomComponents.ButtonStates.Default))
             {
                 Config.Visible = !Config.Visible;

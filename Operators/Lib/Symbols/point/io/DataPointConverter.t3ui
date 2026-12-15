@@ -1,281 +1,156 @@
 {
   "FormatVersion": 3,
   "Id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d"/*DataPointConverter*/,
-  "Description": "Loads a CSV or JSON file and routes its columns into a point buffer, and can export the mapped points back to CSV or JSON.\n\nEvery point attribute has a dropdown that selects the file column to read from; dropdowns list the CSV header names. Columns are matched by name, so their order does not matter. Unmapped attributes keep their defaults: position 0, scale, color and F1/F2 at 1, and an identity rotation. Numeric cells may carry unit suffixes such as \"m\", \"°\" or \"W\".\n\nRotation X/Y/Z are Euler angles in degrees. Mapping a Rotation W column switches to quaternion components (W, X, Y, Z).\n\nConvert reloads the file, Export writes the mapped points back out as CSV (Euler degrees) or JSON (quaternions).\n\nAKA: csv to points, json to points, fixture import",
+  "Description": "Converts point data from CSV or JSON files into a GPU structured buffer of Point objects. It supports custom column mapping for CSV files and can export the converted points back to CSV or JSON.",
   "SymbolTags": "8",
   "InputUis": [
     {
-      "InputId": "0133a57c-dd33-43ab-bec0-961f72d44333"/*InvertRotZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1620.0
-      },
-      "Description": "Negates the mapped Rotation Z angle. With a quaternion rotation, all three switches together conjugate the quaternion (the inverse rotation)."
-    },
-    {
-      "InputId": "074a03c5-08a8-4edc-9906-edef98dbb754"/*RotationZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 450.0
-      },
-      "Description": "CSV column for the Z Euler angle in degrees, or the Z component once a Rotation W column is mapped.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "1074083c-0ede-4821-9a64-381fc19502dc"/*PositionY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 600.0
-      },
-      "Description": "CSV column copied into Position.Y. Unmapped keeps 0.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "1ad9c3d6-5497-4be4-8f3d-ed935ca7e1ae"/*ColorA*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 975.0
-      },
-      "Description": "CSV column copied into the alpha channel. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "1b668fd3-5ad8-4e50-8ad3-359d3de9b404"/*PositionX*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 525.0
-      },
-      "GroupTitle": "Position",
-      "Description": "CSV column copied into Position.X. Unmapped keeps 0.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "25e7cb49-2364-4d41-bce9-9cf5affcc17f"/*InvertRotY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1575.0
-      },
-      "Description": "Negates the mapped Rotation Y angle. With a quaternion rotation, all three switches together conjugate the quaternion (the inverse rotation)."
-    },
-    {
-      "InputId": "2b3c4d5e-6f7a-4b1c-9d8e-2f3a4b5c6d7e"/*Export*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 150.0
-      },
-      "Description": "Writes the mapped points to ExportFilePath. The extension picks CSV or JSON."
-    },
-    {
-      "InputId": "2d59cb93-d544-42c9-ade4-2f871110ca0d"/*F2*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1425.0
-      },
-      "Description": "CSV column copied into the custom F2 attribute. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "4cf2dead-6843-4ec6-a8b7-a639b4bb63f4"/*ColorB*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 900.0
-      },
-      "Description": "CSV column copied into the blue channel. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "4d04391e-b271-4617-8328-0655bc8e4065"/*InvertX*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1395.0
-      },
-      "Description": "Flips the mapped X positions around the origin"
-    },
-    {
-      "InputId": "4d5e6f7a-8b9c-4d1e-9f8a-4b5c6d7e8f9a"/*Convert*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 150.0
-      },
-      "Description": "Force one re-read of the file. Same as Reload."
-    },
-    {
-      "InputId": "537605b3-5d85-4989-bf95-3324107b34c7"/*FilePath*/,
+      "InputId": "1a2b3c4d-5e6f-4a1b-8c9d-1e2f3a4b5c6d"/*FilePath*/,
       "Position": {
         "X": -200.0,
         "Y": 0.0
       },
-      "GroupTitle": "CSV File",
-      "Description": "CSV file to read. Its first row supplies the column names used by the mapping dropdowns.",
-      "Usage": "FilePath",
-      "FileFilter": "csv"
+      "GroupTitle": "File Settings",
+      "Description": "The path to the input CSV or JSON file containing the point data.",
+      "Usage": "FilePath"
     },
     {
-      "InputId": "615c1c23-ec00-401b-8dca-1e42f8b4b542"/*InvertZ*/,
+      "InputId": "2b3c4d5e-6f7a-4b1c-9d8e-2f3a4b5c6d7e"/*ExportFilePath*/,
       "Position": {
         "X": -200.0,
-        "Y": 1485.0
+        "Y": 975.0
       },
-      "Description": "Flips the mapped Z positions around the origin"
+      "GroupTitle": "Export Settings",
+      "Description": "The path where the converted point data will be saved when you trigger the export. Supports .csv and .json.",
+      "Usage": "OutputFilePath"
     },
     {
-      "InputId": "6f7a8b9c-0d1e-4f2a-8b3c-4d5e6f7a8b9c"/*ExportFilePath*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 150.0
-      },
-      "Description": "Destination of the export. The extension picks the format: .csv writes Euler degrees, .json writes quaternion components.",
-      "Usage": "Default"
-    },
-    {
-      "InputId": "723a2460-2db4-485d-9763-42f00c987350"/*ColorG*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 825.0
-      },
-      "Description": "CSV column copied into the green channel. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "73b148ac-4669-4738-b18d-4790adf174ba"/*ScaleZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1275.0
-      },
-      "Description": "CSV column copied into Scale.Z. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "7854f719-d7a4-42c5-b52d-22ae1f0e76b1"/*ColorR*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 750.0
-      },
-      "GroupTitle": "Color",
-      "Description": "CSV column copied into the red channel. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "79a8e58f-3d99-46ff-b717-562cf41995c6"/*RotationOffset*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1755.0
-      },
-      "Description": "Extra rotation in degrees (yaw, pitch, roll) applied on top of the mapped orientation"
-    },
-    {
-      "InputId": "9217e8a1-470f-478f-8756-8a76bb0f8bd8"/*PositionOffset*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1710.0
-      },
-      "Description": "World-space offset added to every mapped position after the invert switches"
-    },
-    {
-      "InputId": "a1037cf2-10db-432e-a65d-526e2cd58583"/*RotationY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 375.0
-      },
-      "Description": "CSV column for the Y Euler angle in degrees, or the Y component once a Rotation W column is mapped.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "ba625921-0efd-49f9-b7f5-b335bb39c6c3"/*PositionZ*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 675.0
-      },
-      "Description": "CSV column copied into Position.Z. Unmapped keeps 0.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "bd3a1311-caee-4283-83a4-59b93a971d38"/*ScaleX*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1125.0
-      },
-      "GroupTitle": "Scale",
-      "Description": "CSV column copied into Scale.X. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "c0c0058d-d19f-4785-9608-313bddad9be2"/*InvertY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1440.0
-      },
-      "Description": "Flips the mapped Y positions around the origin"
-    },
-    {
-      "InputId": "c2d008e4-5553-465c-a9fc-b8c7d41f2296"/*ColorIs0To255*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1050.0
-      },
-      "Description": "Divides mapped color channels by 255, for 8-bit color columns."
-    },
-    {
-      "InputId": "cc323942-e0e7-4a66-84d3-066fa23c3ed7"/*ScaleY*/,
-      "Position": {
-        "X": -200.0,
-        "Y": 1200.0
-      },
-      "Description": "CSV column copied into Scale.Y. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
-    },
-    {
-      "InputId": "d8311eeb-ab1e-4d51-bb6c-3a416868a4a5"/*Reload*/,
+      "InputId": "3c4d5e6f-7a8b-4c1d-8e9f-3a4b5c6d7e8f"/*Convert*/,
       "Position": {
         "X": -200.0,
         "Y": 75.0
       },
-      "Description": "Re-reads the file after its contents changed on disk."
+      "Description": "A trigger to start the conversion process. This reads the input file and generates the point buffer based on the column mappings below."
     },
     {
-      "InputId": "dce9bb44-a12e-4c28-876d-d6fd7c19af16"/*RotationW*/,
+      "InputId": "4c7e6d5a-8f9b-4c1d-9e2a-3b4c5d6e7f8a"/*CsvPosXMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 150.0
+      },
+      "GroupTitle": "Column Mapping: Position",
+      "Description": "The name of the column/property for the point's X position.",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "4d5e6f7a-8b9c-4d1e-9f8a-4b5c6d7e8f9a"/*Export*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 1050.0
+      },
+      "Description": "A trigger to save the generated point buffer to the specified ExportFilePath."
+    },
+    {
+      "InputId": "5d6f7a8b-9c1d-4e2f-8a3b-5c4d6e7f8a9b"/*CsvPosYMapping*/,
       "Position": {
         "X": -200.0,
         "Y": 225.0
       },
-      "Description": "CSV column for the quaternion W component. Mapping it switches Rotation X/Y/Z to quaternion components.",
-      "Usage": "CustomDropdown"
+      "Description": "The name of the column/property for the point's Y position.",
+      "Usage": "Default"
     },
     {
-      "InputId": "e03929c8-b50f-4c46-b283-74b76d1fcc58"/*RotationX*/,
+      "InputId": "6e5a4b3c-9d2e-4f3a-8b4c-5d6e7f8a9b1c"/*CsvPosZMapping*/,
       "Position": {
         "X": -200.0,
         "Y": 300.0
       },
-      "Description": "CSV column for the X Euler angle in degrees, or the X component once a Rotation W column is mapped.",
-      "Usage": "CustomDropdown"
+      "Description": "The name of the column/property for the point's Z position.",
+      "Usage": "Default"
     },
     {
-      "InputId": "eaefda89-f7ad-4456-be37-ed9d4e6b0245"/*F1*/,
+      "InputId": "7f4b5c6d-8e3f-4a1b-9c2d-3e4f5a6b7c8d"/*CsvRotXMapping*/,
       "Position": {
         "X": -200.0,
-        "Y": 1350.0
+        "Y": 375.0
       },
-      "GroupTitle": "Custom Attributes",
-      "Description": "CSV column copied into the custom F1 attribute. Unmapped keeps 1.",
-      "Usage": "CustomDropdown"
+      "GroupTitle": "Column Mapping: Rotation",
+      "Description": "The name of the column/property for the point's X rotation (Euler angle or Quaternion component).",
+      "Usage": "Default"
     },
     {
-      "InputId": "fe1a935d-9cb2-4f08-8a6f-7fdb97977b26"/*InvertRotX*/,
+      "InputId": "8a3c2d1e-9f4a-4b5c-d6e7-f8a9b0c1d2e3"/*CsvRotYMapping*/,
       "Position": {
         "X": -200.0,
-        "Y": 1530.0
+        "Y": 450.0
       },
-      "Description": "Negates the mapped Rotation X angle. With a quaternion rotation, all three switches together conjugate the quaternion (the inverse rotation)."
+      "Description": "The name of the column/property for the point's Y rotation (Euler angle or Quaternion component).",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "9b2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f"/*CsvRotZMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 525.0
+      },
+      "Description": "The name of the column/property for the point's Z rotation (Euler angle or Quaternion component).",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "a2c1e3d4-f5a6-4b7c-8d9e-0f1a2b3c4d5e"/*CsvScaleXMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 675.0
+      },
+      "GroupTitle": "Column Mapping: Scale",
+      "Description": "The name of the column/property for the point's X scale.",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "b3d4e5f6-a7b8-4c9d-2e1f-0a9b8c7d6e5f"/*CsvScaleYMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 750.0
+      },
+      "Description": "The name of the column/property for the point's Y scale.",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "c4e5f6a7-b8c9-4d0e-8f2a-9b8c7d6e5f4c"/*CsvScaleZMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 825.0
+      },
+      "Description": "The name of the column/property for the point's Z scale.",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "c4e5f6a7-b8c9-4d0e-8f2a-9b8c7d6e5f4d"/*CsvRotWMapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 600.0
+      },
+      "Description": "The name of the column/property for the point's W rotation (Quaternion component). If not provided, rotation is treated as Euler angles (Yaw, Pitch, Roll).",
+      "Usage": "Default"
+    },
+    {
+      "InputId": "d5f6a7b8-c9d0-4e1f-2a3b-8c7d6e5f4a3b"/*CsvF1Mapping*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 900.0
+      },
+      "GroupTitle": "Column Mapping: Custom",
+      "Description": "The name of the column/property for a custom floating-point attribute (F1).",
+      "Usage": "Default"
     }
   ],
   "SymbolChildUis": [],
   "OutputUis": [
     {
-      "OutputId": "013eb3d8-8e97-44fc-83e4-c777231d8434"/*Points*/,
+      "OutputId": "5e6f7a8b-9c1d-4e2f-8a3b-5c4d6e7f8a9b"/*PointBuffer*/,
       "Position": {
         "X": 300.0,
-        "Y": 300.0
+        "Y": 200.0
       }
     }
   ]

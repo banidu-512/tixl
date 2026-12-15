@@ -55,6 +55,15 @@
       "Usage": "Default"
     },
     {
+      "InputId": "9e23335a-d63a-4286-930e-c63e86d0e6f0"/*LocalIpAddress*/,
+      "Position": {
+        "X": -200.0,
+        "Y": 0.0
+      },
+      "Description": "The IP address of the network interface to send from. A dropdown shows available addresses. If left empty, the system will choose one automatically.",
+      "Usage": "CustomDropdown"
+    },
+    {
       "InputId": "a1b2c3d4-e5f6-4789-89ab-cdef01234567"/*PrintToLog*/,
       "Position": {
         "X": -200.0,
