@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using T3.Core.Show;
+using T3.Core.Utils;
 using Xunit;
 
 namespace Core.Tests;
@@ -46,16 +47,22 @@ public class LocalAdapterResolverTests
     [Fact]
     public void AddressOfAnotherMachineFallsBackToAnOwnAdapter()
     {
-        var own = FirstOwnAddress();
-        if (own == null)
-            return;
+        // The last-resort pick is the first usable adapter in LanInterfaces' wired-first order, which on
+        // machines with virtual Ethernet adapters (WSL, Hyper-V) need not carry a /24 mask: assert against
+        // the resolver's own adapter source instead of a stricter /24-only set.
+        var usable = LanInterfaces.GetUsable()
+                                  .Where(i => !IPAddress.IsLoopback(i.Address))
+                                  .Select(i => i.Address.ToString())
+                                  .ToArray();
+        if (usable.Length == 0)
+            return; // no usable adapter anywhere: the resolver keeps the foreign address
 
         // 203.0.113.0/24 is documentation space: no machine here holds it, so the pick must be one of ours.
         var resolver = new LocalAdapterResolver();
         resolver.Update("203.0.113.77", null, 0);
 
         Assert.NotEqual("203.0.113.77", resolver.EffectiveIp);
-        Assert.Contains(OwnAddresses(), a => a.ToString() == resolver.EffectiveIp);
+        Assert.Contains(resolver.EffectiveIp, usable);
         Assert.NotNull(resolver.SubnetMask);
     }
 
