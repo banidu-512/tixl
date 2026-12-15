@@ -803,6 +803,19 @@ internal sealed class CollabManager
             return;
         }
 
+        // The read loop may have observed a dead link before this adoption ran (the adoption lands
+        // a frame after Connect returned). The disconnect event was dropped back then because
+        // _transport was still unset, so adopting the dead link would leave the session in
+        // "Connecting" forever with no error and no retry.
+        if (transport.HostPeer.SessionClosed)
+        {
+            transport.Dispose();
+            ErrorText = "Could not connect to host";
+            StatusText = "Connection failed";
+            State = SessionState.Off;
+            return;
+        }
+
         _transport = transport;
     }
 
